@@ -81,6 +81,7 @@ function toPublicSecurityEvent(event: SecurityEvent): PublicSecurityEvent {
   };
 }
 
+/** GET /v1/auth/security-events: the caller's own, 12 months back at most (KR-11: a daily run deletes older ones). */
 export async function handleSecurityEvents(
   request: Request,
   env: Env,

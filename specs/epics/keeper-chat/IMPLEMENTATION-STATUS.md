@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KH1 — ask everything | KH-1 shipped; KH-2 and KH-3 in review | #188 |
+| KH1 — ask everything | KH-1 and KH-2 shipped; KH-3 in review | #188, #210 |
 | KH2 — act when asked | KH-4 and KH-5 in review | |
 | KH3 — in the meeting, and good enough to trust | KH-6 in review | |
 
@@ -158,8 +158,22 @@ for the chat's own and undone; a new page that could stay empty; part of an addr
 passing for the member's; and text written that the card could not show. Its second
 round found the same of a place made public after the proposal, and of comments,
 icons and links on what Undo took away. All are fixed, with tests. Left as they are:
-rows half added after an error have no Undo until Apply is sent again and finishes,
+rows half added after an error have no Undo until Apply is sent again and finishes
+(when it never can, because a column was deleted meanwhile, they are removed by hand),
 and a colleague's words that have not reached the page's room yet are not seen.
+The third round found that Undo of changed rows was refused in every database people
+outside can open, and that Undo of an addition took away blocks with comments; both
+are fixed, with tests.
+
+**What Undo of rows costs.** Each row's page is asked to save what is being typed, so
+undoing ten added rows is about 31 calls between Workers, by the reviewer's count; the
+documented limit is 32 for one request. Over it, Undo would answer that it could not
+be done and write nothing. Not measured on stage yet.
+
+**Restricted transcripts.** A proposal made before a workspace restricts its
+transcripts can still be applied after, like any words a member copies from an answer
+they already have. The owner decided that saved answers stay; that Apply can put those
+words where others read them was not asked about.
 
 ## KH-5 — saved prompts
 

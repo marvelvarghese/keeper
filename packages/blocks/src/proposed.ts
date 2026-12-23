@@ -31,7 +31,7 @@ const FLAG_RE = /(\u{1f3f4}(?:\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\
 const JOINER_RE = /^[\u200c\u200d]$/;
 const VARIANT_RE = /^[\ufe00-\ufe0f\u{e0100}-\u{e01ef}]$/u;
 /** What a joiner stands after, in words of many scripts and in emoji. */
-const JOINS_RE = /[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f]$/u;
+const JOINS_RE = /[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f]$/u;
 /** What has a variant: an emoji, a keycap, a kanji. */
 const VARIES_RE = /[\p{Extended_Pictographic}\p{Script=Han}0-9#*]$/u;
 

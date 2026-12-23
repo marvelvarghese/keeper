@@ -4,6 +4,9 @@
 //   GET  /pages/{id}/versions/{ver}              page.read    { version, state }
 //   POST /pages/{id}/versions/{ver}/restore      page.update  { seq, versionId }   ?expectedSeq= (KH-4)
 //
+// With expectedSeq a restore is the chat's Undo: it also leaves the page alone
+// when a block it would take away has a comment.
+//
 // Versions are written by the merge (doc/merge.ts): an autosave at most every
 // ten minutes per person, and one for every agent write, internal write and
 // restore, each holding the state after it. A confined agent sees only the
@@ -26,6 +29,7 @@ import { syncedReferenceCheck } from "../synced-access.js";
 import { emailMentions, mentionRecipients } from "./inbox.js";
 import { pageInTrash, pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
 import { mergeErrorResponse, pageChanged, readExpectedSeq } from "./doc.js";
+import { commentedBlocks } from "./untouched.js";
 
 export const VERSIONS_PAGE_SIZE = 50;
 const MAX_LIMIT = 100;
@@ -125,6 +129,7 @@ export async function handleRestoreVersion(ctx: RouteContext, pageId: Uuid, vers
     const state = base64ToBytes(version.value.stateB64);
     if (!state) return unavailable(requestId);
     if (expectedSeq !== undefined && !(await roomSaved(ctx))) return unavailable(requestId);
+    const asShown = expectedSeq === undefined ? {} : { expectedSeq, commented: await commentedBlocks(executor, orgId, pageId) };
 
     const restored = await restoreVersion(
       executor,
@@ -139,7 +144,7 @@ export async function handleRestoreVersion(ctx: RouteContext, pageId: Uuid, vers
           via: actor.via,
         },
       },
-      { repo, ...(expectedSeq === undefined ? {} : { expectedSeq }), onApplied: roomBroadcast(ctx),
+      { repo, ...asShown, onApplied: roomBroadcast(ctx),
         syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
         onReminders: remindersChanged(ctx), mentionRecipients: mentionRecipients(ctx, pageId), onMentionItems: emailMentions(ctx, pageId) },
     );

@@ -113,6 +113,8 @@ export interface MergedDoc {
 }
 
 export interface MergeOptions {
+  /** For a restore: blocks someone has commented on. One that is on the page and not in the version is a conflict. */
+  commented?: ReadonlySet<string>;
   /** The clock, injectable so the ten-minute version rule can be tested. */
   now?: () => Date;
   /**
@@ -1258,6 +1260,14 @@ export async function deleteBlock(
   return { ok: true, value: { seq: merged.value.seq } };
 }
 
+function idsIn(blocks: readonly unknown[], into: Set<string> = new Set()): Set<string> {
+  for (const block of blocks as Array<{ id?: unknown; children?: unknown[] }>) {
+    if (typeof block.id === "string") into.add(block.id);
+    if (Array.isArray(block.children)) idsIn(block.children, into);
+  }
+  return into;
+}
+
 /**
  * KC-4 (keeper-collab design §4): make the page that version's content.
  *
@@ -1299,6 +1309,11 @@ export async function restoreVersion(
     Y.applyUpdate(current, loaded.value.state);
     const baseline = Y.encodeStateVector(current);
     try {
+      if (options.commented?.size) {
+        const kept = idsIn(blocks);
+        const lost = [...idsIn(editor.yXmlFragmentToBlocks(current.getXmlFragment(PAGE_DOC_FRAGMENT)))].some((id) => options.commented!.has(id) && !kept.has(id));
+        if (lost) return { ok: false, error: "conflict" };
+      }
       editor.blocksToYXmlFragment(blocks, current.getXmlFragment(PAGE_DOC_FRAGMENT));
     } catch {
       return { ok: false, error: "internal" };

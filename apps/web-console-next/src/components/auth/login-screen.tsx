@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSession, readStoredToken } from "@/lib/session";
 import { createClient, wrap } from "@/lib/api";
 import { appName } from "@/lib/app-config";
-import { CODE_LENGTH, normalizeCode, signInErrorMessage } from "@/lib/auth-errors";
+import { CODE_LENGTH, needsNewCode, normalizeCode, signInErrorMessage } from "@/lib/auth-errors";
 import { readAtProvider, stashAttempt, stashReturnTo, writeAtProvider } from "@/lib/local-state";
 import { isEmail } from "@/lib/members";
 import { signInIntentFor } from "@/lib/redirect";
@@ -33,6 +33,8 @@ interface Challenge {
   email: string;
   /** The code itself, which only an API running with debug delivery returns. */
   devCode: string | null;
+  /** Asked for from the code step, to replace one that was no use any more. */
+  renewed?: boolean;
 }
 
 /**
@@ -124,9 +126,11 @@ export function LoginScreen({ mode = "login" }: { mode?: "login" | "signup" }) {
         </div>
       ) : challenge ? (
         <CodeStep
+          key={challenge.id}
           challenge={challenge}
           intent={intent}
           onSignedIn={signedIn}
+          onChallenge={setChallenge}
           onBack={() => setChallenge(null)}
         />
       ) : (
@@ -283,17 +287,21 @@ function CodeStep({
   challenge,
   intent,
   onSignedIn,
+  onChallenge,
   onBack,
 }: {
   challenge: Challenge;
   intent: "invite" | undefined;
   onSignedIn: (token: string) => Promise<void>;
+  onChallenge: (challenge: Challenge) => void;
   onBack: () => void;
 }) {
   const { client } = useSession();
   const [code, setCode] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // KR-13: the code can't be used any more, so a new one is offered.
+  const [dead, setDead] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   // The code a request is in flight for, so typing the sixth digit and
   // pressing Enter do not both send it.
@@ -322,6 +330,7 @@ function CodeStep({
       sending.current = null;
       setBusy(false);
       setError(signInErrorMessage(r.error, "code"));
+      setDead(needsNewCode(r.error));
       return;
     }
     // Stay busy, with the code in place: the next thing the person sees is
@@ -335,12 +344,24 @@ function CodeStep({
     }
   };
 
+  const sendNew = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await wrap(() => client.auth.loginStart({ email: challenge.email }));
+    if (r.ok) {
+      onChallenge({ id: r.data.challengeId, email: challenge.email, devCode: r.data.delivery.code ?? null, renewed: true });
+      return;
+    }
+    setBusy(false);
+    setError(signInErrorMessage(r.error, "email"));
+  };
+
   return (
     <form
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void submit(code);
+        void (dead ? sendNew() : submit(code));
       }}
     >
       <Label htmlFor="code" className="break-words text-sm font-normal">
@@ -369,13 +390,18 @@ function CodeStep({
         }}
       />
       <FieldError id="code-error">{error}</FieldError>
+      {challenge.renewed && !error ? (
+        <p role="status" className="mt-2 text-xs text-muted-foreground">
+          We sent you a new code.
+        </p>
+      ) : null}
       {challenge.devCode ? (
         <p id="dev-code" className="mt-2 text-xs text-muted-foreground">
           Dev code: <span className="font-mono">{challenge.devCode}</span>
         </p>
       ) : null}
       <Button type="submit" className="mt-3 w-full" loading={busy}>
-        Continue
+        {dead ? "Send a new code" : "Continue"}
       </Button>
       <Button variant="quiet" className="mt-2 w-full" disabled={busy} onClick={onBack}>
         Use a different email

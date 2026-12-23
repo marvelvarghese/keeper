@@ -65,8 +65,8 @@ const blocksOf = async (id: string): Promise<any[]> => (await api("GET", `/pages
 const append = (id: string, markdown: string, actor?: Actor) => api("POST", `/pages/${id}/content`, { markdown }, actor);
 
 interface Db { id: string; props: Record<string, { id: string; options: Record<string, string> }> }
-async function database(title: string): Promise<Db> {
-  const id = await page(title, "", { kind: "database" });
+async function database(title: string, more: Record<string, unknown> = {}): Promise<Db> {
+  const id = await page(title, "", { kind: "database", ...more });
   for (const p of [
     { name: "Stage", type: "select", config: { options: [{ name: "Open" }, { name: "Won" }] } },
     { name: "Lead", type: "person" },
@@ -706,6 +706,40 @@ describe("what the independent review found", () => {
     expect(await next.decide("apply")).toMatchObject({ outcome: "done" });
   });
 
+  it("changed rows are undone in a database that people outside can open, also when it was opened after", async () => {
+    const under = await page("Open", "x");
+    const [guests, open, later] = [await database("Guests"), await database("Public", { parentId: under }), await database("Later")];
+    const letIn = (id: string) => world.database.db.prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, 'email:guest@example.com', 'view', ?, '', '')`).run(crypto.randomUUID(), ORG_A, uuidOf(id), OWNER.subjectId);
+    letIn(guests.id);
+    expect((await api("PUT", `/pages/${under}/public-link`, {})).status).toBeLessThan(300);
+    for (const db of [guests, open, later]) {
+      const acme = await row(db, "Acme", { Notes: "old" });
+      const part = await proposal("propose_row_changes", { database_id: db.id, rows: [{ row_id: acme, values: { Notes: "new" } }] });
+      expect((part.change as any).openTo).toEqual(db === later ? undefined : { public: db === open, guests: db === guests });
+      const { decide } = await answered([part]);
+      expect(await decide("apply")).toMatchObject({ outcome: "done" });
+      if (db === later) letIn(db.id);
+      expect(await decide("undo")).toMatchObject({ outcome: "done", part: { state: "undone" } });
+      expect(await valueOf(db, acme, "Notes")).toBe("old");
+    }
+  });
+
+  it("Undo of an addition leaves blocks someone commented on; a comment elsewhere on the page is no reason", async () => {
+    const id = await page("Plan", "One");
+    const comment = async (at: number) => expect((await api("POST", `/pages/${id}/comments`, { blockId: (await blocksOf(id))[at].id, body: "Mind this" })).status).toBeLessThan(300);
+    await comment(0);
+    const two = await proposal("propose_append", { page_id: id, markdown: "Two" });
+    const first = await answered([two]);
+    await first.decide("apply");
+    expect(await first.decide("undo")).toMatchObject({ outcome: "done" });
+    const again = await proposal("propose_append", { page_id: id, markdown: "Two" });
+    const { decide } = await answered([again]);
+    await decide("apply");
+    await comment(1);
+    expect(await decide("undo")).toMatchObject({ outcome: "changed" });
+    expect(await markdownOf(id)).toBe("One\n\nTwo");
+  });
+
   it("Undo leaves what anyone has touched: an icon, a comment, a link to it, a grant, or words not saved yet", async () => {
     const db = await database("Deals");
     const other = await database("Other");
@@ -770,6 +804,8 @@ describe("what the independent review found", () => {
     const propose = async (link: string, question: string) => (await tool("propose_rows", { database_id: db.id, rows: [{ title: "x", values: { Link: link } }] }, { question })).ok;
     const wiki = "https://en.wikipedia.org/wiki/Foo_(bar)";
     for (const question of [`Add ${wiki}`, `Add (${wiki}).`, `Add [it](${wiki})!`, `Add “${wiki}”, please`]) expect([question, await propose(wiki, question), await propose("https://en.wikipedia.org/wiki/Foo_", question)]).toEqual([question, true, false]);
+    for (const own of ["https://a.example/wiki/Foo_", "https://a.example/?q=a*"]) expect(await propose(own, `Add ${own}.`)).toBe(true);
+    expect(await propose("https://a.example/b", "Add _https://a.example/b_")).toBe(true);
   });
 
   it("a page asked for in two tabs at once is made once, and both are told so", async () => {
@@ -785,7 +821,7 @@ describe("what the independent review found", () => {
 
 it("ordinary text in any script, and every emoji, is left as it is", () => {
   const flag = (letters: string) => "\u{1f3f4}" + [...letters].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("") + "\u{e007f}";
-  for (const text of ["می‌خواهم", "क्‍ष नमस्ते", "ภาษาไทย", "한국어", "辻\u{e0100}さん", "שלום", "مرحبا", "👩‍👩‍👧‍👦 👍🏽 ❤️‍🔥 1️⃣ 🏳️‍⚧️ 🇫🇷", flag("gbeng"), flag("gbsct"), flag("gbwls"), "a\tb\nc", "naïve — “ok”"]) expect(seen(text)).toBe(text);
+  for (const text of ["می‌خواهم", "۲\u200cساله", "क्‍ष नमस्ते", "ภาษาไทย", "한국어", "辻\u{e0100}さん", "שלום", "مرحبا", "👩‍👩‍👧‍👦 👍🏽 ❤️‍🔥 1️⃣ 🏳️‍⚧️ 🇫🇷", flag("gbeng"), flag("gbsct"), flag("gbwls"), "a\tb\nc", "naïve — “ok”"]) expect(seen(text)).toBe(text);
   expect(seen(`a\ufe0fb\ufe0f\ufe01c${flag("usx")}\u200d\u200d\u200d`)).toBe("abc\u{1f3f4}\u200d");
   expect(seen("pay\u202eoot\u2066\u200f")).toBe("payoot");
 });
