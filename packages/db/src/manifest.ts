@@ -696,5 +696,14 @@ export const manifest: MigrationManifest = {
       description:
         "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
     },
+    {
+      id: "810_meetings_follow_ups",
+      context: "meetings",
+      path: "810_meetings_follow_ups/up.sql",
+      checksum:
+        "31c8c79d341dd78e9a171fb9aba67976a89962d1c1df393b6b47ffabe0373f67",
+      description:
+        "Drafts of the message that follows a meeting (kx_drafts), each its member's alone and kept 30 days (keeper-followup KX-2)",
+    },
   ],
 };
