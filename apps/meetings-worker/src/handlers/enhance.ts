@@ -32,7 +32,7 @@ import type { Uuid } from "@saas/db/ids";
 import { speakerLabel } from "@saas/contracts/meetings-activity";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createSpeechRepository, type EnhanceRun, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
-import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
+import { eventBy, isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { assertSafeBlockTree, MCP_MAX_BLOCKS, parseSafeMarkdown, renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "../ids.js";
@@ -457,6 +457,7 @@ async function writeNotes(ctx: RouteContext, input: WriteNotesInput): Promise<"s
         outputTokens: usage.outputTokens,
       },
     },
+    by: eventBy(ctx),
   });
   if (!succeeded.ok || !succeeded.value) return fail("provider_error", usage);
   // KG-27: the action items naming the member become their to-dos, once per

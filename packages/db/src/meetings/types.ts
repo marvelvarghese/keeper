@@ -1,3 +1,4 @@
+import type { MeetingEventBy } from "./events.js";
 import type { FinalPassRepository } from "./final-pass.js";
 import type { SpokenNamesRepository } from "./spoken-names.js";
 import type { TranscriptRepository } from "./transcripts.js";
@@ -72,6 +73,8 @@ export interface CreateMeetingInput {
   createdAt: Date;
   /** KG-15: the event this meeting is for, as validated JSON-able data, with its key. */
   calendarEvent?: { key: string; event: unknown };
+  /** KX-1: for `meeting.created`, appended with the row. */
+  by: MeetingEventBy;
 }
 
 export interface MeetingTimeCursor {
@@ -386,6 +389,8 @@ export interface SucceedEnhanceRunInput {
   now: Date;
   /** Recorded in the same batch, only if the run moved to `succeeded`. */
   usage: ChunkUsage;
+  /** KX-1: for `meeting.notes_ready`, appended in the same batch under the same condition. */
+  by: MeetingEventBy;
 }
 
 export interface FailEnhanceRunInput {
@@ -541,12 +546,14 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   markChunkDeleted(orgId: Uuid, meetingId: Uuid, seq: number, at: Date): Promise<MeetingsResult<boolean>>;
   /**
    * `idle | recording` → `transcribing`, setting `ended_at`. `closed` when the
-   * meeting is in another state (it is returned as it is).
+   * meeting is in another state (it is returned as it is). With it,
+   * `meeting.recording_stopped` when it was being recorded (KX-1).
    */
   stopMeeting(
     orgId: Uuid,
     meetingId: Uuid,
     at: Date,
+    by: MeetingEventBy,
   ): Promise<MeetingsResult<{ kind: "stopped" | "closed"; meeting: Meeting }>>;
   /** `transcribing` → `ready` when no chunk is pending. True when it moved. */
   finishIfTranscribed(orgId: Uuid, meetingId: Uuid, at: Date): Promise<MeetingsResult<boolean>>;

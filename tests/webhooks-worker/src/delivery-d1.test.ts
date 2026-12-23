@@ -328,3 +328,42 @@ describe("the routes", () => {
     expect((await call("endpoints", { url: "https://localhost../a" }, { SECRET_ENCRYPTION_KEY: "0123456789abcdef".repeat(4) })).status).toBe(422);
   });
 });
+
+it("a meeting's event goes to who asked for meetings, and loses its title when its page is restricted before it is sent (KX-1)", async () => {
+  page(false);
+  await endpoint(["meeting.notes_ready"]);
+  await endpoint(["comment.*"], ORG, "https://hooks.example.com/b");
+  const data = { meetingId: "mtg_1", pageId: `pg_${PAGE.replace(/-/g, "")}`, title: "Plan", runId: "enh_1" };
+  await event("meeting.notes_ready", ago(60), ORG, data);
+  expect(await dispatchNewEvents(ctx)).toEqual({ dispatched: 1, errors: 0 });
+  db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, 'usr_1', '2026-01-01')`).run(PAGE, ORG);
+  await event("meeting.notes_ready", ago(30), ORG, data);
+  await dispatchNewEvents(ctx);
+  expect(sent).toEqual([
+    { url: "https://hooks.example.com/a", type: "meeting.notes_ready", data },
+    { url: "https://hooks.example.com/a", type: "meeting.notes_ready", data: { ...data, title: null } },
+  ]);
+});
+
+it.each([
+  ["file.uploaded", "file", { pageId: true, name: "Plan.pdf" }, "name"],
+  ["automation.updated", "automation", { databaseId: true, name: "Plan" }, "name"],
+  ["import.finished", "import", { parentId: true, fileName: "plan.zip" }, "fileName"],
+])("knows the page of %s by Keeper's page ids, when it is sent, tried again and replayed", async (type, subjectKind, fields, told) => {
+  page(false);
+  await endpoint(["*"]);
+  const payload = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v === true ? `pg_${PAGE.replace(/-/g, "")}` : v]));
+  const id = crypto.randomUUID();
+  await events.appendEvent({ id, type, version: 1, source: "test", occurredAt: new Date(ago(30)), actorType: "user", actorId: "usr_1", orgId: ORG, subjectKind, subjectId: "subject_1", requestId: "req_1", payload });
+  answer = () => new Response(null, { status: 500 });
+  await dispatchNewEvents(ctx);
+  db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, 'usr_1', '2026-01-01')`).run(PAGE, ORG);
+  answer = () => new Response(null, { status: 200 });
+  due();
+  await retryFailedDeliveries(ctx);
+  const first = await repo.getDeliveryAttempt(ORG, asUuid(attempts()[0]!.id));
+  const stored = await events.getEventById(ORG, id);
+  if (!first.ok || !stored.ok) throw new Error("not stored");
+  await replayDeliveryAttempt(ctx, first.value, stored.value);
+  expect(sent.map((s) => s.data[told])).toEqual([payload[told], null, null]);
+});
