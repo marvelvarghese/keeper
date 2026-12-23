@@ -9,7 +9,8 @@
 // which refuses agent tokens), and never leaves this file: the request
 // forwarded to meetings-worker carries the actor headers and `keeper.v1` only,
 // and the 101 answers `Sec-WebSocket-Protocol: keeper.v1` — never the token.
-// Nothing here logs.
+// Nothing here logs. The chat's socket (KH-1, `…/chats/{id}/live`) is served the
+// same way, counted in `chat_live`.
 //
 // The upgrade bypasses the idempotency store (there is no response to keep)
 // and is counted once, before anything else is called, in its own rate family
@@ -93,6 +94,7 @@ export async function handleMeetingLive(
   requestId: string,
   pathname: string,
   runtime: LiveRelayRuntime = workersRelayRuntime,
+  family: "meetings_live" | "chat_live" = "meetings_live",
 ): Promise<Response> {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
     return errorResponse("upgrade_required", "This route takes a WebSocket upgrade", 426, requestId);
@@ -110,7 +112,7 @@ export async function handleMeetingLive(
   if (ip) authHeaders.set("cf-connecting-ip", ip);
   const authRequest = new Request(request.url, { method: "GET", headers: authHeaders });
 
-  const rate = await enforceRateLimit(authRequest, requestId, env, "meetings_live");
+  const rate = await enforceRateLimit(authRequest, requestId, env, family);
   if (rate.kind === "denied") return rate.response;
 
   if (!env.IDENTITY_WORKER) {

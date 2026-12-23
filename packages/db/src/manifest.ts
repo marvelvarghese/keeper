@@ -508,6 +508,15 @@ export const manifest: MigrationManifest = {
         "Email domains a workspace has verified, its identity provider connections and one-time sign-in keys (identity_org_domains, identity_sso_connections, identity_sso_once) (keeper-teams KT-6)",
     },
     {
+      id: "570_meetings_chat",
+      context: "meetings",
+      path: "570_meetings_chat/up.sql",
+      checksum:
+        "88423db54ea1fc4d746b6321d8d022196b1d64fc11a79b922dd9d5dfd40034e5",
+      description:
+        "A member's conversations with the chat over their workspace, and their messages (kh_conversations, kh_messages) (keeper-chat KH-1)",
+    },
+    {
       id: "580_pages_knowledge",
       context: "pages",
       path: "580_pages_knowledge/up.sql",

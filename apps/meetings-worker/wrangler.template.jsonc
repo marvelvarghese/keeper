@@ -56,9 +56,16 @@
       // KG-6: the live transcript, one MeetingSession per meeting
       // (src/live/session.ts). SQLite-backed, as api-edge's RateLimiterDO.
       "durable_objects": {
-        "bindings": [{ "name": "MEETING_SESSION", "class_name": "MeetingSession" }]
+        "bindings": [
+          { "name": "MEETING_SESSION", "class_name": "MeetingSession" },
+          // KH-1: the chat, one Conversation per conversation (src/chat/conversation.ts).
+          { "name": "CONVERSATION", "class_name": "Conversation" }
+        ]
       },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingSession"] }],
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["MeetingSession"] },
+        { "tag": "v2", "new_sqlite_classes": ["Conversation"] }
+      ],
       "services": [
         {
           "binding": "PAGES_WORKER",
@@ -112,9 +119,16 @@
       // KG-6: the live transcript, one MeetingSession per meeting
       // (src/live/session.ts). SQLite-backed, as api-edge's RateLimiterDO.
       "durable_objects": {
-        "bindings": [{ "name": "MEETING_SESSION", "class_name": "MeetingSession" }]
+        "bindings": [
+          { "name": "MEETING_SESSION", "class_name": "MeetingSession" },
+          // KH-1: the chat, one Conversation per conversation (src/chat/conversation.ts).
+          { "name": "CONVERSATION", "class_name": "Conversation" }
+        ]
       },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingSession"] }],
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["MeetingSession"] },
+        { "tag": "v2", "new_sqlite_classes": ["Conversation"] }
+      ],
       "services": [
         {
           "binding": "PAGES_WORKER",
