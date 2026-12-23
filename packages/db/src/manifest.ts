@@ -638,7 +638,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "730_pages_row_shares/up.sql",
       checksum:
-        "530235c581290d6f0779ddbc4cad8d64dcd87477eab8aee81dd0fd0ad0993b9c",
+        "90733865d3b746645eca84898ea7d568b419c35b30be9e14048f86fb37b94b6f",
       description:
         "Rows shared with a teamspace (kp_row_shares) and rows merged into another (kp_row_merges) (keeper-knowledge KE-7)",
     },

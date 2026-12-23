@@ -75,14 +75,16 @@ the code departed from `design.md`.
   first (`POST /internal/rooms/{org}/{page}/save` in sync-worker), and what was
   copied is held against what is there before and after the other goes to the
   trash. If it changed, the other comes back and it goes round again, up to four
-  times, then says to try later. A line changed in between may be there in both
-  wordings. A value set on the row that stays since the choice was made is asked
-  about again.
+  times, then says to try later. A line changed in between is changed in its copy
+  too, unless someone changed the copy: then both are there. A value of either
+  row that changed since the dialog showed it is asked about again.
+- A merge that stopped with the other in the trash, not all of it copied, brings
+  it back when it is asked for again.
 - Reminders come along for whoever set them. An icon or a cover comes along
   where the row that stays has none.
 - Not carried: the other's version history, its icon or cover where both have
-  one, and keys typed in the instant between the last save and the trash, which
-  the editor is told of as for any page put in the trash.
+  one. Restored after a merge, the other has its reminders again, as their copies
+  do: both are sent.
 - A link between the row that goes and a row in the trash stays with them.
 - **Independent review**, four rounds before the merge: no leak in sharing, and
   the purge is as it was for pages never merged. In merging, five high, sixteen
@@ -91,7 +93,11 @@ the code departed from `design.md`.
   `tests/pages-worker/src/knowledge-merge.test.ts`. A fifth
   round, by someone who had not seen the code, found no high one and three
   medium: what is written on either row during the merge, two rows merged into
-  one at once, and other people's reminders. All three are fixed and tested.
+  one at once, and other people's reminders. Checking those fixes, the same
+  reviewer found five more medium: a line being typed was doubled, the last
+  words in the live room, a page made inside the row meanwhile, a value changed
+  while the dialog was open, and a stop with the row in the trash. All are fixed
+  and tested.
   Left, all low: a
   member who can edit in a teamspace is told that its People is closed to them
   (on purpose); links to rows in the trash, above; a link refused late leaves the

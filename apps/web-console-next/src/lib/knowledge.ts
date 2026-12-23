@@ -89,5 +89,6 @@ export function unchosen(fields: readonly ShareField[], ticked: ReadonlySet<stri
 /** Why a merge was refused, in the server's words when it said why. */
 export function mergeProblem(error: unknown): string {
   const e = error as { code?: string; message?: string } | null;
+  if (e?.code === SHARE_ERROR_CODES.CHOOSE) return "Something changed meanwhile. Choose again.";
   return e?.code === SHARE_ERROR_CODES.CANNOT_MERGE && e.message ? e.message : "Couldn't merge them. Try again.";
 }

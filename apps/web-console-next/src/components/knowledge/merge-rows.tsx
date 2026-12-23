@@ -86,13 +86,15 @@ function Choose({ orgId, rowId, otherId, onDone }: { orgId: string; rowId: strin
   const merge = async () => {
     setBusy(true);
     try {
-      await client.knowledge.merge(orgId, rowId, otherId, { choices });
+      await client.knowledge.merge(orgId, rowId, otherId, { choices, seen: Object.fromEntries(fields.map((f) => [f.key, f.seen])) });
       void qc.invalidateQueries({ queryKey: qk.pages(orgId) });
       void qc.invalidateQueries({ queryKey: ["databases", orgId] });
       toast(`Merged ${other.title || "Untitled"} into ${keep.title || "Untitled"}`);
       onDone();
     } catch (error) {
       toast(mergeProblem(error));
+      // What was chosen may not be what is there now.
+      setChoices({});
       void preview.refetch();
       setBusy(false);
     }

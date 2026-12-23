@@ -223,7 +223,7 @@ describe("merging", () => {
     await write(keep, "Kept note");
     expect((await about(keep)).same).toEqual([{ pageId: a.id, title: "Ada Lind" }]);
     const seen = await ok("GET", `/pages/${keep}/merge/${a.id}`);
-    expect(seen.fields).toEqual([{ key: "title", name: "Name", mine: "Ada L", theirs: "Ada Lind" }, { key: c.email, name: "Email", mine: "ADA@acme.example", theirs: "ada@acme.example" }]);
+    expect(seen.fields.map(({ seen: _, ...f }: { seen: string }) => f)).toEqual([{ key: "title", name: "Name", mine: "Ada L", theirs: "Ada Lind" }, { key: c.email, name: "Email", mine: "ADA@acme.example", theirs: "ada@acme.example" }]);
     expect(await refused("POST", `/pages/${keep}/merge/${a.id}`, {})).toEqual([409, "choose_values"]);
     await ok("POST", `/pages/${keep}/merge/${a.id}`, { choices: { title: "theirs", [c.email!]: "mine" } });
     const [now, ...rest] = await rows(mine.people);

@@ -30,13 +30,15 @@ CREATE TABLE IF NOT EXISTS kp_row_merges (
   from_row   TEXT NOT NULL,
   into_row   TEXT NOT NULL,
   merged_at  TEXT NOT NULL,
-  blocks     INTEGER NOT NULL DEFAULT 0,
+  copied     TEXT,
+  going      INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (from_row)
 );
 
 -- table kp_row_merges: A row that became part of another of the same database, while it is in the trash or gone. Restoring it deletes this. A row merged twice over is followed from one to the next.
 -- column kp_row_merges.merged_at: When the merge under way began, or empty when none is.
--- column kp_row_merges.blocks: How many blocks of notes the last try set out to copy, all in one write: fewer than that on the page are not its copy.
+-- column kp_row_merges.copied: JSON, by the id of each block of notes: the id of its copy, a hash of what was copied, and whether the merge made the copy (or the page had it already). Written before the copy, so a block counts only if it is there.
+-- column kp_row_merges.going: 1 from just before the row goes to the trash until all of it is known to be copied. A row left in the trash like that is not done.
 
 CREATE INDEX IF NOT EXISTS kp_row_merges_into_idx
   ON kp_row_merges (into_row);
