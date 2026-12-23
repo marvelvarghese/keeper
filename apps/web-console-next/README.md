@@ -20,11 +20,11 @@ token, through `@saas/sdk`. Nothing authenticates on the server.
 | `/invite/[token]` | Where an invitation's link opens: sign in if needed, then "Join <workspace>" |
 | `/create-workspace` | A name and Continue: for an account with no workspace, and from the switcher |
 | `/w/[workspace]/home` | Home, inside the frame: recent pages, favorites, New page |
-| `/w/[workspace]/p/[pageId]` | A page: icon, title and the BlockNote editor; read-only while in the trash |
+| `/w/[workspace]/p/[pageId]` | A page: icon, title and the BlockNote editor; read-only while in the trash. A page that holds a meeting also shows the meeting bar (Record, Stop, Transcript, Enhance) and the transcript panel |
 | `/w/[workspace]/…?settings=account\|workspace\|members` | Settings, a dialog over any screen |
 
 The frame (`src/components/app/app-frame.tsx`) is the sidebar (workspace
-switcher, Search, Home, Favorites, the page tree, Trash, Settings, Invite
+switcher, Search, Home, New meeting, Favorites, the page tree, Trash, Settings, Invite
 members; collapsible, a drawer under 768px), the top bar, quick find (cmd-K)
 and Settings (cmd-,).
 
@@ -54,7 +54,25 @@ and Settings (cmd-,).
 - `src/lib/doc-sync.ts` — the autosave loop: local updates are queued and
   saved through `POST …/doc` every second, the answer is applied with a remote
   origin, and an idle visible page pulls every 10 s. Live collaboration is a
-  later milestone.
+  later milestone. `refresh()` pulls at once (after Enhance writes to the page).
+
+## Meetings (KG-5)
+
+- "New meeting" in the sidebar and in cmd-K makes a meeting (and its page,
+  `client.meetings.create`) and opens the page. A page is known to hold a
+  meeting by `client.meetings.getByPage` (`GET …/meetings?pageId=`).
+- `src/components/meetings` — the meeting bar under the title, the top bar's
+  recording indicator, the transcript panel, the consent notice (once per
+  workspace, remembered in `localStorage`), Enhance (asks before replacing
+  edited notes; then pulls the document so the new section shows).
+- `src/lib/meetings` — the recording, as plain modules tested in
+  `tests/web-console-next`: `chunk-recorder.ts` (a new MediaRecorder every
+  30 s on the same stream, so each chunk is a whole WebM file; a timeslice's
+  fragments are not decodable alone), `upload-queue.ts` (in seq order, 2 in
+  flight, 3 tries with back-off, then a manual retry), `meeting-flow.ts`
+  (the phases, polling after Stop, Enhance's errors, formats). `capture.ts`
+  is the browser part: the mic and, in Chrome and Edge, a shared tab's audio,
+  mixed in an `AudioContext` at 16 kHz mono and encoded as Opus.
 - A screen puts its breadcrumb and buttons in the top bar through
   `useFrame().topbar` (portals into the bar's two slots).
 

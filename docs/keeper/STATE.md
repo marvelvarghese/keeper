@@ -59,6 +59,7 @@ with throwaway `…@example.com` addresses.
 | Meetings vocabulary: a meeting is a page plus a `kg_meetings` row; create, get, list; `meeting.read/write/enhance` policy actions; edge rate family `meetings` (120/1200); `client.meetings` | `apps/meetings-worker`, migration `230_meetings_core`, api-edge `src/meetings-facade.ts`, `packages/sdk/src/meetings.ts` | KG-2 (in review) |
 | Meeting audio: chunk upload to R2 (files bucket, `meetings/` prefix), Workers AI Whisper transcription in the background, on Stop and by a `*/2` cron sweeper (no Queue), audio deleted once transcribed, transcript paging, `meeting.audio_seconds` metered; edge rate family `meetings_audio` (10/600) | `apps/meetings-worker` (`src/handlers/audio.ts`, `src/transcription.ts`, `src/sweeper.ts`, `src/stt/`), api-edge `src/meetings-facade.ts`, `packages/sdk/src/meetings.ts` | KG-3 (in review) |
 | Enhance: `POST …/meetings/{id}/enhance` writes "Enhanced notes" (Summary, Decisions, Action items, General template) after the member's notes through pages-worker, attributed `via = meetings-worker` on the page version (`x-internal-caller`, service binding only); re-runs replace their own blocks (409 `enhanced_notes_edited` without `confirm`); Anthropic (`@anthropic-ai/sdk`, streamed, server-side refusal fallback) behind `MEETINGS_LLM_PROVIDER`/`MEETINGS_LLM_MODEL`, key `MEETINGS_LLM_API_KEY` (owner-set; absent → 503 `llm_not_configured`); `meeting.llm_tokens` metered; `GET …/enhance-runs`; edge rate family `meetings_enhance` (10/100) | `apps/meetings-worker` (`src/handlers/enhance.ts`, `src/llm/`, `src/enhance/`), pages-worker append `replaceBlockIds` + `versionId`, migrations `240_pages_version_via`, `250_meetings_enhance_blocks`, api-edge, `packages/sdk/src/meetings.ts` | KG-4 (in review) |
+| The meeting screen: "New meeting" (sidebar, cmd-K); a page that holds a meeting (`GET …/meetings?pageId=`, `client.meetings.getByPage`) shows a meeting bar (Record/Stop, "Share a tab's audio" in Chromium, elapsed time, level, upload status, Transcript, Enhance), a recording indicator in the top bar, a transcript panel, and a per-workspace consent notice; mic + tab mixed in an `AudioContext` at 16 kHz mono, Opus WebM, one MediaRecorder per 30 s chunk (rotated, so each chunk is a whole file), uploads 2 at a time with 3 tries; Enhance pulls the page's document (`DocSync.refresh`) so its section shows without a reload | `apps/web-console-next` (`src/lib/meetings/`, `src/components/meetings/`), meetings-worker list handler, `packages/sdk/src/meetings.ts` | KG-5 (in review) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,
@@ -99,6 +100,8 @@ then the later parity epics.
   with a bearer token from `localStorage`. Routes: `/login`, `/welcome`,
   `/invite/[token]`, `/create-workspace`, `/w/[workspace]/home`,
   `/w/[workspace]/p/[pageId]`; Settings is `?settings=account|workspace|members`.
+  A meeting page is an ordinary page route: the app asks
+  `GET …/meetings?pageId=` (KG-5) and shows the meeting bar when one answers.
   The UI language is [`docs/keeper/ui-brief.md`](ui-brief.md).
 
 The full map of the baseline (worker anatomy, edge facades, wiring,

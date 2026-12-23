@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronsLeft, Home, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
+import { AudioLines, ChevronsLeft, Home, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
+import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { canManageMembers } from "@/lib/roles";
@@ -15,6 +16,7 @@ import { WorkspaceSwitcher } from "./workspace-switcher";
 const ICONS: Record<NavIcon, LucideIcon> = {
   search: Search,
   home: Home,
+  meeting: AudioLines,
   settings: Settings,
   invite: UserPlus,
 };
@@ -92,10 +94,12 @@ export function Sidebar({
     [workspace.slug, canInvite],
   );
   const sidebarHint = useShortcutHint("\\");
+  const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
 
   const onAction = (id: NavItem["id"]) => {
     onNavigate?.();
     if (id === "search") openSearch();
+    else if (id === "meeting") void createMeeting();
     else if (id === "settings") openSettings("account");
     else if (id === "invite") openSettings("members", { focusInvite: true });
   };

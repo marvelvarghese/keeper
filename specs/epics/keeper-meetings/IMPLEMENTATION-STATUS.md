@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KG0 — the spec | ✅ 2026-12-15 | #37 |
-| KG1 — record, transcribe, enhance on the web | in progress: KG-2, KG-3 on stage; KG-4 needs the LLM key | #38, #39, #40 |
+| KG1 — record, transcribe, enhance on the web | in progress: KG-2, KG-3 on stage; KG-4 needs the LLM key; KG-5 (the meeting screen) in review | #38, #39, #40 |
 | KG2 — the live transcript | | |
 | KG3 — templates and agents | | |
 | KG4 — record offline | | |
@@ -29,6 +29,20 @@ the code departed from `design.md`.
 - **Cross-workspace (2026-12-15).** A member of another workspace got 404 on
   get, list, transcript, audio upload and stop of someone else's meeting,
   through either workspace's path.
+- **KG-5 (2026-12-15, the branch's app run locally against stage).** A
+  throwaway account: New meeting in the sidebar made the page and opened it
+  with the meeting bar; the consent notice showed on the first Record; with
+  the microphone blocked in the automated browser, Record fell back to idle
+  with a message. With `getUserMedia` replaced in the page by an oscillator
+  stream, a 63-second recording uploaded chunks 0, 1, 2 (201 each), Stop
+  answered 202 after 11 s, the bar said "Transcript ready" and the panel
+  showed segments at [00:00], [00:30], [01:00] — each 30-second chunk was
+  decoded on its own. Enhance answered 503 `llm_not_configured` and the app
+  said "Enhance isn't set up for this workspace yet." In the same browser a
+  rotated recorder's chunks decoded on their own and a timeslice's second
+  fragment did not (`EncodingError`). Not done here: a real microphone, a
+  shared tab's audio, a five-minute spoken meeting, and an Enhance that
+  writes (needs `MEETINGS_LLM_API_KEY`) — these remain for stage after merge.
 
 ## Departures from the design
 
@@ -92,3 +106,25 @@ the code departed from `design.md`.
 - **KG-4 — the Markdown guard is copied** from mcp-worker
   (`src/enhance/markdown-guard.ts`): a Worker cannot import another
   Worker's source. Both should move to `@saas/blocks` together.
+- **KG-5 — no AudioWorklet (design §2 step 2).** The mic and the tab are
+  mixed by connecting both to one `MediaStreamAudioDestinationNode` with
+  `channelCount = 1` in an `AudioContext` created at 16 kHz; the node sums
+  its inputs, so no worklet is needed. A browser that refuses a 16 kHz
+  context for a device stream (Firefox) gets its own rate; Opus encodes it.
+- **KG-5 — one MediaRecorder per chunk.** A `timeslice` produces fragments
+  of one file that cannot be decoded alone, so the app starts a new
+  recorder every 30 s on the same stream and stops the old one just after;
+  each chunk's duration is measured from the clock (capped at 60 s).
+- **KG-5 — `GET …/meetings?pageId=`.** The design had no way to tell a
+  meeting page from an ordinary one; the list takes a `pageId` filter and
+  answers a list of zero or one (pages-worker is asked whether the actor may
+  open the page). `client.meetings.getByPage` keeps only a meeting whose
+  `pageId` matches, so an app deployed before the worker shows no wrong one.
+- **KG-5 — resuming an interrupted recording skips seqs.** A meeting left
+  `recording` (the tab closed mid-recording) resumes at
+  `ceil(elapsed since startedAt / 30 s) + 1` so no uploaded chunk is
+  replaced. The upload pass transcribes only gap-free prefixes, so chunks
+  after a gap wait for Stop or the sweeper.
+- **KG-5 — Enhance shows no streamed progress.** The POST answers once the
+  notes are written; the button says "Enhancing…" until then, and the app
+  then pulls the page's document (`DocSync.refresh`).
