@@ -566,7 +566,7 @@ export const manifest: MigrationManifest = {
       context: "identity",
       path: "710_identity_scim/up.sql",
       checksum:
-        "8eeec3777ab2187c728739f71db02d5156414fc1e8d3f0d46dbdb504759d135d",
+        "014e62b1b8d90a10a95a3fd7388c6252c5ffacd0af8d33c3532e5611b92d2b1b",
       description:
         "SCIM tokens, and the people an identity provider provisioned",
     },

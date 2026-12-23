@@ -396,6 +396,30 @@ describe("the second review", () => {
     expect(await resolve()).toBe(401);
   });
 
+  it("revokes an invitation from before, also when an admin removes them at the same moment", async () => {
+    const rae = await add("rae@acme.com");
+    invite("rae@acme.com");
+    world.meanwhile = { sql: /UPDATE membership_organization_members/, run: () => void world.rows(`UPDATE membership_organization_members SET status = 'removed', updated_at = '2026-06-01T00:00:00.000Z' WHERE subject_id = ?`, rae) };
+    expect((await patch(`/Users/${rae}`, OFF)).body.active).toBe(false);
+    expect([invitations("rae@acme.com"), roles(rae)]).toEqual([["revoked"], []]);
+  });
+
+  it("leaves an invitation sent between a sign-out that failed and the next try", async () => {
+    const rae = await add("rae@acme.com");
+    const session = await world.signIn("rae@acme.com");
+    world.breakSql = /UPDATE identity_sessions SET revoked_at/;
+    expect((await patch(`/Users/${rae}`, OFF)).status).toBe(503);
+    world.breakSql = null;
+    invite("rae@acme.com", "builder");
+    expect((await patch(`/Users/${rae}`, OFF)).status).toBe(200);
+    expect([invitations("rae@acme.com"), await sessionOf(session)]).toEqual([["pending"], 401]);
+  });
+
+  it("does nothing but turn them off for a request it cannot read whole", async () => {
+    const rae = await add("rae@acme.com", { externalId: "a" });
+    expect((await patch(`/Users/${rae}`, { op: "replace", path: "externalId", value: "b" }, OFF, { op: "move" })).body).toMatchObject({ active: false, externalId: "a" });
+  });
+
   it("while a request it cannot read whole changes nothing else", async () => {
     const rae = await add("rae@acme.com", { externalId: "a" });
     expect((await patch(`/Users/${rae}`, { op: "replace", path: "externalId", value: "b" }, { op: "move" })).status).toBe(400);

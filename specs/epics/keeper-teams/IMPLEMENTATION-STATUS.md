@@ -437,7 +437,7 @@ Kept as they are:
 
 ### Independent review of KT-7
 
-Two reviews, the second of the fixes to the first. Each finding fixed has a
+Three reviews, the second and third of the fixes to the one before. Each finding fixed has a
 test that failed before, in `tests/identity-worker/src/scim-review.test.ts`
 unless it says otherwise. What the providers send was read in Microsoft's and
 Okta's current documentation; no real provider was used.
@@ -475,6 +475,14 @@ The second: none high, 3 medium, 8 low.
 | Low: the documentation said that a member the provider never added is left out of its groups | Corrected: they are not |
 | Low: a service principal who was removed was named to pages-worker, which refused it | Only people are (`tests/membership-worker/src/project-members.test.ts`) |
 | Low: a test did not know of the change to the recheck | Corrected |
+
+The third: 3 low.
+
+| Finding | What was done |
+|---|---|
+| Low: an older invitation stayed when an admin removed the person at the same moment | Done over when somebody else changed the membership meanwhile |
+| Low: after a sign-out that failed, the next try revoked an invitation sent in between | The removal is noted before the sign-out |
+| Low: a request that could not be read whole still changed `externalId` as it turned somebody off | It only turns them off |
 
 Not KT-7's, and listed as follow-ups: changing the role of the last two owners
 at once can still leave none (`update-member-role.ts` counts before it writes);

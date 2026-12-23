@@ -27,7 +27,7 @@ export interface ScimUser {
   externalId: string | null;
   email: string;
   displayName: string | null;
-  /** The removal (membership-worker's `since`) that the provider's last deactivation was finished for, and the one their sessions were ended for. */
+  /** The removal (membership-worker's `since`) that the provider's last deactivation was, and the one their sessions were ended for. */
   offSince: string | null;
   signedOutSince: string | null;
   createdAt: Date;
@@ -53,7 +53,7 @@ export interface ScimRepository {
   /** False when the external id is somebody else's. */
   setExternalId(orgId: Uuid, userId: string, externalId: string | null, at: Date): Promise<IdentityResult<boolean>>;
   removeUser(orgId: Uuid, userId: string): Promise<IdentityResult<void>>;
-  /** Notes a deactivation that left them signed in. */
+  /** Notes a deactivation, before their sessions are ended. */
   setOff(orgId: Uuid, userId: string, since: string): Promise<IdentityResult<void>>;
   /** Ends every session they have, and notes the deactivation it was for. `record` is written when they had one. */
   signOut(orgId: Uuid, userId: string, since: string, at: Date, record: RecordSsoChange): Promise<IdentityResult<void>>;
@@ -198,7 +198,7 @@ export function createScimRepository(executor: SqlExecutor): ScimRepository {
         await executeBatch(executor, [
           ...record((n) => ({ where: `EXISTS (SELECT 1 FROM identity_sessions WHERE user_id = $${n} AND revoked_at IS NULL AND expires_at > $${n + 1})`, params: [userId, at.toISOString()] })),
           { text: `UPDATE identity_sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`, params: [userId, at.toISOString()] },
-          { text: `UPDATE identity_scim_users SET off_since = $3, signed_out_since = $3 WHERE org_id = $1 AND user_id = $2`, params: [orgId, userId, since] },
+          { text: `UPDATE identity_scim_users SET signed_out_since = $3 WHERE org_id = $1 AND user_id = $2`, params: [orgId, userId, since] },
         ]);
       }),
   };

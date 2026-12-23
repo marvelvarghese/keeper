@@ -309,12 +309,12 @@ async function deactivate(ctx: Ctx, user: ScimUser, forget = false): Promise<Sci
   const subjectId = userPublicId(user.userId);
   const left = await leave(ctx, { subjectId, email: user.email, done: user.offSince, ...(forget ? { forget } : {}) });
   if (left.outcome === "last_owner") return onlyOwner(ctx);
+  // First, so that a try which fails after this leaves alone an invitation sent before the next.
+  if (user.offSince !== left.since) must(ctx, await ctx.scim.setOff(ctx.orgId, user.userId, left.since));
   // A provider says it again on every sync: once is enough. A try that failed here is made whole by the next,
   // and somebody let back in since, by whoever it was, is turned off anew.
-  if (user.signedOutSince === left.since) return null;
   // The account is theirs in every workspace. This one speaks for it only while their email is at its domain.
-  if (await ownDomain(ctx, user.email)) await signOut(ctx, user.userId, left.since);
-  else if (user.offSince !== left.since) must(ctx, await ctx.scim.setOff(ctx.orgId, user.userId, left.since));
+  if (user.signedOutSince !== left.since && (await ownDomain(ctx, user.email))) await signOut(ctx, user.userId, left.since);
   return null;
 }
 
@@ -372,5 +372,6 @@ async function patch(ctx: Ctx, user: ScimUser, body: ScimBody | null): Promise<S
     }
     // Names and the rest are the person's own to change, in every workspace they are in.
   }
+  if (!whole) wanted.externalId = undefined;
   return apply(ctx, user, wanted);
 }

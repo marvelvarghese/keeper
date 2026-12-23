@@ -42,7 +42,7 @@ export interface LeaveInput {
   recordInvitation?: (invitation: { id: string; role: string }) => RecordGroupChange;
 }
 
-/** How often somebody may be let in while they are being taken out, before this says it could not. */
+/** How often somebody may be let in or taken out by others meanwhile, before this says it could not. */
 const TRIES = 3;
 /** Entries written in the batch. A person with more groups and teamspaces than this has the rest written after it. */
 const ENTRIES_MAX = 200;
@@ -67,13 +67,13 @@ type Row = Record<string, unknown>;
 export async function leaveOrganization(executor: SqlExecutor, input: LeaveInput): Promise<MembershipResult<LeaveOutcome>> {
   for (let attempt = 1; attempt <= TRIES; attempt++) {
     const left = await leaveOnce(executor, input);
-    if (left !== "let_in") return left;
+    if (left !== "changed") return left;
   }
   return { ok: false, error: { kind: "internal", message: "Failed to remove the member" } };
 }
 
-/** `let_in`: they were out when this read, and are in now. */
-async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<MembershipResult<LeaveOutcome> | "let_in"> {
+/** `changed`: they were let in, or taken out by somebody else, after this read, so what it wrote asked the wrong thing. */
+async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<MembershipResult<LeaveOutcome> | "changed"> {
   const { orgId, subjectId, keepManagedGroups = false } = input;
   const at = input.at.toISOString();
   const email = input.email?.trim().toLowerCase() ?? "";
@@ -154,8 +154,9 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
     ]);
     const now = results.at(-1)?.rows[0] as Row | undefined;
     const since = String(now?.updated_at ?? at);
-    if (now?.status === "active") return active ? { ok: true, value: { kind: "last_owner" } } : "let_in";
-    if (!active || (results.at(-4)?.rows.length ?? 0) === 0) return { ok: true, value: { kind: "not_a_member", since } };
+    if (now?.status === "active") return active ? { ok: true, value: { kind: "last_owner" } } : "changed";
+    if (!active) return { ok: true, value: { kind: "not_a_member", since } };
+    if ((results.at(-4)?.rows.length ?? 0) === 0) return "changed";
     for (let i = ENTRIES_MAX; i < entries.length; i += 25) {
       // They are out: an entry that fails here must not make it look as if they were not.
       await executeBatch(executor, entries.slice(i, i + 25).flatMap((record) => record((n) => ({ where: `$${n} = 1`, params: [1] })))).catch(() => undefined);
