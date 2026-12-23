@@ -2,7 +2,7 @@
 // fake state whose alarm the test fires, against the harness's real router,
 // repository and SQLite. The model is a fake the test scripts turn by turn.
 
-import type { ChatLiveServerMessage, ChatPart, GetChatResponse, PublicChatMessage } from "@saas/contracts/chat";
+import type { GetChatResponse, PublicChatMessage } from "@saas/contracts/chat";
 import { CHAT_MAX_STEPS } from "@saas/contracts/chat";
 import { MEETING_LLM_TOKENS_METRIC } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
@@ -12,7 +12,6 @@ import { CHOICES_EVERY_MS, Conversation, HISTORY_CHARS, MAX_ATTEMPTS } from "@me
 import { ChatModelError, chatModelOptions, type ChatModel, type ChatTurnInput, type ChatTurnOutput } from "@meetings-worker/chat/model";
 import { asData, plain } from "@meetings-worker/chat/tool";
 import type { Env } from "@meetings-worker/env";
-import type { LiveRuntime } from "@meetings-worker/live/session";
 import { route } from "@meetings-worker/router";
 import { SWEEP_CHAT_STALE_MS, sweep } from "@meetings-worker/sweeper";
 import { FakeSocket, FakeState, runtime } from "./conversation-fakes.js";
