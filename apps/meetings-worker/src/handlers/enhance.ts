@@ -32,7 +32,7 @@ import type { Uuid } from "@saas/db/ids";
 import { speakerLabel } from "@saas/contracts/meetings-activity";
 import { createSqlExecutor } from "@saas/db/d1";
 import { createSpeechRepository, type EnhanceRun, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
-import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
+import { eventBy, isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { assertSafeBlockTree, MCP_MAX_BLOCKS, parseSafeMarkdown, renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "../ids.js";
@@ -43,7 +43,7 @@ import { fillBefore } from "../fill-people.js";
 import { meetingDay, tasksIn } from "./action-items.js";
 import { actionItems, itemsFor, memberFirstNames } from "../enhance/todos.js";
 import { buildEnhancePrompt, type TranscriptLine } from "../llm/prompt.js";
-import { appendPageBlocks, getPageContent, fillTasks } from "../pages-client.js";
+import { aboutMe, appendPageBlocks, getPageContent, fillTasks } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
 import { accessibleMeeting } from "./audio.js";
 import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
@@ -279,6 +279,7 @@ export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options
     if (!transcript) return unavailable(requestId);
     // KV-3: a help, not a need: without it the notes are written all the same.
     const speech = await createSpeechRepository(createSqlExecutor(bindings.db)).getSpeechSettings(orgId, meetingId);
+    const about = await aboutMe(bindings.pages, ctx.orgPublicId, actor, requestId);
     const spoken = transcript.some((line) => line.text.trim().length > 0);
     if (!spoken && notesMarkdown.length === 0) {
       return errorResponse(
@@ -338,6 +339,7 @@ export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options
           notesMarkdown,
           transcript,
           spellings: speech.ok ? (speech.value?.keyterms ?? []) : [],
+          about,
         },
         template,
         images,
@@ -455,6 +457,7 @@ async function writeNotes(ctx: RouteContext, input: WriteNotesInput): Promise<"s
         outputTokens: usage.outputTokens,
       },
     },
+    by: eventBy(ctx),
   });
   if (!succeeded.ok || !succeeded.value) return fail("provider_error", usage);
   // KG-27: the action items naming the member become their to-dos, once per

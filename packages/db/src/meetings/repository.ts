@@ -1,6 +1,7 @@
 import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";
 import { isUniqueViolation } from "../d1/errors.js";
 import type { Uuid } from "../ids/index.js";
+import { meetingEventStatement, recordingStopped } from "./events.js";
 import type {
   CreateMeetingTemplateInput,
   EventPrefs,
@@ -301,15 +302,15 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       try {
         // The page check rides in the insert: a page trashed or purged, or one
         // of another organization, gets no meeting row.
-        const inserted = await executor.execute<Row>(
-          `INSERT INTO kg_meetings
+        const [inserted] = await executeBatch(executor, [{
+          text: `INSERT INTO kg_meetings
              (id, org_id, page_id, state, created_by, calendar_event, calendar_event_key, created_at, updated_at)
            SELECT $1, $2, $3, 'idle', $4, $6, $7, $5, $5
            WHERE EXISTS (
              SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL
            )
            RETURNING id`,
-          [
+          params: [
             input.id,
             input.orgId,
             input.pageId,
@@ -318,8 +319,9 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
             input.calendarEvent ? JSON.stringify(input.calendarEvent.event) : null,
             input.calendarEvent ? input.calendarEvent.key : null,
           ],
-        );
-        if (inserted.rowCount === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
+        }, meetingEventStatement({ type: "meeting.created", by: input.by, // As the insert has it: a page in the trash may hold the meeting this create already made.
+          where: "m.org_id = $6 AND m.id = $7 AND m.page_id = $8 AND p.trashed_at IS NULL", params: [input.orgId, input.id, input.pageId] })]);
+        if ((inserted?.rowCount ?? 0) === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
       } catch (err) {
         if (isUniqueViolation(err)) return { ok: false, error: { kind: "conflict", entity: "meeting" } };
         return internal("Failed to create meeting");
@@ -948,17 +950,20 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       }
     },
 
-    async stopMeeting(orgId, meetingId, at) {
+    async stopMeeting(orgId, meetingId, at, by) {
       let stopped = false;
       try {
-        const result = await executor.execute<Row>(
-          `UPDATE kg_meetings
-           SET state = 'transcribing', ended_at = $3, updated_at = $3
-           WHERE org_id = $1 AND id = $2 AND state IN ('idle', 'recording')
-           RETURNING id`,
-          [orgId, meetingId, at.toISOString()],
-        );
-        stopped = result.rowCount > 0;
+        const [, result] = await executeBatch(executor, [
+          recordingStopped(by, "m.org_id = $6 AND m.id = $7", [orgId, meetingId]),
+          {
+            text: `UPDATE kg_meetings
+                   SET state = 'transcribing', ended_at = $3, updated_at = $3
+                   WHERE org_id = $1 AND id = $2 AND state IN ('idle', 'recording')
+                   RETURNING id`,
+            params: [orgId, meetingId, at.toISOString()],
+          },
+        ]);
+        stopped = (result?.rowCount ?? 0) > 0;
       } catch {
         return internal("Failed to stop meeting");
       }
@@ -1154,6 +1159,14 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async succeedEnhanceRun(input: SucceedEnhanceRunInput): Promise<MeetingsResult<boolean>> {
       const now = input.now.toISOString();
       const statements: SqlStatement[] = [
+        // While the run is still `running`, so it is said once, by whoever finishes it.
+        meetingEventStatement({
+          type: "meeting.notes_ready",
+          by: input.by,
+          where: "m.org_id = $6 AND m.id = $7 AND EXISTS (SELECT 1 FROM kg_enhance_runs r WHERE r.org_id = $6 AND r.id = $8 AND r.meeting_id = m.id AND r.state = 'running')",
+          params: [input.orgId, input.meetingId, input.runId],
+          data: { runId: "'enh_' || replace($8, '-', '')" },
+        }),
         {
           text: `UPDATE kg_enhance_runs
                  SET state = 'succeeded', model = $3, input_tokens = $4, output_tokens = $5,
@@ -1198,7 +1211,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       ];
       try {
         const results = await executeBatch(executor, statements);
-        return { ok: true, value: (results[0]?.rowCount ?? 0) > 0 };
+        return { ok: true, value: (results[1]?.rowCount ?? 0) > 0 };
       } catch {
         return internal("Failed to finish enhance run");
       }

@@ -6,7 +6,8 @@ What a webhook endpoint can subscribe to: one type, every type of an area
 (`page.*`), or everything (`*`). A delivery's `data` holds `orgId` and the
 fields below; ids are the API's own.
 
-Text from a page or a comment is never in an event: read it with the API. For
+Text from a page, a comment or a transcript is never in an event, nor is an
+attendee's address: read the page with the API, with your own access. For
 a page that is restricted, or under one that is, `title`, a file's `name` and
 a row's `changes` are null.
 
@@ -43,6 +44,17 @@ Each carries `pageId`, `title`.
 | `database.property.deleted` | A property was deleted | `property` |
 | `database.form.published` | A form's link was turned on | `viewId` |
 | `database.form.unpublished` | A form's link was turned off | `viewId` |
+
+## Meetings
+
+Each carries `meetingId`, `pageId`, `title`.
+
+| Type | When | Also carries |
+|---|---|---|
+| `meeting.created` | A meeting was made, or a transcript was brought in as one |  |
+| `meeting.recording_stopped` | A recording ended; its transcript may take a few minutes more | `durationMs` |
+| `meeting.notes_ready` | Enhance wrote a meeting's notes into its page, each time it does | `runId` |
+| `meeting.shared` | A meeting's notes were shared with people who were there | `count` |
 
 ## Comments
 

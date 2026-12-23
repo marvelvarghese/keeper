@@ -80,6 +80,13 @@ export interface KnowledgeResponse {
   /** Whether the caller may make them: a viewer may not. */
   canSetUp: boolean;
   roles: Record<KnowledgeRole, PublicKnowledgeRole>;
+  /** KE-8: the member's About me page, and whether Keeper reads it. Left out for a teamspace. */
+  about?: {
+    pageId: string | null;
+    use: boolean;
+    /** Others can open it, so Keeper does not read it, whatever `use` says, and writes no draft there. */
+    shared: boolean;
+  };
 }
 
 /** `POST …/knowledge`: makes, or turns back on, the roles named (all of them without `roles`). */
@@ -394,4 +401,37 @@ export interface MergeRowsRequest {
 
 export interface MergeRowsResponse {
   pageId: string;
+}
+
+// ── About me, and finding someone (KE-8) ─────────────────────
+
+/** `PUT …/knowledge/about`: makes the page when there is none, and says whether Enhance and the chat read it. */
+export interface AboutMeRequest {
+  use: boolean;
+}
+
+/** What Enhance and the chat are given of it, at most, in characters. */
+export const ABOUT_ME_MAX = 4_000;
+
+/** `POST …/knowledge/about-text`, from meetings-worker only, as the member. */
+export interface AboutMeTextResponse {
+  /** Null: there is no page, it is empty, or the member did not turn it on. */
+  text: string | null;
+}
+
+/** `POST …/about-me-draft`: writes a first version from the member's own meetings to the end of their About me page. */
+export interface AboutMeDraftResponse {
+  pageId: string;
+}
+
+/** `GET …/knowledge/find?role=people&q=…`: people or companies by name, address or domain. For agents, within their connection. */
+export interface FindKnownResponse {
+  matches: Array<{
+    pageId: string;
+    title: string;
+    databaseId: string;
+    databaseTitle: string;
+    values: Array<{ name: string; text: string }>;
+    linked: Array<{ pageId: string; title: string; kind: LinkedKind; at: string }>;
+  }>;
 }

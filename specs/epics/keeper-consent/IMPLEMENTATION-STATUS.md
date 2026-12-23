@@ -166,11 +166,10 @@ KR1). There the deploys and the migrations (650, 660, 670) were checked.
   digits on where the audio is cut (`[number]`), or from three when what was said
   before tells what it is; up to four can stay, and an unbroken group of six.
   Live, the audio is cut every few seconds and the transcriber can mishear what
-  is cut, so two such pieces of one number can stay in two lines (seen on
-  stage).
-  After 8 quiet seconds such a piece is shown, and hidden again if the rest
-  comes. Between two uploaded chunks only pieces are looked for: "my mobile is"
-  in one does not tell what the next begins with.
+  is cut, so there such a piece of three digits or more goes at the end of every
+  line, and the piece the next line begins with goes too ("my phone number is
+  4143", "I'm, I'm, 0, 1, 2, 3."). It must follow words that say it is one; a
+  piece after other misheard words still stays.
 - **KW-5: "…" stays for good** where the recording is stopped by a participant or
   refused, or the live session restarts, just after a number: it was not known
   yet whether it was one to hide.

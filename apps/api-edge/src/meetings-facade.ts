@@ -52,6 +52,8 @@ const ORG_MEETING_IMPORTS_RE = new RegExp(`^${ORG}\\/meeting-imports$`);
 const ORG_MEETING_PEOPLE_RE = new RegExp(`^${ORG}\\/meeting-people$`);
 // KE-6: what the member's notes say before a meeting.
 const ORG_MEETING_BRIEFS_RE = new RegExp(`^${ORG}\\/meeting-briefs$`);
+// KE-8: a first version of the member's About me page.
+const ORG_ABOUT_ME_DRAFT_RE = new RegExp(`^${ORG}\\/about-me-draft$`);
 // KG-27: the member's own to-dos.
 const ORG_TODOS_RE = new RegExp(`^${ORG}\\/todos$`);
 const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
@@ -104,6 +106,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_TODOS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_PEOPLE_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_BRIEFS_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_ABOUT_ME_DRAFT_RE, methods: new Set(["POST"]) },
   { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_QUESTIONS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_IMPORTS_RE, methods: new Set(["POST"]) },
@@ -161,7 +164,7 @@ export function meetingsRouteFamily(pathname: string, method: string): RouteFami
   if (isChatLive(pathname, method)) return "chat_live";
   if (isChatQuestion(pathname, method)) return "chat_ask";
   if (isMeetingAudioUpload(pathname, method)) return "meetings_audio";
-  if (isMeetingEnhance(pathname, method) || isMeetingQuestion(pathname, method)) return "meetings_enhance";
+  if (isMeetingEnhance(pathname, method) || isMeetingQuestion(pathname, method) || ORG_ABOUT_ME_DRAFT_RE.test(pathname)) return "meetings_enhance";
   return "meetings";
 }
 
