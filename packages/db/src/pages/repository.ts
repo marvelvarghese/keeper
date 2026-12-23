@@ -72,7 +72,7 @@ function messageOf(err: unknown): string {
   return "";
 }
 
-function mapPage(row: Row): Page {
+export function mapPage(row: Row): Page {
   return {
     id: row.id as string,
     orgId: row.org_id as string,
