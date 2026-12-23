@@ -232,10 +232,10 @@ One task, one branch, one pull request. Everything below is done with `git`,
 
 - Worker tests are jest under `tests/<component>`: `cd tests/<component> &&
   pnpm test`. The SDK, CLI and webhook-verifier use vitest in their package.
-- **The baseline's CI does not run the old jest suites** (their component
-  profile is `quick-check`). New test components (`tests/pages-worker`) use
-  `profile: verify` so they gate. Local runs are the evidence for the rest:
-  report exact commands and counts in the PR.
+- **Every suite runs on every pull request and on main**, in
+  `.github/workflows/tests.yml` (KR-12): the check is "every test suite".
+  `ci.yml` alone does not do that: it runs a suite only when the suite's own
+  files changed, and not at all where its component is `quick-check`.
 - `tests/api-edge`, `tests/membership-worker` (and other suites that read a
   rendered config) need `pnpm --filter @saas/<worker> wire:fixture` first on
   a fresh checkout.

@@ -821,7 +821,8 @@ export function TranscriptPanel({
   const waiting = useMeetingWaiting(orgId, meeting.id);
   // KW-4: the workspace may keep it to who made or recorded the meeting.
   const shared = meeting.transcriptShared !== false;
-  useLiveViewer(orgId, meeting.id, meeting.state, live, snap.recordingHere || waiting.pending || !shared);
+  const qc = useQueryClient();
+  useLiveViewer(orgId, meeting.id, meeting.state, live, snap.recordingHere || waiting.pending || !shared, () => void qc.invalidateQueries({ queryKey: qk.meetingByPage(orgId, meeting.pageId) }));
   const watching = meeting.state === "recording" && !snap.recordingHere && !waiting.pending;
   const t = useTranscript(orgId, meeting.id, waiting.created && shared, watching && snap.status !== "live" ? 5_000 : false);
   // The meeting moved on (another tab stopped it, the transcript finished): ask again.

@@ -93,16 +93,17 @@ async function checkMeeting(
       if (refused) return refused;
       const notAllowed = await refusedByRule(bindings.db, meeting, requestId);
       if (notAllowed) return notAllowed;
+      // KW-4: noted before it starts, so that a recording never goes on with
+      // nobody its text is for. Two may start at once: the first is the recorder.
+      await noteRecorder(bindings.db, meeting, ctx.actor);
+      if (meeting.transcriptPrivate) {
+        const now = await createMeetingsRepository(executor).getMeetingById(orgId, meetingId);
+        if (!now.ok || now.value.recordedBy === null) return unavailable(requestId);
+        if (!mayReadTranscript(now.value, ctx.actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
+      }
       if (meeting.state === "idle") {
         const started = await createLiveTranscriptRepository(executor).startRecording(orgId, meetingId, new Date());
         if (!started.ok) return unavailable(requestId);
-      }
-      await noteRecorder(bindings.db, meeting, ctx.actor);
-      if (meeting.transcriptPrivate) {
-        // Two may start at once, and the first is the recorder: ask who it is.
-        const now = await createMeetingsRepository(executor).getMeetingById(orgId, meetingId);
-        if (!now.ok) return unavailable(requestId);
-        if (!mayReadTranscript(now.value, ctx.actor.subjectId)) return turnedOff(requestId, "transcriptSharing");
       }
     }
     return null;

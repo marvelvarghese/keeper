@@ -184,6 +184,7 @@ test("KW-4: with AI notes off no model is asked and none of its points are shown
     if (/SELECT \* FROM kg_workspace_prefs/.test(query)) throw new Error("d1 down");
   };
   expect(await read({}, { eventId: "evt_3" })).toMatchObject({ points: [], writing: false });
+  expect((await read()).points).toEqual([]);
   world.database.intercept = null;
   await world.settle();
   expect(world.notes.inputs).toHaveLength(1);

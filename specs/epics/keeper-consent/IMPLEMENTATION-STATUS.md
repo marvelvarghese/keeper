@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
+| KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | KW-3 shipped, KW-4 in review | KW-3 #202, KW-4 #203 |
 | KW3 — less to leak | | |
 
@@ -94,7 +94,7 @@ the code departed from `design.md`.
 - **KW-4: "AI off" is two switches.** *Write notes* stops Enhance, automatic
   notes and the model's brief of the day (Home then shows the one put together
   without a model), and the points a model writes in a meeting's brief (KE-6).
-  A day or points it wrote before are not shown while it is off; the points are
+  A day or points it wrote before are not shown while it is off; both are
   kept, and come back when it is on. *Answer questions* stops Ask and new questions to the
   chat (KH-1); an answer already under way ends as it would. What the chat reads
   must ask `mayReadTranscript` once it reads transcripts (KH-2).
@@ -103,6 +103,9 @@ the code departed from `design.md`.
   is not a second recorder. An imported transcript, and one from before
   recorders were noted (KV-3), is its maker's alone. People already watching a
   live transcript stop hearing it within a minute.
+- **KW-4: answers already given stay** (the owner's decision, 2026-12-23): notes
+  and chat answers written before a workspace kept its transcripts to who
+  recorded keep what they quoted. The setting says so.
 - **KW-4: `snapshots` is stored and can be set through the API, and is not in
   Settings**: nothing takes a picture yet, and a switch for nothing would be
   untrue. KY-1 reads it and shows it.
