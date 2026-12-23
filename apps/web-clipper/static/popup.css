@@ -159,27 +159,29 @@ button.quiet {
 #message:not(:empty) {
   margin-top: 12px;
 }
-.check {
-  display: flex;
-  gap: 8px;
-  margin: 16px 0 0;
+#meet {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-  color: var(--foreground);
-  font-size: 13px;
-  line-height: 18px;
 }
-.check input {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin: 2px 0 0;
-  accent-color: var(--primary);
-}
-.check small {
-  display: block;
-  color: var(--muted);
+#meet p {
+  margin: 4px 0 0;
   font-size: 12px;
   line-height: 16px;
-  font-weight: 400;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: inherit;
+  font-size: 14px;
+  line-height: 20px;
+}
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
 }

@@ -28,7 +28,7 @@ const manifest = (browser) => ({
   permissions: ["activeTab", "scripting", "storage"],
   // Firefox grants the connect page's script only with its address here too.
   host_permissions: [`${api}/*`, ...(browser === "firefox" ? [`${app}/clipper/connect*`] : [])],
-  // Asked for only when someone turns on posting the recording notice (KW-6).
+  // Asked for only when someone turns on names or the notice in Google Meet (src/meet-access.ts).
   optional_host_permissions: ["https://meet.google.com/*", `${app}/*`],
   content_scripts: [{ matches: [`${app}/clipper/connect*`], js: ["connect.js"], run_at: "document_start" }],
   content_security_policy: { extension_pages: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ${api}` },
@@ -56,7 +56,7 @@ for (const browser of ["chrome", "firefox"]) {
   await mkdir(out, { recursive: true });
   await cp(join(root, "static"), out, { recursive: true });
   await build({ ...shared, format: "esm", outdir: out, entryPoints: ["src/background.ts", "src/popup.ts"] });
-  await build({ ...shared, format: "iife", outdir: out, entryPoints: ["src/connect.ts", "src/notice.ts"] });
+  await build({ ...shared, format: "iife", outdir: out, entryPoints: ["src/connect.ts", "src/meet.ts", "src/names-bridge.ts", "src/notice.ts"] });
   // Its last value is what `executeScript` answers.
   await build({ ...shared, format: "iife", globalName: "keeperClip", footer: { js: "keeperClip.capture();" }, legalComments: "inline", outdir: out, entryPoints: ["src/capture.ts"] });
   await writeFile(join(out, "manifest.json"), `${JSON.stringify(manifest(browser), null, 2)}\n`);

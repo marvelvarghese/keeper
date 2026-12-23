@@ -85,6 +85,8 @@ const UNDOCUMENTED: Record<string, string> = {
   "GET workspace-settings": PERSON,
   "PATCH workspace-settings": PERSON,
   "POST workspace-settings/unpublish-all": PERSON,
+  "GET pages/*/linked": LATER,
+  "DELETE pages/*/linked/*": LATER,
   "GET knowledge": PERSON,
   "POST knowledge": PERSON,
   "PUT knowledge/*": PERSON,

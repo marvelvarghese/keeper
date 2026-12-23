@@ -22,10 +22,10 @@ const on = { addListener: (f: () => void) => void heard.push(f) };
   permissions: { contains: async () => granted, onAdded: on, onRemoved: on },
   runtime: { id: "me", getURL: (p: string) => `chrome-extension://me/${p}`, onInstalled: on, onStartup: on, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
   storage: { local: { get: async () => structuredClone(stored), set: async (v: Record<string, unknown>) => void Object.assign(stored, structuredClone(v)) } },
-  tabs: { query: async ({ url }: { url: string }) => tabs.filter((t) => t.url.startsWith(url.slice(0, -1))) },
+  tabs: { query: async ({ url }: { url: string | string[] }) => tabs.filter((t) => [url].flat().some((u) => t.url.startsWith(u.slice(0, -1)))) },
   scripting: {
-    getRegisteredContentScripts: async () => registered,
-    registerContentScripts: async ([script]: [{ id: string }]) => void registered.push(script.id),
+    getRegisteredContentScripts: async () => registered.map((id) => ({ id })),
+    registerContentScripts: async (scripts: Array<{ id: string }>) => void registered.push(...scripts.map((script) => script.id)),
     unregisterContentScripts: async () => void (registered = []),
     executeScript: async ({ target, func, args, files }: { target: { tabId: number }; func?: { name: string }; args?: [string]; files?: string[] }) => {
       if (files) return put.push(target.tabId), [{}];
@@ -36,7 +36,7 @@ const on = { addListener: (f: () => void) => void heard.push(f) };
   },
 };
 await import("@web-clipper/background");
-const { inCall, postToChat } = await import("@web-clipper/meet");
+const { inCall, postToChat } = await import("@web-clipper/post-notice");
 
 const MEETING = `mtg_${"a".repeat(32)}`;
 const fromApp = (over: Record<string, unknown> = {}) => ({ id: "me", url: `${APP}/w/acme/p/pg_1`, frameId: 0, tab: { id: 1 }, ...over });
@@ -46,7 +46,7 @@ const CALL = { id: 5, url: "https://meet.google.com/abc-defg-hij?authuser=0", in
 
 beforeEach(() => {
   granted = true;
-  stored = {};
+  stored = { meet: { names: false, notice: true } };
   tabs = [CALL];
   posted.length = put.length = 0;
   registered = [];
@@ -91,10 +91,16 @@ describe("the worker", () => {
     expect(posted).toEqual([]);
   });
 
+  test("chosen for names alone, the same access posts nothing", async () => {
+    stored = { meet: { names: true, notice: false } };
+    expect(await send({ type: "notice-on" })).toEqual({ ok: true, value: false });
+    expect(await notice()).toEqual({ ok: true, value: "failed" });
+    expect(posted).toEqual([]);
+  });
+
   test("turning it on reaches the app's pages, open ones too; turning it off lets go of them", async () => {
     tabs = [CALL, { id: 2, url: `${APP}/w/acme/home` }];
     const changed = async () => (heard[0]!(), new Promise((r) => setTimeout(r, 5)));
-    await changed();
     await changed();
     expect([registered, put]).toEqual([["recording-notice"], [2]]);
     granted = false;

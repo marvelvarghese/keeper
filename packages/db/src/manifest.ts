@@ -642,5 +642,14 @@ export const manifest: MigrationManifest = {
       description:
         "SCIM tokens, and the people an identity provider provisioned",
     },
+    {
+      id: "720_meetings_spoken_names",
+      context: "meetings",
+      path: "720_meetings_spoken_names/up.sql",
+      checksum:
+        "05f69edd097348e6e1fc86a45d26733dde706cd70e4bb5e895fcfcd6193c23e1",
+      description:
+        "Who a call showed as speaking, held until its transcript is finished (kg_spoken_names) (keeper-transcripts KV-9)",
+    },
   ],
 };

@@ -15,6 +15,12 @@ the code departed from `design.md`.
   someone else invited offers the notice, Copy puts it on the clipboard, and
   Close takes it away. The workspace's and the member's own text, and the notice
   required for everyone, are saved and read back through the API.
+- **KW-2** (#201, 2026-12-23): the copied notice has a link; opened signed out
+  and without scripts it says who records and since when, and nothing of the
+  meeting; Stop there ended the recording in the recorder's browser in under a
+  second; a later chunk was answered 409 `recording_stopped`, and what was
+  recorded before was transcribed. Not tried: the desktop and phone apps, and a
+  recorder who is offline.
 
 ## Departures from the design
 
@@ -105,6 +111,8 @@ the code departed from `design.md`.
   waits up to 45 seconds for what follows, so it shows a little later. At the
   end of an uploaded chunk or a live session, where the audio is cut, five
   digits or more become `[number]`; a piece of up to four can stay.
+- **KW-5: names from Google Meet (KV-9) and from an import pass through too**: a
+  caller's name can be their number. Two such callers then share one label.
 - **KW-5: while the setting cannot be read, nothing is stored**; the audio is
   transcribed again later.
 - **KW-5: the audio itself is not touched.** The transcription provider hears it,
@@ -112,9 +120,10 @@ the code departed from `design.md`.
   on the server: until then the device's own screen, and its queue when
   offline, have it as it was said.
 - **KW-6: turned on in the extension, once for all meetings.** Its popup has the
-  switch; turning it on asks the browser for access to Google Meet's pages and
-  the app's, and having that access is what being on means. Then the notice is
-  posted when a recording starts for which the app offers it, once a meeting.
+  switch, beside KV-9's for names. Both need the same access to Google Meet's
+  pages, so having it no longer means names are on: each is a choice of its own,
+  and turning on one never turns on the other. Then the notice is posted when a
+  recording starts for which the app offers it, once a meeting.
 - **KW-6: only when exactly one Meet call is open in that browser.** With two it
   does not guess. A call in another browser or in an app gets nothing, and the
   card says so beside Copy.

@@ -39,6 +39,7 @@ import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel
 import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { meetingLine } from "@/lib/meetings/meeting-line";
+import { MeetingTasks } from "@/components/meetings/meeting-tasks";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
@@ -60,6 +61,7 @@ import type { PublicPageVersion } from "@saas/contracts/pages";
 import type { VersionPreviewProps } from "@/components/editor/version-preview";
 import { versionTime } from "@/lib/history";
 import { Backlinks } from "./backlinks";
+import { Linked } from "@/components/knowledge/linked";
 import { DatabaseView } from "@/components/databases/database-view";
 import { RowProperties } from "@/components/databases/row-peek";
 import type { Present } from "@/lib/room-sync";
@@ -383,7 +385,7 @@ function LoadedPage({
               onEnter={() => editorRef.current?.focusStart()}
               subline={meeting ? meetingLine(meeting, new Date(), user?.email) : null}
             />
-            {!meeting ? <Backlinks orgId={workspace.id} slug={workspace.slug} pageId={page.id} /> : null}
+            {!meeting && page.kind !== "row" ? <Backlinks orgId={workspace.id} slug={workspace.slug} pageId={page.id} /> : null}
             {status === "too-large" ? (
               <p className="mb-4 text-sm text-faint">This page is too large to save more changes.</p>
             ) : null}
@@ -430,6 +432,7 @@ function LoadedPage({
             {page.kind === "row" && page.databaseId ? (
               <RowProperties orgId={workspace.id} databaseId={page.databaseId} rowId={page.id} title={page.title} editable={editable} className="mb-6 border-b border-border pb-4" />
             ) : null}
+            {page.kind === "row" ? <Linked orgId={workspace.id} slug={workspace.slug} rowId={page.id} editable={editable} /> : null}
             {isDatabase ? (
               <DatabaseView orgId={workspace.id} slug={workspace.slug} databaseId={page.id} editable={editable} />
             ) : null}
@@ -457,6 +460,7 @@ function LoadedPage({
             />
             </div>
             {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
+            {meeting && !guest && notesView.show && notesView.view === "enhanced" ? <MeetingTasks key={meeting.id} meeting={meeting} /> : null}
             {meeting ? (
               // KP-18: the bar sits at the foot of the window, however short the notes.
               <div className="sticky bottom-0 z-20 mt-auto">

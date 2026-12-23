@@ -1,72 +1,79 @@
-// Run in a Google Meet tab, by the background worker (keeper-consent KW-6).
-// `executeScript` sends each function as its source, so each holds all it
-// needs. Neither reads the chat: they look for buttons, and for the field a
-// message is written in. Meet's words change with its language, so buttons are
-// known by the name of their icon.
+// On Google Meet's pages, once the member has turned names on (popup). Does
+// nothing until the background worker asks, which it does only while the app
+// records, and stops MEET_NAMES_LEASE_MS after the last time it was asked.
 
-import type { MeetNoticeOutcome } from "@saas/contracts/clipper";
+import { cleanName, MEET_NAMES_LEASE_MS, type SpokenName } from "@saas/contracts/meetings-names";
+import { inCall, people, readable, Speaking } from "./meet-page.js";
+import type { MeetTabAnswer, MeetTabCall } from "./messages.js";
 
-/** Whether the tab is in a call, not in front of one or after it. */
-export function inCall(): boolean {
-  return [...document.querySelectorAll("button i")].some((icon) => icon.textContent?.trim() === "call_end");
+const STEP_MS = 250;
+/** A call whose tiles cannot be read for this long: Meet's page has changed. */
+const LOST_AFTER_MS = 10_000;
+
+declare global {
+  // Set once: the script may be put into a page that has it.
+  var keeperMeet: true | undefined;
 }
 
-/** Writes `text` to everyone in the call, once, and leaves the chat as it was found. */
-export async function postToChat(text: string): Promise<Exclude<MeetNoticeOutcome, "already" | "no_call" | "several_calls">> {
-  const until = async <T>(look: () => T | null | undefined | false, ms: number): Promise<T | null> => {
-    const end = Date.now() + ms;
-    for (;;) {
-      const found = look();
-      if (found) return found;
-      if (Date.now() >= end) return null;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  };
-  const field = () => document.querySelector<HTMLTextAreaElement>('textarea[name="chatTextInput"], textarea[jsname="YPqjbf"]');
-  const withIcon = (root: ParentNode, ...names: string[]) =>
-    [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => names.includes(button.querySelector("i")?.textContent?.trim() ?? "")) ?? null;
-  const chat = () => document.querySelector<HTMLButtonElement>('button[data-panel-id="2"]') ?? withIcon(document, "chat", "chat_bubble");
+if (window === window.top && !globalThis.keeperMeet) {
+  globalThis.keeperMeet = true;
+  let watch: { until: number; stop: () => void; take: () => SpokenName[]; readAt: number } | null = null;
 
-  let opened = false;
-  let found = field();
-  if (!found) {
-    const button = chat();
-    if (!button || button.disabled) return "no_chat";
-    button.click();
-    opened = true;
-    found = await until(field, 6_000);
-  }
-  const leave = <T>(outcome: T): T => {
-    if (opened) chat()?.click();
-    return outcome;
+  const begin = () => {
+    const speaking = new Speaking();
+    let spoken: SpokenName[] = [];
+    let last = Date.now();
+    const observer = new MutationObserver((records) => {
+      const now = Date.now();
+      // Once a batch: many changes at one time are one movement.
+      for (const el of new Set(records.map((record) => record.target as Element))) speaking.changed(el, now);
+    });
+    observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    const step = () => {
+      const now = Date.now();
+      if (!watch || now > watch.until) return end();
+      if (readable(document)) watch.readAt = now;
+      // A page out of sight is run once a second or less: no longer stretch than that is claimed.
+      const from = Math.max(last, now - 1_500);
+      last = now;
+      for (const raw of speaking.names(now)) {
+        const name = cleanName(raw);
+        const before = spoken.find((s) => s.name === name && s.toMs === from);
+        if (before) before.toMs = now;
+        else if (name) spoken.push({ name, fromMs: from, toMs: now });
+      }
+    };
+    const timer = setInterval(step, STEP_MS);
+    watch = {
+      until: 0,
+      readAt: Date.now(),
+      stop: () => {
+        clearInterval(timer);
+        observer.disconnect();
+      },
+      take: () => {
+        step();
+        const taken = spoken;
+        spoken = [];
+        return taken;
+      },
+    };
   };
-  const box = found;
-  if (!box || box.disabled || box.readOnly) return leave("no_chat");
-  // What the person is writing is theirs, and is not sent with it.
-  if (box.value !== "") return leave("draft");
-  if (box.maxLength > 0 && text.length > box.maxLength) return leave("too_long");
+  const end = () => {
+    watch?.stop();
+    watch = null;
+  };
 
-  const write = (value: string) => {
-    // Past whatever the page put on the field itself.
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, value);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-  write(text);
-  const send = await until(() => {
-    let around: HTMLElement | null = box.parentElement;
-    for (let i = 0; around && i < 8; i += 1, around = around.parentElement) {
-      const button = withIcon(around, "send");
-      if (button) return button.disabled || button.getAttribute("aria-disabled") === "true" ? null : button;
+  chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+    if (sender.id !== chrome.runtime.id) return false;
+    const { type } = (message ?? {}) as { type?: unknown };
+    if (type === "meet-call") respond({ call: inCall(location.pathname), people: people(document) } satisfies MeetTabCall);
+    else if (type === "meet-names") {
+      if (!watch) begin();
+      watch!.until = Date.now() + MEET_NAMES_LEASE_MS;
+      const spoken = watch!.take();
+      respond({ lost: Date.now() - watch!.readAt > LOST_AFTER_MS, spoken } satisfies MeetTabAnswer);
     }
-    return null;
-  }, 3_000);
-  if (!send) {
-    write("");
-    return leave("failed");
-  }
-  send.click();
-  // Meet empties the field when it takes the message.
-  if (await until(() => box.value === "", 5_000)) return leave("posted");
-  write("");
-  return leave("unsure");
+    return false;
+  });
 }
