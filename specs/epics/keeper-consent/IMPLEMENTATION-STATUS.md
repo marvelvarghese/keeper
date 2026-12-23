@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
-| KW2 — a workspace's rules | In review | KW-3 |
+| KW2 — a workspace's rules | In review | KW-3 #202 |
 | KW3 — less to leak | | |
 
 ## What was verified on stage
@@ -52,12 +52,21 @@ Nothing yet: no part of this epic is merged.
   not a member as outside.
 - **KW-3: a confirmation is a row for the meeting and the rule**, not on the
   session. One given before the rule last changed is asked for again, but not of
-  a recording already under way.
-- **KW-3: a rule made while a meeting records ends it within a minute**, and the
-  app then stops it: what was taken before stays. The rules can be read by
+  a recording already under way: a "confirm" rule is about starting. What is
+  confirmed is the wording that was read (its `version`).
+- **KW-3: a rule made while a meeting records ends it within a minute** when it is transcribed live, with
+  the next 30-second chunk and up to a minute when not, and the app then stops it: what was taken before stays. The rules can be read by
   owners and admins only; a member sees the message of the one that applies.
 - **KW-3: a recording made offline that a rule asks to confirm is refused like a
   blocked one**, unless the app had the rule from before and could ask. The app
   says so before it records when it could not check.
+- **KW-3, known limits.** Rules go by the title and by the event as it was when
+  the note was made. A member who renames the page, or starts a note without
+  the event, gets round them; a "no calendar event" rule covers the second. A
+  guest list the calendar withholds altogether cannot be judged; one of 100 or
+  more, the most a meeting keeps, counts as having someone from outside. The
+  settings screen says the first two, as KW-B asks.
+- **KW-3: a live session goes on when the rules cannot be read**, and asks again
+  within a minute; its uploads are refused meanwhile (503, tried again).
 - **KW-3: rules do not cover a transcript brought from elsewhere** (KV-7): that
   is not recorded here.

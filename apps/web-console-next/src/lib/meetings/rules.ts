@@ -22,7 +22,7 @@ export type RuleKind = RecordingRuleWhen["kind"];
 export const RULE_KINDS: ReadonlyArray<{ value: RuleKind; label: string }> = [
   { value: "outside", label: "Someone outside the workspace is invited" },
   { value: "domain", label: "Someone from a company is invited" },
-  { value: "title", label: "The title has certain words" },
+  { value: "title", label: "The title has a certain word or phrase" },
   { value: "no_event", label: "There is no calendar event" },
 ];
 
@@ -69,8 +69,21 @@ export function termsText(when: RecordingRuleWhen): string {
   return when.kind === "domain" ? when.domains.join("\n") : when.kind === "title" ? when.words.join("\n") : "";
 }
 
+export interface RuleWords {
+  title: string;
+  text: string;
+  /** What goes on with it; null when nothing does. */
+  go: string | null;
+}
+
+/** What is said when a rule ended a recording, or refused its first part: what is lost, then why. */
+export function endedText(rule: RecordingVerdict): RuleWords {
+  const why = rule.message ?? (rule.action === "confirm" ? "Your workspace asks for a confirmation before this meeting is recorded." : "Your workspace doesn't allow recording this meeting.");
+  return { title: "The recording ended", text: `${why}\n\nWhat hadn't been sent wasn't kept.`, go: null };
+}
+
 /** What the member reads: the admin's words, else ours. */
-export function verdictText(rule: RecordingVerdict): { title: string; text: string; go: string | null } {
+export function verdictText(rule: RecordingVerdict): RuleWords {
   switch (rule.action) {
     case "block":
       return { title: "This meeting can't be recorded", text: rule.message ?? "Your workspace doesn't allow recording this meeting.", go: null };
@@ -97,6 +110,7 @@ export function recordingRefusal(err: unknown): RecordingRefusal | null {
       ruleId: typeof said.ruleId === "string" ? said.ruleId : "",
       action: e.code === "recording_blocked" ? "block" : "confirm",
       message: typeof said.message === "string" ? said.message : null,
+      version: typeof said.version === "string" ? said.version : "",
     },
   };
 }

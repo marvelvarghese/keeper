@@ -622,7 +622,7 @@ export type InternalRecordingResponse = { state: "recording"; recorderId: string
 //   PATCH  …/recording-rules/{id}
 //   DELETE …/recording-rules/{id}
 //   GET    …/meetings/{id}/recording-check         what applies to this meeting now
-//   POST   …/meetings/{id}/recording-check         { ruleId }: the member confirms
+//   POST   …/meetings/{id}/recording-check         { ruleId, version }: the member confirms
 
 /** From the mildest: say something, ask for a confirmation, do not record. */
 export const RECORDING_RULE_ACTIONS = ["warn", "confirm", "block"] as const;
@@ -634,7 +634,7 @@ export type RecordingRuleWhen =
   | { kind: "outside" }
   /** Someone invited has an address on one of these domains, or below one. */
   | { kind: "domain"; domains: string[] }
-  /** The meeting's or its event's title has one of these words or phrases in it. */
+  /** The meeting's or its event's title has one of these words or phrases in it, as whole words. */
   | { kind: "title"; words: string[] }
   /** The meeting was not made from a calendar event. */
   | { kind: "no_event" };
@@ -685,6 +685,8 @@ export interface RecordingVerdict {
   ruleId: string;
   action: RecordingRuleAction;
   message: string | null;
+  /** Which wording of the rule this is: what is confirmed is what was read. */
+  version: string;
 }
 
 export interface RecordingCheckResponse {
@@ -694,6 +696,8 @@ export interface RecordingCheckResponse {
 
 export interface ConfirmRecordingRequest {
   ruleId: string;
+  /** The verdict's. When the rule has changed since, nothing is confirmed and the answer is the rule as it is. */
+  version: string;
 }
 
 /**

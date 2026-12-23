@@ -57,7 +57,7 @@ import { localDay } from "@/lib/todos";
 import { useFrame } from "@/components/app/frame-context";
 import { useCallEnded } from "./desktop-calls";
 import { RecordingNotice } from "./recording-notice";
-import { RuleDialog, useRecordingGate } from "./recording-gate";
+import { RecordingEndedDialog, useRecordingGate } from "./recording-gate";
 
 /**
  * The meeting screen's parts (KG-5), on a page that holds a meeting:
@@ -233,7 +233,7 @@ export function MeetingBar({
         </div>
       </div>
       {gate.dialog}
-      <RuleDialog rule={rec.refusedBy} note="The recording ended. What hadn't been sent wasn't kept." onAccept={rec.readRefusal} onClose={rec.readRefusal} />
+      <RecordingEndedDialog rule={rec.refusedBy} onClose={rec.readRefusal} />
       <ConsentDialog
         open={consentOpen}
         onOpenChange={setConsentOpen}

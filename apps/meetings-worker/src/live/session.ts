@@ -149,6 +149,8 @@ export class MeetingSession {
   private loaded = false;
   /** KW-2: someone in the meeting stopped the recording. */
   private halted = false;
+  /** KW-3: a rule refused the recording: what still arrives is dropped, until the route lets a writer in again. */
+  private refused = false;
   /** KW-3: when the workspace's rules were last asked about; the route just did, when it is loaded. */
   private rulesAt: number;
   private meta: Meta | null = null;
@@ -221,6 +223,13 @@ export class MeetingSession {
   private async halt(): Promise<void> {
     this.halted = true;
     await this.state.storage.put("halted", true);
+    this.dropHeard();
+    this.closeAll("participant_stopped");
+    await this.endSession();
+  }
+
+  /** Forget everything heard and not yet stored. */
+  private dropHeard(): void {
     this.queue.length = 0;
     this.windower = null;
     const stream = this.stream;
@@ -228,8 +237,6 @@ export class MeetingSession {
     this.streamPending = [];
     this.streamPendingBytes = 0;
     void stream?.finish().catch(() => undefined);
-    this.closeAll("participant_stopped");
-    await this.endSession();
   }
 
   /** KW-3: a rule made while it records ends the session. The route checked when it began. */
@@ -240,9 +247,12 @@ export class MeetingSession {
       const meeting = await createMeetingsRepository(executor).getMeetingById(this.meta.orgId as Uuid, this.meta.meetingId as Uuid);
       if (!meeting.ok) return;
       const rule = await mayRecord(this.env.PLATFORM_DB, meeting.value, true);
+      // Not known: the last answer stands, and it is asked again in a minute.
       if (rule === "unavailable" || !refuses(rule)) return;
-      this.queue.length = 0;
-      this.windower = null;
+      // A socket is still heard until its client answers the close, and one
+      // may never: nothing of it counts from here.
+      this.refused = true;
+      this.dropHeard();
       this.closeAll("recording_refused");
       await this.endSession();
     } finally {
@@ -360,7 +370,13 @@ export class MeetingSession {
     }
 
     const wantsWriter = request.headers.get(LIVE_ROLE_HEADER) === "writer";
-    const role: MeetingLiveRole = wantsWriter && this.state.getWebSockets("writer").length === 0 ? "writer" : "viewer";
+    if (wantsWriter && this.refused) {
+      this.refused = false;
+      this.rulesAt = this.rt.now();
+      // One left from before the refusal, whose client never closed it, is not heard again.
+      for (const old of this.state.getWebSockets("writer")) old.serializeAttachment({ role: "viewer", heardAudio: true } satisfies Attachment);
+    }
+    const role: MeetingLiveRole = wantsWriter && !this.state.getWebSockets("writer").some((ws) => attachmentOf(ws).role === "writer") ? "writer" : "viewer";
     const { client, server } = this.rt.pair();
     const openBefore = this.state.getWebSockets().length;
     this.state.acceptWebSocket(server, [role]);
@@ -474,7 +490,7 @@ export class MeetingSession {
   }
 
   private async audio(bytes: ArrayBuffer, source: AudioSource | null | undefined): Promise<void> {
-    if (this.halted) return;
+    if (this.halted || this.refused) return;
     const now = this.rt.now();
     if (now - this.rulesAt >= RULES_CACHED_MS) {
       // Not waited for: frames are taken in the order they came.
@@ -697,7 +713,7 @@ export class MeetingSession {
   // ── Storage ──
 
   private async storeFinal(startMs: number, endMs: number, text: string): Promise<void> {
-    if (!this.meta || !this.env.PLATFORM_DB || endMs <= startMs) return;
+    if (this.refused || !this.meta || !this.env.PLATFORM_DB || endMs <= startMs) return;
     const next = nextLiveSeq(this.clock.seq, startMs);
     this.clock = { ...this.clock, seq: next.state };
     await this.state.storage.put("clock", this.clock);

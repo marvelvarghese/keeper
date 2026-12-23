@@ -1,4 +1,4 @@
-import { recordingRefusal, refusedLine, ruleWhen, termsOf, termsText, verdictText, whenLine } from "@web-console-next/lib/meetings/rules";
+import { endedText, recordingRefusal, refusedLine, ruleWhen, termsOf, termsText, verdictText, whenLine } from "@web-console-next/lib/meetings/rules";
 
 // KW-3: what a workspace lets its people record, in words.
 
@@ -29,20 +29,26 @@ describe("a rule in Settings", () => {
 
 describe("what the member reads", () => {
   it("is the admin's words, else ours; a block offers no way on", () => {
-    expect(verdictText({ ruleId: "r", action: "block", message: "Ask legal." })).toEqual({ title: "This meeting can't be recorded", text: "Ask legal.", go: null });
-    expect(verdictText({ ruleId: "r", action: "confirm", message: null }).go).toBe("Confirm and record");
-    expect(verdictText({ ruleId: "r", action: "warn", message: null }).go).toBe("Record");
+    expect(verdictText({ ruleId: "r", version: "v", action: "block", message: "Ask legal." })).toEqual({ title: "This meeting can't be recorded", text: "Ask legal.", go: null });
+    expect(verdictText({ ruleId: "r", version: "v", action: "confirm", message: null }).go).toBe("Confirm and record");
+    expect(verdictText({ ruleId: "r", version: "v", action: "warn", message: null }).go).toBe("Record");
+  });
+
+  it("of a recording that ended has nothing to accept, and says what is lost", () => {
+    const ended = endedText({ ruleId: "r", version: "v", action: "confirm", message: "Everyone agreed?" });
+    expect(ended).toEqual({ title: "The recording ended", text: "Everyone agreed?\n\nWhat hadn't been sent wasn't kept.", go: null });
+    expect(endedText({ ruleId: "r", version: "v", action: "block", message: null }).text).toMatch(/^Your workspace doesn't allow/);
   });
 
   it("tells a stop by someone in the meeting from a rule, and either from an ordinary conflict", () => {
     expect(recordingRefusal({ code: "recording_stopped", status: 409 })).toEqual({ by: "participant" });
-    expect(recordingRefusal({ code: "recording_blocked", details: { rule: { ruleId: "rul_1", action: "block", message: "No." } } })).toEqual({
-      by: "rule", rule: { ruleId: "rul_1", action: "block", message: "No." },
+    expect(recordingRefusal({ code: "recording_blocked", details: { rule: { ruleId: "rul_1", action: "block", message: "No.", version: "v" } } })).toEqual({
+      by: "rule", rule: { ruleId: "rul_1", action: "block", message: "No.", version: "v" },
     });
     // The code decides, whatever the details are.
-    expect(recordingRefusal({ code: "recording_unconfirmed", details: null })).toEqual({ by: "rule", rule: { ruleId: "", action: "confirm", message: null } });
+    expect(recordingRefusal({ code: "recording_unconfirmed", details: null })).toEqual({ by: "rule", rule: { ruleId: "", action: "confirm", message: null, version: "" } });
     for (const err of [null, undefined, {}, { code: "conflict", status: 409 }, new Error("x")]) expect(recordingRefusal(err)).toBeNull();
-    expect(refusedLine({ by: "rule", rule: { ruleId: "r", action: "block", message: "Ask legal." } }, "'Weekly'")).toBe(
+    expect(refusedLine({ by: "rule", rule: { ruleId: "r", version: "v", action: "block", message: "Ask legal." } }, "'Weekly'")).toBe(
       "Your workspace doesn't allow recording 'Weekly'. What hadn't been sent wasn't kept: Ask legal.",
     );
   });

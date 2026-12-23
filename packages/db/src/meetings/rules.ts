@@ -45,10 +45,12 @@ export interface RecordingRulesRepository {
   deleteRule(orgId: Uuid, id: Uuid, record: readonly SqlStatement[]): Promise<MeetingsResult<boolean>>;
   /** The rules confirmed for a meeting, and when. */
   listConfirmations(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<Map<string, Date>>>;
-  confirmRule(orgId: Uuid, meetingId: Uuid, ruleId: Uuid, actor: string, at: Date): Promise<MeetingsResult<void>>;
+  /** Only the rule as it was read: nothing when it has changed since `version`. */
+  confirmRule(orgId: Uuid, meetingId: Uuid, ruleId: Uuid, version: Date, actor: string, at: Date): Promise<MeetingsResult<void>>;
   /**
    * Whether any of these addresses (lower case) is neither a member's of the
-   * workspace nor on a domain it has verified.
+   * workspace (the one they sign in with, or of the calendar they connected)
+   * nor on a domain it has verified.
    */
   hasOutsider(orgId: Uuid, emails: readonly string[]): Promise<MeetingsResult<boolean>>;
 }
@@ -125,12 +127,13 @@ export function createRecordingRulesRepository(executor: SqlExecutor): Recording
 
     async deleteRule(orgId, id, record) {
       try {
-        const [gone] = await executeBatch(executor, [
+        // The entry first: it is written only while the rule is there.
+        const results = await executeBatch(executor, [
+          ...record,
           { text: `DELETE FROM kw_rules WHERE org_id = $1 AND id = $2 RETURNING id`, params: [orgId, id] },
           { text: `DELETE FROM kw_rule_confirmations WHERE org_id = $1 AND rule_id = $2`, params: [orgId, id] },
-          ...record,
         ]);
-        return { ok: true, value: (gone?.rowCount ?? 0) > 0 };
+        return { ok: true, value: (results[record.length]?.rowCount ?? 0) > 0 };
       } catch {
         return internal("Failed to delete the recording rule");
       }
@@ -145,14 +148,14 @@ export function createRecordingRulesRepository(executor: SqlExecutor): Recording
       }
     },
 
-    async confirmRule(orgId, meetingId, ruleId, actor, at) {
+    async confirmRule(orgId, meetingId, ruleId, version, actor, at) {
       try {
         await executor.execute(
           `INSERT INTO kw_rule_confirmations (meeting_id, rule_id, org_id, confirmed_by, confirmed_at)
            SELECT $2, $3, $1, $4, $5
-           WHERE EXISTS (SELECT 1 FROM kw_rules WHERE org_id = $1 AND id = $3)
+           WHERE EXISTS (SELECT 1 FROM kw_rules WHERE org_id = $1 AND id = $3 AND updated_at = $6)
            ON CONFLICT (meeting_id, rule_id) DO UPDATE SET confirmed_by = excluded.confirmed_by, confirmed_at = excluded.confirmed_at`,
-          [orgId, meetingId, ruleId, actor, at.toISOString()],
+          [orgId, meetingId, ruleId, actor, at.toISOString(), version.toISOString()],
         );
         return { ok: true, value: undefined };
       } catch {
@@ -163,14 +166,18 @@ export function createRecordingRulesRepository(executor: SqlExecutor): Recording
     async hasOutsider(orgId, emails) {
       if (emails.length === 0) return { ok: true, value: false };
       try {
-        // Members and verified domains are identity's and membership's, in the
-        // same database; read here, never written.
+        // Members, domains and calendars are identity's, membership's and
+        // integrations', in the same database; read here, never written.
         const { rows } = await executor.execute(
           `SELECT 1 AS hit FROM json_each($2) a
            WHERE NOT EXISTS (
                SELECT 1 FROM identity_users u
                JOIN membership_organization_members m ON m.subject_id = 'usr_' || replace(u.id, '-', '')
                WHERE u.email_lower = a.value AND m.org_id = $1 AND m.status = 'active')
+             AND NOT EXISTS (
+               SELECT 1 FROM integrations_calendar_accounts c
+               JOIN membership_organization_members m ON m.org_id = c.org_id AND m.subject_id = c.subject_id AND m.status = 'active'
+               WHERE c.org_id = $1 AND c.status = 'active' AND lower(c.account_email) = a.value)
              AND NOT EXISTS (
                SELECT 1 FROM identity_org_domains d
                WHERE d.org_id = $1 AND d.verified_at IS NOT NULL AND substr(a.value, instr(a.value, '@') + 1) = d.domain)

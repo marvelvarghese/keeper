@@ -456,12 +456,12 @@ describe("a refused meeting op", () => {
 
   test("KW-3: a confirmation made offline goes ahead of the recording, and is a meeting's op", () => {
     const meetingId = newClientMeetingId();
-    const op: OutboxOp = { kind: "meeting.confirm", id: meetingId, pageId: newClientPageId(), ruleId: "rul_1" };
+    const op = { kind: "meeting.confirm" as const, id: meetingId, pageId: newClientPageId(), ruleId: "rul_1", version: "v" };
     const entry: OutboxEntry = { seq: 1, op, idempotencyKey: "k", createdAt: 0, attempts: 0, lastError: null, context: {} };
     const sent: unknown[][] = [];
     const meetings = { confirmRecording: (...args: unknown[]) => (sent.push(args), Promise.resolve({ rule: null })) } as unknown as OutboxMeetingsClient;
     void sendOp({ pages: {} as OutboxPagesClient, meetings }, "org_1", entry);
-    expect(sent).toEqual([["org_1", meetingId, "rul_1", { idempotencyKey: "k" }]]);
+    expect(sent).toEqual([["org_1", meetingId, { ruleId: "rul_1", version: "v" }, { idempotencyKey: "k" }]]);
     // With its meeting refused, it goes too.
     expect(dependentsOf({ ...entry, seq: 0, op: { kind: "meeting.create", id: meetingId, pageId: op.pageId } }, [entry], 409)).toEqual([entry]);
   });

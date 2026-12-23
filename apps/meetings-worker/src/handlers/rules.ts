@@ -24,7 +24,7 @@ import {
   type RecordingRuleWhen,
 } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
-import { eventWithAuditStatements } from "@saas/db/events";
+import { EVENT_PARAMS, eventWithAuditStatements } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
 import { createRecordingRulesRepository, type RecordingRule } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
@@ -137,7 +137,7 @@ export function describeRule({ action, when }: Pick<RuleFields, "action" | "when
 }
 
 function audit(ctx: RouteContext, type: "added" | "updated" | "deleted", id: Uuid, description: string, payload: Record<string, unknown>) {
-  return eventWithAuditStatements({
+  const input = {
     event: {
       id: crypto.randomUUID(),
       type: `workspace.recording_rule.${type}`,
@@ -154,7 +154,9 @@ function audit(ctx: RouteContext, type: "added" | "updated" | "deleted", id: Uui
       payload: { orgId: orgPublicId(ctx.orgId), ruleId: rulePublicId(id), ...payload },
     },
     audit: { id: crypto.randomUUID(), category: "security", description },
-  });
+  };
+  // Only while the rule is there: two who delete it at once leave one entry.
+  return eventWithAuditStatements(input, { where: `EXISTS (SELECT 1 FROM kw_rules WHERE org_id = $${EVENT_PARAMS + 1} AND id = $${EVENT_PARAMS + 2})`, params: [ctx.orgId, id] });
 }
 
 // ── The rules ────────────────────────────────────────────────
@@ -239,18 +241,21 @@ export async function handleDeleteRule(ctx: RouteContext, rawId: string): Promis
 
 // ── What applies to one meeting ──────────────────────────────
 
-/** GET: before the app opens the microphone. POST `{ ruleId }`: the member confirms, and what applies then. */
+/** GET: before the app opens the microphone. POST `{ ruleId, version }`: the member confirms, and what applies then. */
 export async function handleRecordingCheck(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.write"], requestId, meetingId))) return notFoundResponse(requestId);
-  let confirms: Uuid | null = null;
+  let confirms: { rule: Uuid; version: Date } | null = null;
   if (ctx.request.method === "POST") {
     const body = await readJsonObject(ctx.request, requestId, BODY_MAX_BYTES);
     if (body instanceof Response) return body;
-    confirms = typeof body.ruleId === "string" ? parseRulePublicId(body.ruleId) : null;
-    if (!confirms) return validationError(requestId, { ruleId: ["Must be a rule id"] });
+    const rule = typeof body.ruleId === "string" ? parseRulePublicId(body.ruleId) : null;
+    const version = new Date(typeof body.version === "string" ? body.version : NaN);
+    if (!rule) return validationError(requestId, { ruleId: ["Must be a rule id"] });
+    if (Number.isNaN(version.getTime())) return validationError(requestId, { version: ["Must be the version of the rule that was read"] });
+    confirms = { rule, version };
   }
   return withRepository(bindings.db, requestId, async (repo) => {
     const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
@@ -259,7 +264,7 @@ export async function handleRecordingCheck(ctx: RouteContext, meetingId: Uuid): 
     const over = refusesRecording(requestId, meeting);
     if (over) return over;
     if (confirms) {
-      const noted = await createRecordingRulesRepository(createSqlExecutor(bindings.db)).confirmRule(orgId, meetingId, confirms, actor.subjectId, new Date());
+      const noted = await createRecordingRulesRepository(createSqlExecutor(bindings.db)).confirmRule(orgId, meetingId, confirms.rule, confirms.version, actor.subjectId, new Date());
       if (!noted.ok) return unavailable(requestId);
     }
     const rule = await mayRecord(bindings.db, meeting, true);

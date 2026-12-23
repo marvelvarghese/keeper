@@ -155,9 +155,9 @@ export class MeetingsClient {
   }
 
   /** POST …/meetings/:meetingId/recording-check: the member confirms what a rule asks (KW-3). Answers what applies then. */
-  confirmRecording(orgId: string, meetingId: string, ruleId: string, opts: RequestOptions = {}): Promise<RecordingCheckResponse> {
+  confirmRecording(orgId: string, meetingId: string, body: ConfirmRecordingRequest, opts: RequestOptions = {}): Promise<RecordingCheckResponse> {
     return this.transport.request<RecordingCheckResponse>(
-      { method: "POST", path: `${meetingPath(orgId, meetingId)}/recording-check`, body: { ruleId } satisfies ConfirmRecordingRequest },
+      { method: "POST", path: `${meetingPath(orgId, meetingId)}/recording-check`, body },
       opts,
     );
   }
