@@ -200,7 +200,7 @@ export function RowPeek({
               className="mb-3 mt-2 w-full bg-transparent text-2xl font-semibold outline-none placeholder:text-faint"
             />
             <RowProperties orgId={orgId} databaseId={databaseId} rowId={rowId} title={page.title} editable={canEdit} />
-            <Linked orgId={orgId} slug={slug} rowId={rowId} editable={canEdit} />
+            <Linked orgId={orgId} slug={slug} rowId={rowId} title={page.title} editable={canEdit} />
             <div className="border-t border-border pt-4">
               <PageEditor
                 key={rowId}

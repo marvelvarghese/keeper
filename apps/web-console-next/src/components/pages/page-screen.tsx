@@ -316,6 +316,18 @@ function LoadedPage({
     setTranscriptOpen(true);
     setJump({ ms, at: Date.now() });
   }, [isMeetingPage]);
+  // KH-3: a source of the chat about the page already open changes only the fragment.
+  React.useEffect(() => {
+    if (!isMeetingPage) return;
+    const onHash = () => {
+      const ms = stampFromHref(window.location.hash);
+      if (ms === null) return;
+      setTranscriptOpen(true);
+      setJump({ ms, at: Date.now() });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [isMeetingPage]);
   // KG-7: the live transcript, one store per meeting; the bar's recording
   // writes it, the panel reads it. The panel opens when this tab starts
   // recording.
@@ -434,7 +446,7 @@ function LoadedPage({
             {page.kind === "row" && page.databaseId ? (
               <RowProperties orgId={workspace.id} databaseId={page.databaseId} rowId={page.id} title={page.title} editable={editable} className="mb-6 border-b border-border pb-4" />
             ) : null}
-            {page.kind === "row" ? <Linked orgId={workspace.id} slug={workspace.slug} rowId={page.id} editable={editable} /> : null}
+            {page.kind === "row" ? <Linked orgId={workspace.id} slug={workspace.slug} rowId={page.id} title={page.title} editable={editable} /> : null}
             {isDatabase ? (
               <DatabaseView orgId={workspace.id} slug={workspace.slug} databaseId={page.id} editable={editable} />
             ) : null}

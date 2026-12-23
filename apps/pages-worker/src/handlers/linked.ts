@@ -20,7 +20,8 @@ import { filterReadable } from "../access.js";
 import { isMethodAllowedForAgent, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
 import { successResponse } from "../http.js";
-import { pagePublicId, parsePagePublicId } from "../ids.js";
+import { pagePublicId, parsePagePublicId, teamspacePublicId } from "../ids.js";
+import { knownRow, sameKey, type KnownRow } from "../knowledge/row.js";
 import { toPublicPage } from "../present.js";
 import { pageInTrash, pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
 
@@ -50,7 +51,8 @@ export function handleListLinked(ctx: RouteContext, rowId: Uuid): Promise<Respon
   const { requestId, orgId, actor } = ctx;
   return withRow(ctx, rowId, false, async ({ repo, executor, bindings }, row) => {
     // Rows of other databases have their backlinks, as every page has.
-    if (!(await fills.holdsPeopleOrCompanies(executor, orgId, row.databaseId!))) return successResponse({ listed: false, links: [] } satisfies LinkedPagesResponse, requestId);
+    const known = row.trashedAt ? null : await knownRow(executor, repo, orgId, rowId);
+    if (!known && !(await fills.holdsPeopleOrCompanies(executor, orgId, row.databaseId!))) return successResponse({ listed: false, links: [] } satisfies LinkedPagesResponse, requestId);
     const found = await fills.linkedPages(executor, orgId, rowId, LINKED_MAX * 2);
     const readable = await filterReadable(bindings, actor, orgId, found, (l) => l.page.id, requestId);
     const rootPageId = actor.agent?.rootPageId ?? null;
@@ -60,8 +62,20 @@ export function handleListLinked(ctx: RouteContext, rowId: Uuid): Promise<Respon
       if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, page.id as Uuid))) continue;
       links.push({ page: toPublicPage(page, rootPageId), kind: kind as LinkedKind, at });
     }
-    return successResponse({ listed: true, links } satisfies LinkedPagesResponse, requestId);
+    return successResponse({ listed: true, ...(known ? { about: await about(ctx, bindings, executor, repo, known) } : {}), links } satisfies LinkedPagesResponse, requestId);
   });
+}
+
+/** KE-7: where the caller shared it, and the rows it may be merged with. Shares are told to the row's owner only. */
+async function about({ orgId, actor, requestId }: RouteContext, bindings: PageRouteEnv, executor: SqlExecutor, repo: PagesRepository, row: KnownRow): Promise<NonNullable<LinkedPagesResponse["about"]>> {
+  const own = !actor.agent && row.owners.includes(actor.subjectId);
+  const shares = own ? await filterReadable(bindings, actor, orgId, await fills.sharesOf(executor, orgId, row.page.id), (s) => s.id, requestId) : [];
+  const same: Array<{ pageId: string; title: string }> = [];
+  for (const id of await filterReadable(bindings, actor, orgId, actor.agent ? [] : await sameKey(executor, orgId, row), (i) => i, requestId)) {
+    const page = await repo.getPage(orgId, id);
+    if (page.ok) same.push({ pageId: pagePublicId(id), title: page.value.title });
+  }
+  return { role: row.role, databaseId: pagePublicId(row.databaseId), own, shares: shares.map((s) => ({ teamspaceId: teamspacePublicId(s.teamspaceId), pageId: pagePublicId(s.id), title: s.title })), same };
 }
 
 export function handleRemoveLink(ctx: RouteContext, rowId: Uuid, pagePublic: string): Promise<Response> {

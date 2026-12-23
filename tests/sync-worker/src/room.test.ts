@@ -212,6 +212,19 @@ describe("PageRoom: losing access and failures", () => {
 });
 
 describe("PageRoom: re-checking access (KS-5)", () => {
+  test("asked to save, it saves what was just typed and says whether anything is left", async () => {
+    const world = createWorld();
+    const ada = new Client(world, ADA);
+    await ada.join();
+    const save = async () => (await (await world.room.fetch(new Request("https://room/save", { method: "POST" }))).json()) as { saved: boolean };
+    expect(await save()).toEqual({ saved: true });
+    ada.type("just now");
+    await ada.pump();
+    expect(world.state.storage.pendingCount()).toBeGreaterThan(0);
+    expect(await save()).toEqual({ saved: true });
+    expect(world.pages.text()).toBe("stored just now");
+  });
+
   test("a re-check closes the sockets of a person who lost access and stops the edits of one who may only read now", async () => {
     const world = createWorld();
     const ada = new Client(world, ADA);

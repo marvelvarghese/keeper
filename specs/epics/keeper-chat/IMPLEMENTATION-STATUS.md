@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KH1 — ask everything | KH-1 shipped; KH-2 in review; KH-3 not started | #188 |
+| KH1 — ask everything | KH-1 and KH-2 shipped; KH-3 in review | #188, #210 |
 | KH2 — act when asked | | |
 | KH3 — in the meeting, and good enough to trust | | |
 
@@ -99,6 +99,30 @@ back to the model as that chat's history; the transcript is not read again.
 
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
+
+## KH-3 — the panel
+
+Opens from the sidebar and cmd-J, and from Ask your meetings, which starts a
+chat over everything with the question. The scope is above the input: this page
+when opened on one, else everything, or a teamspace the member is in.
+
+**The gate** is met by how an answer is drawn: from a closed set of nodes
+(`@saas/blocks/answer`) with no link, image or HTML in it. The only links are
+the answer's sources. A test draws hostile text and looks at every node, and in a
+browser such an answer, still being written, had no link or image and made no
+request.
+
+**Seen in a browser against a stand-in for the API** (2026-12-23), not yet on
+stage: empty, looking, streaming, done with sources, nothing found, stopped,
+failed with *Ask again*, over the limit, not set up, offline, a dropped socket
+that picks the answer up again, history opened and deleted, a source on the page
+already open, 390px, 1100px and 1440px, light and dark.
+
+- **Citations appear when the answer is over.** Until then its numbers are not
+  the final ones, so they are left out while it is written.
+- **Offline shows the chats opened on this device**, not all of them.
+- **`POST …/meetings/ask` stays** for the SDK; the app no longer calls it.
+- **Guests have no chat**: they see pages only.
 
 ## Departures from the design
 
