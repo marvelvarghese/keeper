@@ -5,6 +5,9 @@ import { sweep } from "./sweeper.js";
 // KG-6: the live transcript's Durable Object, bound as MEETING_SESSION.
 export { MeetingSession } from "./live/session.js";
 
+// KH-1: a conversation's run and sockets, bound as CONVERSATION.
+export { Conversation } from "./chat/conversation.js";
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return route(request, env, ctx);

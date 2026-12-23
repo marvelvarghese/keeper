@@ -82,8 +82,9 @@ the code departed from `design.md`.
   until an owner or admin chooses.
 - **KW-4: "AI off" is two switches.** *Write notes* stops Enhance, automatic
   notes and the model's brief of the day (Home then shows the one put together
-  without a model). *Answer questions* stops Ask. keeper-chat (KH) must ask
-  `aiChat`, and `mayReadTranscript` for what it reads, when it lands.
+  without a model). *Answer questions* stops Ask and new questions to the
+  chat (KH-1); an answer already under way ends as it would. What the chat reads
+  must ask `mayReadTranscript` once it reads transcripts (KH-2).
 - **KW-4: `snapshots` is stored and can be set through the API, and is not in
   Settings**: nothing takes a picture yet, and a switch for nothing would be
   untrue. KY-1 reads it and shows it.
