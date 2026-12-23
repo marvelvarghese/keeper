@@ -62,7 +62,7 @@ request that closes the milestone updates this file.
 | 50 | find meeting action items among all other tasks | KE | stage 2026-12-23 (added from the meeting's page; by Enhance not yet) · prod blocked (owner sign-in, KR1) |
 | 51 | send a follow-up and share notes with attendees | KX |  |
 | 52 | let participants see and stop a recording; set workspace recording rules | KW | stage 2026-12-23 (KW-2, KW-3) · prod blocked (owner sign-in, KR1) |
-| 53 | keep slides shown in a call; type by voice | KY |  |
+| 53 | keep slides shown in a call; type by voice | KY | stage 2026-12-23, in part (slides of a shared tab, kept, shown and deleted; in notes written by AI not yet: no model key; voice typing only with a stand-in for the desktop app, not with a microphone) · prod blocked (owner sign-in, KR1) |
 
 ## Against the references
 
