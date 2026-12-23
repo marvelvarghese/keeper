@@ -19,15 +19,15 @@ import type { Uuid } from "@saas/db/ids";
 import type { PagesRepository } from "@saas/db/pages";
 import { accessTo, atLeast } from "../access.js";
 import type { PageRouteEnv } from "../authz.js";
-import { stableUuid } from "../automations/run.js";
 import { handleCreateRow, handleUpdateValues } from "../handlers/databases.js";
 import { handleUpdatePage } from "../handlers/pages.js";
 import { relationOf } from "../handlers/relations.js";
 import type { RouteContext } from "../handlers/shared.js";
 import { orgPublicId, pagePublicId, propertyPublicId } from "../ids.js";
-import { lookupUsers, readUsers } from "../inbox-email.js";
+import { readUsers } from "../inbox-email.js";
 import { companyName, outsiders, type Person } from "./attendees.js";
-import { readKnowledge, type RoleNow } from "./roles.js";
+import { keyedRowId } from "./removed.js";
+import { isShared, readKnowledge, type RoleNow } from "./roles.js";
 
 /** Rows made or changed in one request; the caller asks again for the rest. */
 export const FILL_PER_REQUEST = 6;
@@ -156,7 +156,7 @@ const domainForms = (domain: string) => [domain, `www.${domain}`, `https://${dom
 async function company(f: Filling, now: RoleNow, domain: string): Promise<Uuid | null> {
   const key = now.columns.get("domain");
   if (!key) return null;
-  const derived = await stableUuid(`knowledge:${now.row.pageId}:${domain}`);
+  const derived = await keyedRowId(now.row.pageId, domain);
   const found = await findRow(f, now, key, domainForms(domain), derived);
   if (found === null || (found && f.linked.has(found))) return found;
   const lastMet = now.columns.get("lastMet");
@@ -171,7 +171,7 @@ async function company(f: Filling, now: RoleNow, domain: string): Promise<Uuid |
 async function person(f: Filling, now: RoleNow, who: Person, employer: Uuid | null): Promise<void> {
   const key = now.columns.get("email");
   if (!key) return;
-  const derived = await stableUuid(`knowledge:${now.row.pageId}:${who.email}`);
+  const derived = await keyedRowId(now.row.pageId, who.email);
   const found = await findRow(f, now, key, [who.email], derived);
   if (found === null || (found && f.linked.has(found))) return;
   const [lastMet, works] = [now.columns.get("lastMet"), now.columns.get("company")];
@@ -190,8 +190,8 @@ async function link(f: Filling, rowId: Uuid): Promise<void> {
 
 // ── One meeting ──────────────────────────────────────────────
 
-/** The addresses of everyone in the workspace. Not knowing them is not the same as there being none. */
-async function colleagues(ctx: RouteContext, bindings: PageRouteEnv): Promise<Set<string>> {
+/** The addresses of everyone in the workspace; null when there are too many to read. Not knowing them is not the same as there being none. */
+async function colleagues(ctx: RouteContext, bindings: PageRouteEnv): Promise<Set<string> | null> {
   const ids: string[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < MEMBER_PAGES_MAX; page += 1) {
@@ -207,6 +207,7 @@ async function colleagues(ctx: RouteContext, bindings: PageRouteEnv): Promise<Se
     cursor = body.meta?.cursor ?? null;
     if (!cursor) break;
   }
+  if (cursor) return null;
   const out = new Set<string>();
   for (let i = 0; i < ids.length; i += 100) {
     const known = await readUsers(ctx.env, ids.slice(i, i + 100), ctx.requestId);
@@ -225,15 +226,26 @@ export async function fillMeeting(ctx: RouteContext, bindings: PageRouteEnv, rep
   if (!page.ok || page.value.trashedAt || !atLeast(await accessTo(bindings, actor, orgId, meetingId, requestId), "view")) return { status: "done" };
 
   const { roles } = await readKnowledge(executor, bindings, actor, orgId, requestId);
-  const usable = (r: RoleNow | undefined) => (r?.live && r.row.on && (request.past || r.row.since <= request.endedAt) ? r : undefined);
-  const people = usable(roles.people);
-  const companies = usable(roles.companies);
+  const usable = async (r: RoleNow | undefined) =>
+    r?.live && r.row.on && (request.past || r.row.since <= request.endedAt) &&
+    // Opened to others since: what comes next is not theirs to see until the member says so.
+    (r.row.sharedOk || !(await isShared(executor, orgId, r.row.pageId, actor.subjectId)))
+      ? r
+      : undefined;
+  const people = await usable(roles.people);
+  const companies = await usable(roles.companies);
   if (!people && !companies) return { status: "off" };
 
-  const own = [request.ownAddress, (await lookupUsers(ctx.env, [actor.subjectId], requestId)).get(actor.subjectId)?.email].filter((a): a is string => Boolean(a));
+  // Without the member's own address their colleagues would look like strangers.
+  const self = (await readUsers(ctx.env, [actor.subjectId], requestId))?.get(actor.subjectId)?.email;
+  if (!self) throw new FillLater();
+  const own = [self, ...(request.ownAddress ? [request.ownAddress] : [])];
   // Before anyone is asked about: most meetings are between colleagues.
   if (outsiders(request.attendees, own, new Set()).length === 0) return { status: "done" };
-  const who = outsiders(request.attendees, own, await colleagues(ctx, bindings));
+  const inside = await colleagues(ctx, bindings);
+  // A workspace too big to read whole: who is a colleague cannot be told, so nobody is added.
+  if (!inside) return { status: "done" };
+  const who = outsiders(request.attendees, own, inside);
 
   const f: Filling = { ctx, repo, executor, meetingId, day: request.day, endedAt: request.endedAt, linked: await fills.rowsLinkedTo(executor, orgId, meetingId, "meeting"), writes: 0 };
   const employers = new Map<string, Uuid | null>();

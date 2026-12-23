@@ -29,3 +29,7 @@ CREATE INDEX IF NOT EXISTS kg_meeting_fills_due_idx
 -- The meetings of one member, for the count of past ones.
 CREATE INDEX IF NOT EXISTS kg_meetings_creator_ended_idx
   ON kg_meetings (org_id, created_by, ended_at);
+
+-- What the sweeper asks every two minutes: which recordings ended lately.
+CREATE INDEX IF NOT EXISTS kg_meetings_ended_idx
+  ON kg_meetings (ended_at);

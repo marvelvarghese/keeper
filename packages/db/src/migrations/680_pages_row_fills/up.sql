@@ -7,7 +7,7 @@
 -- what was written is remembered as a hash, never as the value. A cell that
 -- was filled once and is empty now was cleared by a person and stays empty.
 --
--- Additive and re-runnable.
+-- Additive. The runner runs each migration once, and the column is new.
 
 CREATE TABLE IF NOT EXISTS kp_row_fills (
   org_id       TEXT NOT NULL,
@@ -39,3 +39,7 @@ CREATE TABLE IF NOT EXISTS kp_row_page_links (
 
 CREATE INDEX IF NOT EXISTS kp_row_page_links_page_idx
   ON kp_row_page_links (page_id);
+
+ALTER TABLE kp_role_databases ADD COLUMN shared_ok INTEGER NOT NULL DEFAULT 0;
+
+-- column kp_role_databases.shared_ok: 1 when the owner agreed to filling this database although others can open it.

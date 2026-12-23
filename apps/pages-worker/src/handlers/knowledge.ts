@@ -403,8 +403,8 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
     // What links it to the member's other databases, where it has nothing yet.
     const at = new Date();
     const stored: Record<string, string> = Object.fromEntries(Object.entries(columns).map(([key, v]) => [key, parsePropertyPublicId(v)!]));
-    const now: RoleNow = { role, row: { role, pageId: databaseId, columns: stored, on: true, since: at.toISOString() }, page: page.value, live: true, properties: [...listed.value], columns: new Map() };
-    const statements: SqlStatement[] = [useDatabaseStatement(orgId, actor.subjectId, role, databaseId, stored, at)];
+    const now: RoleNow = { role, row: { role, pageId: databaseId, columns: stored, on: true, sharedOk: body.allowShared === true, since: at.toISOString() }, page: page.value, live: true, properties: [...listed.value], columns: new Map() };
+    const statements: SqlStatement[] = [useDatabaseStatement(orgId, actor.subjectId, role, databaseId, stored, body.allowShared === true, at)];
     for (const link of LINKS) {
       const source = link.forward.role === role ? now : knowledge.roles[link.forward.role];
       const target = link.target === role ? now : knowledge.roles[link.target];

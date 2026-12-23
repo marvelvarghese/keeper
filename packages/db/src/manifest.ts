@@ -575,7 +575,7 @@ export const manifest: MigrationManifest = {
       context: "pages",
       path: "680_pages_row_fills/up.sql",
       checksum:
-        "dbbaa1e74f464d88829011b0a7ee7ad99b5ccb39cb9189c95aaae17d18e82ba9",
+        "b924754a2b6d853c299b5315b1305706486bb1d7ef96a2924efa08a289b26c8a",
       description:
         "What Keeper filled into a member's rows, as hashes (kp_row_fills), and the pages a row is linked to (kp_row_page_links) (keeper-knowledge KE-2)",
     },
@@ -584,7 +584,7 @@ export const manifest: MigrationManifest = {
       context: "meetings",
       path: "690_meetings_fills/up.sql",
       checksum:
-        "b898e349949f2bb7d21046d6042bce819f615c4e537a7b5435de6d63d8939071",
+        "4d8ad0deb4ca6c97f39dca6ac8d46f73a459b7c92992fff1923eb5e6c881496a",
       description:
         "Which meetings have filled their member's people and companies (kg_meeting_fills) (keeper-knowledge KE-2)",
     },

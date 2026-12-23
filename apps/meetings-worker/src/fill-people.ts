@@ -53,8 +53,8 @@ async function fillOne(env: Env, meeting: MeetingToFill): Promise<Exclude<FillKn
   if (!request) return "done";
   for (let part = 0; part < PARTS_MAX; part += 1) {
     const result = await fillKnowledge(env.PAGES_WORKER!, orgPublicId(meeting.orgId), { subjectId: meeting.createdBy, subjectType: "user", email: null }, generateRequestId(), request);
-    // They are not in the workspace any more.
-    if (!result.ok) return result.status === 404 ? "done" : null;
+    // A 404 may be a member who left, or a check that could not be made: a few more tries tell.
+    if (!result.ok) return null;
     if (result.value.status !== "more") return result.value.status;
   }
   return null;

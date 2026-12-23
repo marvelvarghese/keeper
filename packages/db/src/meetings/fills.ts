@@ -37,14 +37,14 @@ export function createMeetingFillsRepository(executor: SqlExecutor): MeetingFill
   return {
     async due(since, now, limit) {
       const select = `SELECT m.id, m.org_id, m.page_id, m.created_by, m.ended_at, m.calendar_event, f.past, f.tries FROM kg_meetings m`;
-      const waiting = await executor.execute<Row>(
-        `${select} JOIN kg_meeting_fills f ON f.meeting_id = m.id WHERE f.state = 'waiting' AND f.next_at <= $1 AND ${FINISHED} ORDER BY f.next_at LIMIT $2`,
-        [now.toISOString(), limit],
-      );
-      const left = limit - waiting.rows.length;
-      const fresh = left <= 0 ? { rows: [] as Row[] } : await executor.execute<Row>(
+      // New ones first: a member's years of past meetings do not hold up everyone's today. Some room is kept for those that wait.
+      const fresh = await executor.execute<Row>(
         `${select} LEFT JOIN kg_meeting_fills f ON f.meeting_id = m.id WHERE f.meeting_id IS NULL AND m.ended_at >= $1 AND ${FINISHED} ORDER BY m.ended_at LIMIT $2`,
-        [since.toISOString(), left],
+        [since.toISOString(), Math.ceil(limit * 0.75)],
+      );
+      const waiting = await executor.execute<Row>(
+        `${select} JOIN kg_meeting_fills f ON f.meeting_id = m.id WHERE f.state = 'waiting' AND f.next_at <= $1 AND ${FINISHED} ORDER BY f.past, f.next_at LIMIT $2`,
+        [now.toISOString(), limit - fresh.rows.length],
       );
       return [...fresh.rows, ...waiting.rows].map((r) => ({
         id: String(r.id),
@@ -69,7 +69,7 @@ export function createMeetingFillsRepository(executor: SqlExecutor): MeetingFill
 
     async counts(orgId, member) {
       const { rows } = await executor.execute<Row>(
-        `SELECT SUM(CASE WHEN f.meeting_id IS NULL OR f.state = 'off' THEN 1 ELSE 0 END) AS past, SUM(CASE WHEN f.state = 'waiting' THEN 1 ELSE 0 END) AS waiting
+        `SELECT SUM(CASE WHEN f.meeting_id IS NULL OR f.state IN ('off', 'failed') THEN 1 ELSE 0 END) AS past, SUM(CASE WHEN f.state = 'waiting' THEN 1 ELSE 0 END) AS waiting
            FROM kg_meetings m LEFT JOIN kg_meeting_fills f ON f.meeting_id = m.id
           WHERE m.org_id = $1 AND m.created_by = $2 AND ${FINISHED} AND ${LIVE_PAGE}`,
         [orgId, member],
@@ -83,7 +83,7 @@ export function createMeetingFillsRepository(executor: SqlExecutor): MeetingFill
          SELECT m.id, m.org_id, 'waiting', 1, 0, $3, $3 FROM kg_meetings m
           WHERE m.org_id = $1 AND m.created_by = $2 AND ${FINISHED} AND ${LIVE_PAGE}
          ON CONFLICT (meeting_id) DO UPDATE SET state = 'waiting', past = 1, tries = 0, next_at = excluded.next_at, updated_at = excluded.updated_at
-          WHERE kg_meeting_fills.state = 'off'`,
+          WHERE kg_meeting_fills.state IN ('off', 'failed')`,
         [orgId, member, now.toISOString()],
       );
     },

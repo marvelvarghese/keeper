@@ -1,7 +1,7 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
 import { fillingLine, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel } from "@web-console-next/lib/knowledge";
 
-const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, ...more });
+const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, waiting: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
 
 describe("Home's offer (KE-1)", () => {
@@ -37,9 +37,11 @@ describe("past meetings (KE-2)", () => {
     expect([pastQuestion(1), pastQuestion(3)]).toEqual(["Add the people from your past meeting", "Add the people from your 3 past meetings"]);
   });
   it("Settings says what is kept, and nothing where nothing is", () => {
-    expect(fillingLine(undefined)).toBeNull();
-    expect(fillingLine({ enabled: false, past: 0, waiting: 0 })).toBeNull();
-    expect(fillingLine({ enabled: true, past: 0, waiting: 2 })).toBe("Reading 2 past meetings for people.");
-    expect(fillingLine({ enabled: true, past: 0, waiting: 0 })).toContain("name, address and company");
+    expect(fillingLine(on, undefined)).toBeNull();
+    expect(fillingLine(data(), { enabled: true, past: 0, waiting: 0 })).toBeNull();
+    expect(fillingLine(data({ roles: { people: role({ state: "on", databaseId: "pg_1", waiting: true }), companies: role(), tasks: role() } }), { enabled: true, past: 0, waiting: 0 })).toBeNull();
+    expect(fillingLine(on, { enabled: false, past: 0, waiting: 0 })).toBeNull();
+    expect(fillingLine(on, { enabled: true, past: 0, waiting: 2 })).toBe("Reading 2 past meetings for people.");
+    expect(fillingLine(on, { enabled: true, past: 0, waiting: 0 })).toContain("name, address and company");
   });
 });

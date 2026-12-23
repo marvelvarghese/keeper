@@ -43,9 +43,32 @@ the code departed from `design.md`.
   A failure is tried again after 2, 4, 8… minutes, six times in all.
 - A mark that Keeper made a row outlives the row's purge, so a person removed
   for good is not added by the next meeting. The mark is an id and a hash.
+- A database that others can open since it was made gets nothing more until the
+  member says yes in Settings.
+- In a workspace of over 2,000 people nobody is added: who is a colleague
+  cannot be told.
+- **Before turning it on in prod:** besides the privacy page, members who made
+  the databases while it was off saw an offer that does not mention meetings.
+  Ask them first, or fill only databases made after the switch.
 - Free mail is a fixed list; `acme.co.uk` is Acme by a short rule, not a list
   of every ending.
 - Not handled: a company's subdomains are companies of their own.
+
+### Independent review of KE-2
+
+No high-severity finding. Each one fixed has a test.
+
+| Finding | What was done |
+|---|---|
+| Medium: someone removed for good came back if the member had made the row, or had changed the address | A purge leaves the mark for the address the row has then |
+| Medium: a 404 from a failed check, or during a deploy, counted as done and lost the meeting | Tried again like any failure; one given up on is offered with the past meetings |
+| Medium: when the member's own address could not be read, colleagues became strangers | Asked again later |
+| Medium: filling went on after the databases were opened to others | It stops until the member says yes |
+| Low: names of restricted rows were kept in `database.row.updated` events | "A restricted page", for every such event |
+| Low: Settings said Keeper adds people when both databases were off | Said only when one is on |
+| Low: a member's past meetings held up everyone's new ones, and the query read every meeting | New ones first, and an index |
+| Low: past 2,000 members, colleagues counted as outsiders | Nobody is added there |
+| Low: turning the flag on in prod would fill for people who were not told | Listed above, to settle before it is turned on |
 
 ## KE-1 — as built
 

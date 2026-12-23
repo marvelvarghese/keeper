@@ -67,6 +67,8 @@ export interface PublicKnowledgeRole {
   columns: Record<string, string>;
   /** People other than the member can open it. */
   shared: boolean;
+  /** KE-2: it became open to others since, so Keeper adds nothing until the member says yes (PUT with `allowShared`). */
+  waiting: boolean;
 }
 
 /** `GET …/knowledge`, and what every change answers. */

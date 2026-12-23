@@ -85,6 +85,23 @@ describe("the sweeper reads a meeting for people", () => {
     expect(world.database.count("kg_meeting_fills", "state = 'failed'")).toBe(1);
   });
 
+  test("a 404 is tried again: it may be a check that could not be made, or a deploy half done", async () => {
+    await meeting();
+    answers = [404];
+    expect(await fillPeople(world.env, NOW)).toBe(0);
+    expect(await fillPeople(world.env, later(3))).toBe(1);
+  });
+
+  test("today's meetings go before a pile of past ones, and one given up on can be asked for again", async () => {
+    for (let i = 0; i < 25; i += 1) await meeting({ ended: later(-60 * 24 * 30) });
+    await people("POST");
+    const { pageId } = await meeting({ actor: OWNER });
+    await fillPeople(world.env, new Date(NOW.getTime() + 60_000));
+    expect(asked[0]!.body.meetingPageId).toBe(pageId);
+    world.database.db.exec(`UPDATE kg_meeting_fills SET state = 'failed' WHERE state = 'waiting'`);
+    expect((await people("GET")).past).toBeGreaterThan(0);
+  });
+
   test("off, as on prod today, nothing is read and nothing offered", async () => {
     world.env.KNOWLEDGE_FILL = "off";
     await meeting();

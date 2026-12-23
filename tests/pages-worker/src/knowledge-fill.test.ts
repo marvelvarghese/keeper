@@ -119,7 +119,8 @@ describe("filling", () => {
     ]);
     expect([acme!.title, acme!.values[companies.columns.domain!], acme!.values[companies.columns.people!].length]).toEqual(["Acme", "acme.example", 2]);
     expect(links(page)).toBe(3);
-    // Nobody else can find them.
+    // Nobody else can find them, nor after the rows are changed by a second meeting.
+    await fill({ attendees: [ADA, CY], day: "2099-01-06" });
     expect((await ok("GET", "/search?q=Lind", undefined, OWNER)).results).toEqual([]);
     for (const table of ["events_audit_entries", "events_event_log"]) expect(JSON.stringify(world.database.db.prepare(`SELECT * FROM ${table}`).all())).not.toMatch(/Lind|ada@acme/);
   });
@@ -183,6 +184,27 @@ describe("filling", () => {
     expect(world.database.count("kp_row_fills", `row_id = '${pageUuid(ada!.id)}'`)).toBe(1);
     await fill({ attendees: [ADA] });
     expect((await rows(people.databaseId)).map((r) => r.title)).toEqual(["Cy Moor"]);
+  });
+
+  test("removed for good stays removed: a row the member made, and one whose address they changed", async () => {
+    const { people, companies } = await setUp();
+    const email = people.columns.email!;
+    const typed = (await ok("POST", `/databases/${people.databaseId}/rows`, { title: "Ada", values: { [email]: "ADA@acme.example" } })).page.id;
+    const site = (await ok("POST", `/databases/${companies.databaseId}/rows`, { title: "Acme", values: { [companies.columns.domain!]: "https://www.acme.example/about" } })).page.id;
+    await fill({ attendees: [{ email: "old@beta.example" }] });
+    const moved = (await rows(people.databaseId)).find((r) => r.values[email] === "old@beta.example")!.id;
+    await ok("PATCH", `/pages/${moved}/values`, { [email]: "new@beta.example" });
+    for (const id of [typed, site]) {
+      await ok("DELETE", `/pages/${id}`);
+      await ok("DELETE", `/pages/${id}?permanent=1`);
+    }
+    await ok("DELETE", `/pages/${moved}`);
+    await purgeExpiredTrash(world.env, new Date("2100-01-01"));
+    await fill({ attendees: [ADA, { email: "new@beta.example" }, { email: "old@beta.example" }] });
+    expect(await rows(people.databaseId)).toEqual([]);
+    expect((await rows(companies.databaseId)).map((r) => r.title)).toEqual(["Beta"]);
+    // No address is kept.
+    expect(JSON.stringify(world.database.db.prepare(`SELECT * FROM kp_row_fills`).all())).not.toMatch(/acme|beta/i);
   });
 
   test("named by address until a calendar says the name, unless the member named them", async () => {
@@ -254,6 +276,36 @@ describe("when not to", () => {
     membersAnswer = 500;
     expect((await ask({ attendees: [ADA] })).status).toBe(503);
     expect(await rows(people.databaseId)).toEqual([]);
+  });
+
+  test("nor is not knowing the member's own address: their colleagues are no strangers", async () => {
+    const { people } = await setUp();
+    const identity = world.env.IDENTITY_WORKER!;
+    world.env.IDENTITY_WORKER = { fetch: async () => new Response("{}", { status: 503 }) } as unknown as Fetcher;
+    expect((await ask({ attendees: [{ email: "cole@home.example" }, ADA] })).status).toBe(503);
+    world.env.IDENTITY_WORKER = identity;
+    await fill({ attendees: [{ email: "cole@home.example" }, ADA] });
+    expect((await rows(people.databaseId)).map((r) => r.title)).toEqual(["Ada Lind"]);
+  });
+
+  test("a workspace too big to read adds nobody", async () => {
+    const { people } = await setUp();
+    const membership = world.env.MEMBERSHIP_WORKER!;
+    world.env.MEMBERSHIP_WORKER = { fetch: async (input: string, init?: RequestInit) => (init?.method === "GET" ? Response.json({ data: { members: [] }, meta: { cursor: "more" } }) : membership.fetch(input, init)) } as unknown as Fetcher;
+    await fill({ attendees: [ADA] });
+    expect(await rows(people.databaseId)).toEqual([]);
+  });
+
+  test("opened to others since: nothing is added until the member says yes", async () => {
+    const { people, companies } = await setUp();
+    for (const r of [people, companies]) await ok("PUT", `/pages/${r.databaseId}/grants`, { principal: { userId: OWNER.subjectId }, role: "view" });
+    expect((await ok("GET", "/knowledge")).roles.people).toMatchObject({ state: "on", shared: true, waiting: true });
+    expect((await ask({ attendees: [ADA] })).body.data).toEqual({ status: "off" });
+    await ok("PUT", "/knowledge/people", { databaseId: people.databaseId, columns: people.columns, allowShared: true });
+    expect((await ok("GET", "/knowledge")).roles.people).toMatchObject({ state: "on", shared: true, waiting: false });
+    await fill({ attendees: [ADA] });
+    expect((await rows(people.databaseId)).map((r) => r.title)).toEqual(["Ada Lind"]);
+    expect(await rows(companies.databaseId)).toEqual([]);
   });
 
   test("a value typed while it is being filled is kept", async () => {

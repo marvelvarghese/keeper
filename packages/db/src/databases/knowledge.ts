@@ -13,6 +13,8 @@ export interface RoleDatabase {
   /** Column key → property UUID. */
   columns: Record<string, string>;
   on: boolean;
+  /** The owner said yes to filling it though others can open it. */
+  sharedOk: boolean;
   /** When the owner first had one. */
   since: string;
 }
@@ -39,12 +41,12 @@ function columnsOf(raw: unknown): Record<string, string> {
 }
 
 /** Points a role at a page, whatever it had: for the batch that adds what links it to the others. */
-export function useDatabaseStatement(orgId: string, owner: string, role: string, pageId: string, columns: Record<string, string>, at: Date): SqlStatement {
+export function useDatabaseStatement(orgId: string, owner: string, role: string, pageId: string, columns: Record<string, string>, sharedOk: boolean, at: Date): SqlStatement {
   return {
-    text: `INSERT INTO kp_role_databases (org_id, owner, role, page_id, columns, state, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, 'on', $6, $6)
-           ON CONFLICT (org_id, owner, role) DO UPDATE SET page_id = excluded.page_id, columns = excluded.columns, state = 'on', updated_at = excluded.updated_at`,
-    params: [orgId, owner, role, pageId, JSON.stringify(columns), at.toISOString()],
+    text: `INSERT INTO kp_role_databases (org_id, owner, role, page_id, columns, state, shared_ok, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, 'on', $7, $6, $6)
+           ON CONFLICT (org_id, owner, role) DO UPDATE SET page_id = excluded.page_id, columns = excluded.columns, state = 'on', shared_ok = excluded.shared_ok, updated_at = excluded.updated_at`,
+    params: [orgId, owner, role, pageId, JSON.stringify(columns), at.toISOString(), sharedOk ? 1 : 0],
   };
 }
 
@@ -59,8 +61,8 @@ export function addColumnsStatement(orgId: string, owner: string, role: string, 
 export function createKnowledgeRepository(executor: SqlExecutor): KnowledgeRepository {
   return {
     async list(orgId, owner) {
-      const { rows } = await executor.execute<Row>(`SELECT role, page_id, columns, state, created_at FROM kp_role_databases WHERE org_id = $1 AND owner = $2`, [orgId, owner]);
-      return rows.map((r) => ({ role: String(r.role), pageId: String(r.page_id), columns: columnsOf(r.columns), on: r.state === "on", since: String(r.created_at) }));
+      const { rows } = await executor.execute<Row>(`SELECT role, page_id, columns, state, shared_ok, created_at FROM kp_role_databases WHERE org_id = $1 AND owner = $2`, [orgId, owner]);
+      return rows.map((r) => ({ role: String(r.role), pageId: String(r.page_id), columns: columnsOf(r.columns), on: r.state === "on", sharedOk: Number(r.shared_ok) === 1, since: String(r.created_at) }));
     },
 
     async claim(orgId, owner, wanted, at) {
@@ -70,7 +72,7 @@ export function createKnowledgeRepository(executor: SqlExecutor): KnowledgeRepos
         wanted.map(({ role, pageId, columns, replaces }) => ({
           text: `INSERT INTO kp_role_databases (org_id, owner, role, page_id, columns, state, created_at, updated_at)
                  VALUES ($1, $2, $3, $4, $5, 'on', $6, $6)
-                 ON CONFLICT (org_id, owner, role) DO UPDATE SET page_id = excluded.page_id, columns = excluded.columns, state = 'on', updated_at = excluded.updated_at
+                 ON CONFLICT (org_id, owner, role) DO UPDATE SET page_id = excluded.page_id, columns = excluded.columns, state = 'on', shared_ok = 0, updated_at = excluded.updated_at
                   WHERE kp_role_databases.page_id = $7`,
           params: [orgId, owner, role, pageId, JSON.stringify(columns), at.toISOString(), replaces ?? null],
         })),

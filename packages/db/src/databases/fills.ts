@@ -57,3 +57,19 @@ export async function rowsLinkedTo(executor: SqlExecutor, orgId: string, pageId:
   const { rows } = await executor.execute<Row>(`SELECT row_id FROM kp_row_page_links WHERE org_id = $1 AND page_id = $2 AND kind = $3`, [orgId, pageId, kind]);
   return new Set(rows.map((r) => String(r.row_id)));
 }
+
+/** The addresses and domains of the rows in the trash at and under a page, in databases Keeper fills that are not going with them. */
+export async function keysUnder(executor: SqlExecutor, orgId: string, rootId: string): Promise<Array<{ databaseId: string; key: string }>> {
+  const { rows } = await executor.execute<Row>(
+    `WITH RECURSIVE sub(id) AS (
+       SELECT id FROM kp_pages WHERE org_id = $1 AND id = $2 AND trashed_at IS NOT NULL
+       UNION
+       SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1)
+     SELECT DISTINCT v.database_id, json_extract(v.value, '$') AS key FROM kp_role_databases r
+       JOIN kp_row_values v ON v.org_id = r.org_id AND v.database_id = r.page_id
+        AND v.property_id = COALESCE(json_extract(r.columns, '$.email'), json_extract(r.columns, '$.domain'))
+      WHERE r.org_id = $1 AND v.page_id IN (SELECT id FROM sub) AND r.page_id NOT IN (SELECT id FROM sub)`,
+    [orgId, rootId],
+  );
+  return rows.filter((r) => typeof r.key === "string" && r.key !== "").map((r) => ({ databaseId: String(r.database_id), key: String(r.key) }));
+}

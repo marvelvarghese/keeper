@@ -49,7 +49,7 @@ export function KnowledgeSection() {
 
   const { roles, canSetUp } = knowledge.data;
   const attempt = (change: () => Promise<KnowledgeResponse>) => void run(change).catch(() => toast("Couldn't save the change"));
-  const filling = fillingLine(people.data);
+  const filling = fillingLine(knowledge.data, people.data);
   return (
     <div>
       {filling ? <p className="mb-2 text-sm text-muted-foreground">{filling}</p> : null}
@@ -70,7 +70,7 @@ export function KnowledgeSection() {
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {roleLine(role, now)}
-                  {now.databaseId && now.shared ? ". Other people can open it" : ""}
+                  {now.databaseId && now.shared && !now.waiting ? ". Other people can open it" : ""}
                 </p>
               </div>
               {canSetUp || now.databaseId ? (
@@ -78,6 +78,17 @@ export function KnowledgeSection() {
                   <Button size="sm" variant="quiet" disabled={busy} onClick={() => setChoosing(role)} aria-label={`Use another database for ${ROLE_LABELS[role].toLowerCase()}`}>
                     Use another
                   </Button>
+                  {now.waiting && role !== "tasks" ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => attempt(() => client.knowledge.use(workspace.id, role, { databaseId: now.databaseId!, columns: now.columns, allowShared: true }))}
+                      aria-label={`Add to ${ROLE_LABELS[role].toLowerCase()} anyway`}
+                    >
+                      Add anyway
+                    </Button>
+                  ) : null}
                   {now.state === "on" ? (
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => attempt(() => client.knowledge.stop(workspace.id, role))} aria-label={`Turn off ${ROLE_LABELS[role].toLowerCase()}`}>
                       Turn off

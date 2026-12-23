@@ -17,6 +17,7 @@ export function roleLine(role: KnowledgeRole, now: PublicKnowledgeRole): string 
   if (now.state === "none") return "Not made yet";
   if (!now.databaseId) return "The database is gone, or you can't edit it any more";
   if (now.state === "off") return "Off";
+  if (now.waiting && role !== "tasks") return "Other people can open it now, so Keeper adds nothing";
   const names = KNOWLEDGE_COLUMNS[role].filter((c) => now.columns[c.key]).map((c) => c.name);
   return names.length > 0 ? `Uses ${names.join(", ")}` : "None of its columns are used";
 }
@@ -36,8 +37,9 @@ export function pastQuestion(past: number): string {
 }
 
 /** What Settings says Keeper does here. */
-export function fillingLine(past: MeetingPeopleResponse | undefined): string | null {
-  if (!past?.enabled) return null;
+export function fillingLine(data: KnowledgeResponse, past: MeetingPeopleResponse | undefined): string | null {
+  const fills = [data.roles.people, data.roles.companies].some((r) => r.state === "on" && !r.waiting);
+  if (!past?.enabled || !fills) return null;
   if (past.waiting > 0) return past.waiting === 1 ? "Reading a past meeting for people." : `Reading ${past.waiting} past meetings for people.`;
   return "After you record a meeting from your calendar, Keeper adds the people outside your workspace who were invited, with their name, address and company. It looks nobody up.";
 }
