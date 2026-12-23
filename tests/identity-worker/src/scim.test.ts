@@ -190,6 +190,11 @@ describe("Users", () => {
     it.each([["the only one", false], ["one of two", true]])("stays, being %s, however the provider takes them out", async (_which, two) => {
       if (two) makeOwner(ADMIN);
       const session = await world.signIn(EMAIL[OWNER]!);
+      world.rows(
+        `INSERT INTO membership_organization_invitations (id, org_id, email, email_lower, role, token_hash, invited_by, expires_at) VALUES (?, ?, ?, ?, 'viewer', 'hash', ?, '2099-01-01T00:00:00.000Z')`,
+        crypto.randomUUID(), ORG, EMAIL[OWNER]!, EMAIL[OWNER]!, ADMIN,
+      );
+      const entries = () => world.rows(`SELECT event_type FROM events_audit_entries WHERE actor_type = 'scim'`).map((r) => r.event_type);
       refuses(await world.scim("POST", "/Users", person(EMAIL[OWNER]!, { active: false })));
       const owner = await add(EMAIL[OWNER]!);
       refuses(await patch(`/Users/${owner}`, off));
@@ -197,6 +202,9 @@ describe("Users", () => {
       refuses(await world.scim("PUT", `/Users/${owner}`, person(EMAIL[OWNER]!, { active: false, externalId: "x" })));
       refuses(await world.scim("DELETE", `/Users/${owner}`));
       expect([roles(OWNER), await sessionOf(session), await sessionOf(world.owner)]).toEqual([["owner"], 200, 200]);
+      expect(world.rows(`SELECT status, revoked_at FROM membership_organization_invitations`)).toEqual([{ status: "pending", revoked_at: null }]);
+      // Only that the provider looks after them now, from the add that was not refused.
+      expect(entries()).toEqual(["scim.user.linked"]);
       // Still looked after, active, and with nothing of a refused request kept.
       const shown = (await world.scim("GET", `/Users/${owner}`)).body;
       expect([shown.active, shown.externalId]).toEqual([true, undefined]);

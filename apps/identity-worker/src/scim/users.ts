@@ -293,7 +293,7 @@ async function activate(ctx: Ctx, account: { id: string; email: string }): Promi
   return joined.outcome;
 }
 
-const anOwner = (ctx: Ctx) => scimError(ctx.requestId, 409, "This person is an owner of the workspace, and SCIM can't remove an owner. Another owner has to change their role first");
+const anOwner = (ctx: Ctx) => scimError(ctx.requestId, 409, "This person is an owner of the workspace, and SCIM can't remove an owner. An owner has to change their role first, and a workspace keeps at least one owner");
 
 async function leave(ctx: Ctx, who: Omit<InternalRemoveMemberRequest, "orgId" | "by">): Promise<InternalRemoveMemberResponse> {
   return membership<InternalRemoveMemberResponse>(ctx, "remove", { ...who, by: ctx.tokenId });

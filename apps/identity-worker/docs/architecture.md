@@ -86,7 +86,7 @@ five) and tells api-edge whose one is. `src/scim/users.ts` is
 - **An owner is not removed**, by deactivating or deleting, whether or not there
   is another (409): admins make the tokens, and only an owner removes an owner.
   The refused request changes nothing, so the owner stays signed in as well.
-  Once another owner has changed their role, the provider's next try works.
+  Once an owner has changed their role, the provider's next try works.
 - **A deactivation is not refused for what else the request says**, such as a
   new `userName`: that part is left as it was, and the answer shows it.
 - **Somebody who is off stays out**: no joining by their domain or through the

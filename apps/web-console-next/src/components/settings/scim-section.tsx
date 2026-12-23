@@ -53,7 +53,7 @@ export function ScimSection() {
     <section aria-label="SCIM provisioning" className="mt-8">
       <h3 className="text-sm font-semibold">SCIM provisioning</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        Let your identity provider add people at your verified domains, take them out when they leave, and manage their groups. It can&apos;t remove an owner: another owner has to change their role first.
+        Let your identity provider add people at your verified domains, take them out when they leave, and manage their groups. It can&apos;t remove an owner: an owner has to change their role first.
       </p>
       {query.isLoading ? (
         <Skeleton aria-busy className="mt-3 h-10 w-full" />
