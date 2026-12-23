@@ -7,8 +7,6 @@ spec:
   affects:
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
-    - specs/epics/keeper-release/epic.yaml
-    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
     - tasks/KR-17.TaskContract.yaml
   doneWhen:
     - drawing any kind of diagram asks no other site for anything
