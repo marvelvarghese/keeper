@@ -24,7 +24,7 @@ import type { Env } from "./env.js";
 import { meetingPublicId } from "./ids.js";
 import { isUnknownLanguage, novaOptions, parseNovaOutput, runNova } from "./stt/nova.js";
 import { resolveTranscriber, type AiBinding, type TranscribedSegment } from "./stt/transcriber.js";
-import { speechOptions } from "./transcription.js";
+import { speechOptions, withoutNumbers } from "./transcription.js";
 
 /** Kept audio is given up this long after Stop, at the latest. */
 export const FINAL_PASS_KEEP_MS = 24 * 60 * 60_000;
@@ -123,11 +123,13 @@ async function separate(
   if (!speech.language && (await isEnglish(env, store, audio))) speech.language = "en";
   const inputs = novaOptions({ contentType: "audio/webm", ...speech, diarize: true });
   const ask = async () => parseNovaOutput(await runNova(ai, joined.stream(), "audio/webm", inputs));
-  const { segments } = await ask().catch((error: unknown) => {
+  const { segments: heard } = await ask().catch((error: unknown) => {
     if (isUnknownLanguage(error)) throw error;
     return ask();
   });
 
+  // KW-5: before anything is measured: what it replaces was without them too.
+  const segments = settings.value?.hideNumbers ? withoutNumbers(heard) : heard;
   const speakers = new Set(segments.map((segment) => segment.speaker).filter((speaker) => speaker !== undefined));
   if (speakers.size < 2) return "kept";
   const before = await repo.measureTranscript(orgId, meetingId);

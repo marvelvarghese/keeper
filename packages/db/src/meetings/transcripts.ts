@@ -46,6 +46,8 @@ export interface WorkspaceMeetingPrefs {
   snapshots: boolean;
   /** KW-4: `page`: whoever can open the page reads the transcript. `recorder`: only who made or recorded the meeting. */
   transcriptSharing: "page" | "recorder";
+  /** KW-5: take card, bank and ID numbers out of every transcript, whatever its members chose. */
+  hideNumbers: boolean;
 }
 
 export interface TranscriptRepository {
@@ -228,7 +230,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
       try {
         const result = await executor.execute<{
           transcript_days: number | null; notice_required: number; notice_text: string | null;
-          ai_notes: number; ai_chat: number; snapshots: number; transcript_sharing: string;
+          ai_notes: number; ai_chat: number; snapshots: number; transcript_sharing: string; hide_numbers: number;
         }>(
           `SELECT * FROM kg_workspace_prefs WHERE org_id = $1`,
           [orgId],
@@ -245,6 +247,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
             snapshots: Number(row?.snapshots ?? 1) === 1,
             // A value this code does not know is read as the narrower one.
             transcriptSharing: (row?.transcript_sharing ?? "page") === "page" ? "page" : "recorder",
+            hideNumbers: Number(row?.hide_numbers ?? 0) === 1,
           },
         };
       } catch {
@@ -261,6 +264,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
       if (patch.aiChat !== undefined) named.push(["ai_chat", patch.aiChat ? 1 : 0]);
       if (patch.snapshots !== undefined) named.push(["snapshots", patch.snapshots ? 1 : 0]);
       if (patch.transcriptSharing !== undefined) named.push(["transcript_sharing", patch.transcriptSharing]);
+      if (patch.hideNumbers !== undefined) named.push(["hide_numbers", patch.hideNumbers ? 1 : 0]);
       if (named.length === 0) return { ok: true, value: undefined };
       const columns = [...named.map(([column]) => column), "updated_at"];
       try {

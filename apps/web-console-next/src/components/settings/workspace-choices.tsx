@@ -7,7 +7,7 @@ import { useMeetingPrefs, useUpdateMeetingPrefs } from "@/components/meetings/us
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SHARING_OPTIONS } from "@/lib/meetings/workspace-choices";
+import { HIDE_NUMBERS_HELP, SHARING_OPTIONS } from "@/lib/meetings/workspace-choices";
 import { Field } from "./field";
 import { WorkspaceNoticeSettings } from "./recording-notice";
 import { RetentionField } from "./retention-field";
@@ -72,6 +72,15 @@ export function WorkspaceChoices() {
           <p className="mt-1.5 text-sm text-muted-foreground">
             Notes on the page are read by everyone who can open it, also those written from the transcript. Text someone has copied is out of reach.
           </p>
+        </Field>
+        <Field label="Numbers in transcripts">
+          <Toggle
+            label="Hide card, bank and ID numbers for everyone"
+            hint={HIDE_NUMBERS_HELP}
+            checked={chosen.hideNumbers === true}
+            disabled={busy}
+            onChange={(workspaceHideNumbers) => update.mutate({ workspaceHideNumbers })}
+          />
         </Field>
         <RetentionField
           label="Delete transcripts"

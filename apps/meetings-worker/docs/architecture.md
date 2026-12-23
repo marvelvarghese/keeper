@@ -361,6 +361,17 @@ and a confirmation names the rule's `updated_at` it was read at.
 
 A new way for speech to reach this worker must call `refusedByRule` as well.
 
+## Numbers hidden (KW-5)
+
+`src/hide-numbers.ts` is a pure function between whoever wrote the speech down
+and the store. `SpeechSettings.hideNumbers` (the workspace's choice, or that of
+who made or records the meeting) says when. It runs in `transcribeChunk`, the
+device transcript's route, the import, the final pass (before it measures), and
+the `MeetingSession`, which holds back finals that end in a number (`held`) and
+cleans interims. What it removes is kept nowhere. A new way into
+`kg_transcript_segments` must call it too, and store nothing while the setting
+cannot be read.
+
 ## What a workspace chose (KW-4)
 
 `kg_workspace_prefs` holds a workspace's choices; no row means the defaults.

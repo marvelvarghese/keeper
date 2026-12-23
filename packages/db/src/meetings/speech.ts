@@ -16,6 +16,8 @@ export interface SpeechSettings {
   language: string | null;
   /** That member's terms, then the workspace's; none twice. */
   keyterms: string[];
+  /** KW-5: card, bank and ID numbers do not get into its transcript. */
+  hideNumbers: boolean;
 }
 
 export interface Vocabulary {
@@ -26,6 +28,8 @@ export interface Vocabulary {
 export interface SpeechRepository {
   /** Null when there is no such meeting. */
   getSpeechSettings(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<SpeechSettings | null>>;
+  /** KW-5: whether the workspace, or any of these members, has numbers hidden. */
+  hidesNumbers(orgId: Uuid, members: ReadonlyArray<string | null>): Promise<MeetingsResult<boolean>>;
   getVocabulary(orgId: Uuid, userId: string): Promise<MeetingsResult<Vocabulary>>;
   /** Replace a member's terms, or the workspace's (`userId` null), in one batch. */
   putVocabulary(orgId: Uuid, userId: string | null, terms: readonly string[], at: Date): Promise<MeetingsResult<void>>;
@@ -49,11 +53,20 @@ export function createSpeechRepository(executor: SqlExecutor): SpeechRepository 
     return { own: of(userId), workspace: of(WORKSPACE) };
   }
 
+  async function hides(orgId: Uuid, members: ReadonlyArray<string | null>): Promise<boolean> {
+    const result = await executor.execute(
+      `SELECT 1 AS hit WHERE EXISTS (SELECT 1 FROM kg_workspace_prefs WHERE org_id = $1 AND hide_numbers = 1)
+          OR EXISTS (SELECT 1 FROM kg_member_prefs WHERE org_id = $1 AND hide_numbers = 1 AND user_id IN (SELECT value FROM json_each($2)))`,
+      [orgId, JSON.stringify(members)],
+    );
+    return result.rows.length > 0;
+  }
+
   return {
     async getSpeechSettings(orgId, meetingId) {
       try {
-        const result = await executor.execute<{ who: string; language: string | null }>(
-          `SELECT COALESCE(m.recorded_by, m.created_by) AS who, COALESCE(m.language, p.language) AS language
+        const result = await executor.execute<{ who: string; made_by: string; language: string | null }>(
+          `SELECT COALESCE(m.recorded_by, m.created_by) AS who, m.created_by AS made_by, COALESCE(m.language, p.language) AS language
            FROM kg_meetings m
            LEFT JOIN kg_member_prefs p ON p.org_id = m.org_id AND p.user_id = COALESCE(m.recorded_by, m.created_by)
            WHERE m.org_id = $1 AND m.id = $2`,
@@ -61,15 +74,23 @@ export function createSpeechRepository(executor: SqlExecutor): SpeechRepository 
         );
         const row = result.rows[0];
         if (!row) return { ok: true, value: null };
-        const { own, workspace } = await terms(orgId, row.who);
+        const [{ own, workspace }, hideNumbers] = await Promise.all([terms(orgId, row.who), hides(orgId, [row.who, row.made_by])]);
         const seen = new Set<string>();
         const keyterms = [...own, ...workspace].filter((term) => {
           const key = term.toLowerCase();
           return seen.has(key) ? false : seen.add(key);
         });
-        return { ok: true, value: { language: row.language ?? null, keyterms } };
+        return { ok: true, value: { language: row.language ?? null, keyterms, hideNumbers } };
       } catch {
         return internal("Failed to read speech settings");
+      }
+    },
+
+    async hidesNumbers(orgId, members) {
+      try {
+        return { ok: true, value: await hides(orgId, members) };
+      } catch {
+        return internal("Failed to read whether numbers are hidden");
       }
     },
 

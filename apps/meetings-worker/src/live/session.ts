@@ -34,6 +34,7 @@ import { speakerOf, type AudioActivity, type AudioSource } from "@saas/contracts
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createLiveTranscriptRepository, createMeetingsRepository, createSpeechRepository, type LiveSegmentRow } from "@saas/db/meetings";
+import { endsInNumber, hideInterim, hideNumbers } from "../hide-numbers.js";
 import { runFinalPass } from "../final-pass.js";
 import { writeAutoNotes, type AutoNotesMember, type AutoNotesRequest } from "../auto-notes.js";
 import type { Env } from "../env.js";
@@ -64,6 +65,8 @@ export const MAX_QUEUED_MS = 6 * WINDOW_MAX_MS;
 export const SPEAKER_CUT_MIN_MS = 1_500;
 /** KV-3: how long the language and terms read are used before they are read again. */
 const SPEECH_SETTINGS_MS = 30_000;
+/** KW-5: text that ends in a number waits for what follows, at most this much of the recording. */
+const HELD_MAX_MS = 45_000;
 /** KV-2: how far back intervals are kept: longer than any audio waits for its text. */
 const ACTIVITY_KEPT_MS = 5 * 60_000;
 /** KG-7: at most 30 s of a stream's unfinalised audio is kept for the fallback (16 kHz × 2 bytes × 30 s). */
@@ -163,7 +166,13 @@ export class MeetingSession {
   private cancelPartialFlush: (() => void) | null = null;
 
   /** KV-3. */
-  private speech: { readAt: number; options: { language?: string; keyterms?: string[] } } | null = null;
+  private speech: { readAt: number; options: { language?: string; keyterms?: string[] }; hide: boolean | null } | null = null;
+  /** KW-5: finals not stored yet: the last of them ends in a number that may go on. */
+  private held: Array<Omit<LiveSegmentRow, "seq">> = [];
+  /** KW-5: the next final follows a break in what was heard: a number may begin in its middle. */
+  private cut = false;
+  /** Finals are stored one after another. */
+  private storing: Promise<void> = Promise.resolve();
 
   /** KV-2: which source was active when, on the meeting's clock; and the last one that was. */
   private activity: AudioActivity[] = [];
@@ -236,6 +245,7 @@ export class MeetingSession {
     this.stream = null;
     this.streamPending = [];
     this.streamPendingBytes = 0;
+    this.held = [];
     void stream?.finish().catch(() => undefined);
   }
 
@@ -545,7 +555,12 @@ export class MeetingSession {
       const executor = createSqlExecutor(this.env.PLATFORM_DB);
       try {
         const read = await createSpeechRepository(executor).getSpeechSettings(this.meta.orgId as Uuid, this.meta.meetingId as Uuid);
-        this.speech = { readAt: now, options: read.ok ? speechOptions(read.value) : (this.speech?.options ?? {}) };
+        this.speech = {
+          // KW-5: while it is not known whether to hide numbers, nothing is stored: ask again at the next text.
+          readAt: read.ok || typeof this.speech?.hide === "boolean" ? now : now - SPEECH_SETTINGS_MS,
+          options: read.ok ? speechOptions(read.value) : (this.speech?.options ?? {}),
+          hide: read.ok ? (read.value?.hideNumbers ?? false) : (this.speech?.hide ?? null),
+        };
       } finally {
         await executor.dispose();
       }
@@ -593,6 +608,8 @@ export class MeetingSession {
       await Promise.race([this.draining, timeout]);
       cancel();
     }
+    // KW-5: the audio ended: what waited for more is stored as it is.
+    await this.inTurn(() => this.storeHeld(true));
     await this.state.storage.put("clock", this.clock);
   }
 
@@ -674,7 +691,9 @@ export class MeetingSession {
     const startMs = this.streamBase + segment.startMs;
     const endMs = Math.max(startMs, this.streamBase + segment.endMs);
     if (!segment.final) {
-      this.broadcast({ type: "interim", startMs, endMs, text: segment.text });
+      const hide = this.speech?.hide ?? null;
+      if (hide === null) return;
+      this.broadcast({ type: "interim", startMs, endMs, text: hide ? hideInterim(segment.text, this.held.length > 0) : segment.text });
       return;
     }
     // The silence before this turn is covered too: a marker over it.
@@ -712,12 +731,47 @@ export class MeetingSession {
 
   // ── Storage ──
 
-  private async storeFinal(startMs: number, endMs: number, text: string): Promise<void> {
-    if (this.refused || !this.meta || !this.env.PLATFORM_DB || endMs <= startMs) return;
+  private storeFinal(startMs: number, endMs: number, text: string): Promise<void> {
+    return this.inTurn(async () => {
+      if (this.refused || this.halted || endMs <= startMs) return;
+      const { hide } = await this.hiding();
+      // Not known: no row, so its chunk is transcribed instead.
+      if (hide === null) return;
+      const speaker = speakerOf(this.activity, startMs, endMs);
+      if (!hide && this.held.length === 0) return this.storeRow({ startMs, endMs, speaker, text });
+      this.held.push({ startMs, endMs, speaker, text });
+      const words = this.held.filter((row) => row.text !== "").at(-1);
+      if (words && endsInNumber(words.text) && endMs - this.held[0]!.startMs < HELD_MAX_MS) return;
+      await this.storeHeld(false);
+    });
+  }
+
+  private inTurn(store: () => Promise<void>): Promise<void> {
+    this.storing = this.storing.then(store).catch(() => this.logIds("meetings.live.store_failed"));
+    return this.storing;
+  }
+
+  private async hiding(): Promise<{ hide: boolean | null }> {
+    await this.speechOptions();
+    return { hide: this.speech?.hide ?? null };
+  }
+
+  /** KW-5: store what waited, without its numbers. `cut`: nothing more is heard for now, so it may end in a piece of one. */
+  private async storeHeld(cut: boolean): Promise<void> {
+    const rows = this.held;
+    this.held = [];
+    if (rows.length === 0) return;
+    const texts = hideNumbers(rows.map((row) => row.text), { cutAtStart: this.cut, cutAtEnd: cut });
+    this.cut = cut;
+    for (const [i, row] of rows.entries()) await this.storeRow({ ...row, text: texts[i]! });
+  }
+
+  private async storeRow({ startMs, endMs, speaker, text }: Omit<LiveSegmentRow, "seq">): Promise<void> {
+    if (this.refused || this.halted || !this.meta || !this.env.PLATFORM_DB) return;
     const next = nextLiveSeq(this.clock.seq, startMs);
     this.clock = { ...this.clock, seq: next.state };
     await this.state.storage.put("clock", this.clock);
-    const row: LiveSegmentRow = { seq: next.seq, startMs, endMs, speaker: speakerOf(this.activity, startMs, endMs), text };
+    const row: LiveSegmentRow = { seq: next.seq, startMs, endMs, speaker, text };
     const executor = createSqlExecutor(this.env.PLATFORM_DB);
     let stored;
     try {
@@ -750,6 +804,7 @@ export class MeetingSession {
     if (this.loaded) return;
     this.meta = meta ?? null;
     if (clock) this.clock = clock;
+    this.cut = this.clock.samples > 0;
     this.times = times ?? null;
     this.halted ||= halted === true;
     this.loaded = true;

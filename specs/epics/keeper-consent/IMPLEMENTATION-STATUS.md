@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KW1 — everyone knows | In review | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | In review | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | | |
+| KW3 — less to leak | KW-5 in review; KW-6 waits for KU-8 | KW-5 |
 
 ## What was verified on stage
 
@@ -89,3 +89,21 @@ Nothing yet: no part of this epic is merged.
   recorded the meeting, in the panel, live, through Enhance, Ask and agents.
 - **KW-4: every change to these, to retention and to the notice is in the audit
   log**, also those KV-6 and KW-1 made without an entry.
+- **KW-5: hiding is off until chosen**, by a member for the meetings they make or
+  record, or by an owner or admin for everyone. Transcripts already stored are
+  not changed, nor are notes people write themselves.
+- **KW-5: what is looked for:** cards (Luhn and the issuer's prefix; or 12 digits
+  or more just after the word "card", since a misheard digit fails the check),
+  their security codes, IBANs, US social security numbers, phone numbers, email
+  addresses, and numbers just after "account number", "routing", "passport" and
+  the like. An order number of 16 digits stays unless it happens to pass.
+- **KW-5: a number is found across segments.** Live text that ends in a number
+  waits up to 45 seconds for what follows, so it shows a little later. At the
+  end of an uploaded chunk or a live session, where the audio is cut, five
+  digits or more become `[number]`; a piece of up to four can stay.
+- **KW-5: while the setting cannot be read, nothing is stored**; the audio is
+  transcribed again later.
+- **KW-5: the audio itself is not touched.** The transcription provider hears it,
+  and it is deleted as before. A transcript made on the device passes through
+  on the server: until then the device's own screen, and its queue when
+  offline, have it as it was said.

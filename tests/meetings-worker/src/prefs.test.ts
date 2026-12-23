@@ -22,7 +22,7 @@ describe("GET/PATCH /meeting-prefs", () => {
   it("answers the defaults, saves a change, and keeps each member's own", async () => {
     const first = await world.call("GET", "/meeting-prefs");
     expect(first.status).toBe(200);
-    expect((first.body.data as GetMeetingPrefsResponse).prefs).toEqual({ autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, transcriptDays: null, noticeOffer: true, noticeText: null });
+    expect((first.body.data as GetMeetingPrefsResponse).prefs).toEqual({ autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, transcriptDays: null, noticeOffer: true, noticeText: null, hideNumbers: false });
 
     const saved = await world.call("PATCH", "/meeting-prefs", { body: { autoRecord: "accepted", defaultTemplateId: "builtin:standup" } });
     expect(saved.status).toBe(200);
@@ -34,7 +34,7 @@ describe("GET/PATCH /meeting-prefs", () => {
       autoEnhance: true,
       transcriptDays: null,
       noticeOffer: true,
-      noticeText: null,
+      noticeText: null, hideNumbers: false,
     });
     const off = await world.call("PATCH", "/meeting-prefs", { body: { dayBrief: false } });
     expect((off.body.data as GetMeetingPrefsResponse).prefs.autoRecord).toBe("accepted");

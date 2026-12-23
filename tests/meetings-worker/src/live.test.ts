@@ -868,6 +868,91 @@ describe("live providers", () => {
     ]);
   });
 
+  describe("KW-5: numbers hidden", () => {
+    const hide = () => world.call("PATCH", "/meeting-prefs", { body: { hideNumbers: true } });
+    const sentTo = (socket: FakeSocket) => JSON.stringify(socket.messages());
+
+    it("one said across several windows is in neither the store nor what the app is sent", async () => {
+      await hide();
+      liveUsesGated();
+      const meeting = await createMeeting();
+      const { socket } = await openLive(meeting);
+      const says = ["We agreed. My card is four two four two,", "4242 4242", "4242, and it's Jo", "Call 415 555"];
+      for (const [i, text] of says.entries()) {
+        await sendAudio(meeting, socket!, tone(6_000));
+        await settle();
+        stt.calls[i]!.release(text);
+        await settle();
+        // Text that ends in a number waits for the next.
+        expect(liveRows(meeting)).toHaveLength([0, 0, 3, 3][i]!);
+      }
+      await objectOf(meeting).webSocketMessage(socket as unknown as WebSocket, JSON.stringify({ type: "stop" }));
+      const rows = liveRows(meeting);
+      expect(rows.map((row) => row.text)).toEqual(["We agreed. My card is [card number]", "", ", and it's Jo", "Call [number]"]);
+      // The time is covered all the same: its chunks are not transcribed again.
+      expect(rows.map((row) => row.start_ms)).toEqual([0, 6_000, 12_000, 18_000]);
+      expect(sentTo(socket!)).not.toMatch(/\d{4} \d{4}|four two/);
+      expect(sentTo(socket!)).toContain("[card number]");
+    });
+
+    it("a stream's unfinished text shows no part of one", async () => {
+      await hide();
+      const meeting = await createMeeting();
+      let options: Parameters<NonNullable<Transcriber["stream"]>>[0] | null = null;
+      world.env.MEETINGS_LIVE_PROVIDER = "workers-ai-stream";
+      world.env.TRANSCRIBER = {
+        transcribe: () => Promise.resolve({ segments: [] }),
+        stream: (opts) => {
+          options = opts;
+          return Promise.resolve({ send: () => undefined, finish: () => Promise.resolve() });
+        },
+      };
+      const writer = (await openLive(meeting)).socket!;
+      await sendAudio(meeting, writer, tone(5_000));
+      options!.onSegment({ startMs: 0, endMs: 1_000, text: "it's 4242 42", final: false });
+      options!.onSegment({ startMs: 0, endMs: 2_000, text: "it's 4242 4242", final: true });
+      await settle();
+      options!.onSegment({ startMs: 2_000, endMs: 3_000, text: "4242 4242 yes", final: false });
+      options!.onSegment({ startMs: 2_000, endMs: 4_000, text: "4242 4242 yes", final: true });
+      await settle();
+      expect(writer.messages().filter((m) => m.type === "interim").map((m) => (m as { text: string }).text)).toEqual(["it's", "yes"]);
+      expect(liveRows(meeting).map((r) => r.text)).toEqual(["it's [card number]", "yes"]);
+    });
+
+    it("while it cannot be read whether to, nothing is stored or shown: the chunks are transcribed instead", async () => {
+      liveUsesGated();
+      stt.auto = true;
+      const meeting = await createMeeting();
+      world.database.intercept = (query) => {
+        if (query.includes("hide_numbers")) throw new Error("d1 down");
+      };
+      const { socket } = await openLive(meeting);
+      await sendAudio(meeting, socket!, tone(6_000));
+      await settle();
+      expect(liveRows(meeting)).toEqual([]);
+      expect(socket!.messages().filter((m) => m.type === "segment")).toEqual([]);
+      world.database.intercept = null;
+      await sendAudio(meeting, socket!, tone(6_000));
+      await settle();
+      expect(liveRows(meeting)).toHaveLength(1);
+    });
+
+    it("what waits is dropped when someone in the meeting stops it", async () => {
+      await hide();
+      liveUsesGated();
+      const meeting = await createMeeting();
+      const { socket } = await openLive(meeting);
+      await sendAudio(meeting, socket!, tone(6_000));
+      await settle();
+      stt.calls[0]!.release("The code is 4242");
+      await settle();
+      const { token } = (await world.call("POST", `/meetings/${meeting.id}/participant-link`)).body.data as { token: string };
+      await route(new Request(`https://meetings.internal/v1/public/recordings/${token}/stop`, { method: "POST", headers: { "x-internal-caller": "api-edge" } }), world.env, { waitUntil: () => undefined });
+      await settle();
+      expect(liveRows(meeting)).toEqual([]);
+    });
+  });
+
   it("KG-7: a stream that dies mid-turn hands its unfinalised audio to the windows, with the reason", async () => {
     const meeting = await createMeeting();
     let options: Parameters<NonNullable<Transcriber["stream"]>>[0] | null = null;

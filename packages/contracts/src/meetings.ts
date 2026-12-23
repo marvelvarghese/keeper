@@ -563,6 +563,8 @@ export interface PublicMeetingPrefs {
   noticeOffer: boolean;
   /** KW-1: their own text of it, with `RECORDING_NOTICE_LINK` where the participants' link goes; null uses the app's. */
   noticeText: string | null;
+  /** KW-5: card, bank and ID numbers, phone numbers and addresses are taken out of the transcripts of meetings they made or recorded, before they are stored. */
+  hideNumbers: boolean;
 }
 
 /** KW-1: the longest text of a recording notice. */
@@ -784,6 +786,8 @@ export interface GetMeetingPrefsResponse {
     snapshots?: boolean;
     /** KW-4: who reads a transcript: whoever can open the page, or only who made or recorded the meeting. */
     transcriptSharing?: TranscriptSharing;
+    /** KW-5: numbers are taken out of every transcript, whatever `hideNumbers` says. Absent from older servers. */
+    hideNumbers?: boolean;
     canEdit: boolean;
   };
   /** Only events that were asked for and have a choice. */
@@ -802,6 +806,8 @@ export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
   workspaceAiChat?: boolean;
   workspaceSnapshots?: boolean;
   workspaceTranscriptSharing?: TranscriptSharing;
+  /** KW-5: the same. */
+  workspaceHideNumbers?: boolean;
 }
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */
