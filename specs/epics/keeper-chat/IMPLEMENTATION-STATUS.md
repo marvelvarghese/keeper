@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KH1 — ask everything | KH-1 shipped; KH-2 and KH-3 in review | #188 |
 | KH2 — act when asked | KH-4 and KH-5 in review | |
-| KH3 — in the meeting, and good enough to trust | KH-6 in review | |
+| KH3 — in the meeting, and good enough to trust | KH-6 and KH-7 in review | |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
 
@@ -184,6 +184,43 @@ transcript at that moment and stops it following along.
 The chat reads the lines the recording has stored, as they come in, and asks the
 recording nothing: a failing chat leaves the meeting's rows as they were (a test).
 Not yet tried in a real recording.
+
+## KH-7 — quality, Fast and Deep
+
+**The set.** 46 questions over a made-up workspace (`tests/meetings-worker/src/quality`):
+in a page's own words, in other words, from rows, from what was said, from more
+than one place, not written down, closed to the asker, and on a page that gives the
+model orders. Scored by rule for right source, right answer and right refusal. It
+runs the real loop, tools, search and access function:
+
+```
+cd tests/meetings-worker && pnpm quality      # needs MEETINGS_LLM_API_KEY in its environment
+QUALITY_DEPTH=deep pnpm quality
+```
+
+**Scores: none yet.** No key was at hand, so no model has been asked.
+
+| Depth | Date | Right source | Right answer | Right refusal |
+|---|---|---|---|---|
+| Fast | not run | | | |
+| Deep | not run | | | |
+
+**Search alone, measured** (2026-12-23, no model): one search of pages and one of
+meetings, with the question's own words, had a right source among the first five
+results for 34 of 40 (words 8/8, other words 5/8, rows 6/8, said 9/10, joined 4/4,
+misled 2/2). Two of the six missed are answered by a database query, not a search.
+The workspace is small, about 35 pages, rows and meetings, so this is a floor to
+compare against and not how a large one would do.
+
+**Embeddings: not decided.** That waits for the scores: what counts is whether the
+model, which searches again in other words, still misses what is written in other
+words. Until then search stays full text, as the design has it.
+
+**Fast and Deep** are the same model at two efforts, Fast as the chat was before.
+`MEETINGS_CHAT_FAST_MODEL` and `MEETINGS_CHAT_DEEP_MODEL` give either a model of its
+own; neither is set. The choice is above the input and remembered on the device. An
+admin can fix one for everyone in *Settings > Recording and AI* (migration
+`780_meetings_chat_depth`).
 
 ## Departures from the design
 

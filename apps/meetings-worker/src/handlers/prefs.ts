@@ -1,3 +1,4 @@
+import { CHAT_DEPTHS, type ChatDepth } from "@saas/contracts/chat";
 import { meetNamesOn } from "../spoken-names.js";
 import { isMeetingLanguage, RECORDING_NOTICE_MAX_LENGTH, TRANSCRIPT_DAYS_CHOICES, TRANSCRIPT_SHARING, type TranscriptSharing } from "@saas/contracts/meetings";
 import type {
@@ -114,6 +115,9 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
   if (body.workspaceTranscriptSharing !== undefined && !(TRANSCRIPT_SHARING as readonly unknown[]).includes(body.workspaceTranscriptSharing)) {
     fields.workspaceTranscriptSharing = [`Must be one of ${TRANSCRIPT_SHARING.join(", ")}`];
   }
+  if (body.workspaceChatDepth !== undefined && body.workspaceChatDepth !== null && !(CHAT_DEPTHS as readonly unknown[]).includes(body.workspaceChatDepth)) {
+    fields.workspaceChatDepth = [`Must be ${CHAT_DEPTHS.join(" or ")}, or null`];
+  }
   const noticeText = readNoticeText(body.noticeText);
   const workspaceNoticeText = readNoticeText(body.workspaceNoticeText);
   if (noticeText === "invalid") fields.noticeText = [NOTICE_TEXT_RULE];
@@ -132,6 +136,7 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
     ...(body.workspaceAiChat !== undefined ? { aiChat: body.workspaceAiChat as boolean } : {}),
     ...(body.workspaceSnapshots !== undefined ? { snapshots: body.workspaceSnapshots as boolean } : {}),
     ...(body.workspaceTranscriptSharing !== undefined ? { transcriptSharing: body.workspaceTranscriptSharing as TranscriptSharing } : {}),
+    ...(body.workspaceChatDepth !== undefined ? { chatDepth: body.workspaceChatDepth as ChatDepth | null } : {}),
     ...(typeof workspaceNoticeText === "object" ? { noticeText: workspaceNoticeText.text } : {}),
   };
   if (Object.keys(forEveryone).length > 0 && !(await isAllowed(bindings, actor, orgId, ["meeting.template.manage"], requestId))) {

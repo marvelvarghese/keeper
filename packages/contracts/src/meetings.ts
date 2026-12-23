@@ -784,6 +784,8 @@ export interface GetMeetingPrefsResponse {
     snapshots?: boolean;
     /** KW-4: who reads a transcript: whoever can open the page, or only who made or recorded the meeting. */
     transcriptSharing?: TranscriptSharing;
+    /** KH-7: Fast or Deep for every question in the chat; null leaves it to who asks. Absent from older servers. */
+    chatDepth?: "fast" | "deep" | null;
     canEdit: boolean;
   };
   /** KV-9: the names Google Meet shows are taken, from the browser extension. Absent from older servers. */
@@ -804,6 +806,8 @@ export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
   workspaceAiChat?: boolean;
   workspaceSnapshots?: boolean;
   workspaceTranscriptSharing?: TranscriptSharing;
+  /** KH-7: the same. */
+  workspaceChatDepth?: "fast" | "deep" | null;
 }
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */

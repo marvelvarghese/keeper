@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import type { ChatDepth } from "@saas/contracts/chat";
 import type { TranscriptSharing } from "@saas/contracts/meetings";
 import { useFrame } from "@/components/app/frame-context";
 import { useMeetingPrefs, useUpdateMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
@@ -52,6 +53,22 @@ export function WorkspaceChoices() {
             onChange={(workspaceAiChat) => update.mutate({ workspaceAiChat })}
           />
         </div>
+        {chosen.aiChat !== false && chosen.chatDepth !== undefined ? (
+          <div className="mt-3">
+            <Field label="How long the chat thinks">
+              <Select value={chosen.chatDepth ?? "each"} disabled={busy} onValueChange={(v) => update.mutate({ workspaceChatDepth: v === "each" ? null : (v as ChatDepth) })}>
+                <SelectTrigger className="w-full max-w-[420px]" aria-label="How long the chat thinks">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="each">Each member chooses</SelectItem>
+                  <SelectItem value="fast">Always Fast</SelectItem>
+                  <SelectItem value="deep">Always Deep</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+        ) : null}
       </div>
 
       <div className="space-y-6">

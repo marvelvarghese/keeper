@@ -4,7 +4,7 @@ import * as React from "react";
 import { ArrowUp, Check, ChevronDown, History, Plus, Square, Trash2, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import type { PublicMeeting } from "@saas/contracts/meetings";
-import { CHAT_TEXT_MAX_LENGTH, type ChatScope, type PublicChat } from "@saas/contracts/chat";
+import { CHAT_TEXT_MAX_LENGTH, type ChatDepth, type ChatScope, type PublicChat } from "@saas/contracts/chat";
 import type { ChatAsk } from "@/components/app/frame-context";
 import { useFrame } from "@/components/app/frame-context";
 import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
@@ -19,6 +19,7 @@ import { cn } from "@/lib/cn";
 import { qk } from "@/lib/query-keys";
 import { formatAgo } from "@/lib/relative-time";
 import { sidebarTeamspaces } from "@/lib/teamspaces";
+import { DEPTHS, readDepth, writeDepth } from "@/lib/chat/depth";
 import { promptScope } from "@/lib/chat/prompts";
 import { Answer } from "./answer";
 import { PromptMenu } from "./prompts";
@@ -60,7 +61,15 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
   const historyButton = React.useRef<HTMLButtonElement>(null);
   const busy = chat.running || chat.sending !== null;
   // KW-4: then nothing is asked, and what was answered before can still be read.
-  const off = useMeetingPrefs(orgId).data?.workspace?.aiChat === false;
+  const choices = useMeetingPrefs(orgId).data?.workspace;
+  const off = choices?.aiChat === false;
+  // KH-7: the workspace may have chosen for everyone; the server holds to that too.
+  const fixed = choices?.chatDepth ?? null;
+  const [depth, setDepth] = React.useState<ChatDepth>(() => readDepth(window.localStorage));
+  const chooseDepth = (to: ChatDepth) => {
+    setDepth(to);
+    writeDepth(window.localStorage, to);
+  };
   const canAsk = online && !off;
 
   const focusIn = () => {
@@ -84,7 +93,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
     if (!question || busy || !canAsk) return;
     setHistory(false);
     setText("");
-    if (!(await chat.ask(question, over, fresh))) setText((cur) => cur || question);
+    if (!(await chat.ask(question, over, fixed ?? depth, fresh))) setText((cur) => cur || question);
   };
 
   const start = (id: string | null) => {
@@ -239,6 +248,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
         <div hidden={off && !chat.running} className="rounded-[14px] border border-input bg-background p-1.5 focus-within:border-ring">
           <div className="flex items-center gap-1">
             <ScopePicker orgId={orgId} pageId={pageId} scope={scope} onChange={setChosen} />
+            {fixed ? null : <DepthPicker depth={depth} onChange={chooseDepth} />}
             <PromptMenu
               orgId={orgId}
               disabled={!canAsk || busy}
@@ -300,6 +310,32 @@ function Loading() {
         <div key={w} className="h-3 rounded-sm bg-hover" style={{ width: `${w}%` }} />
       ))}
     </div>
+  );
+}
+
+/** How long it may think (KH-7). */
+function DepthPicker({ depth, onChange }: { depth: ChatDepth; onChange: (depth: ChatDepth) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`How long to think: ${DEPTHS.find((d) => d.value === depth)!.label}`}
+        className="mb-0.5 inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] px-1.5 text-xs font-medium text-muted-foreground hover:bg-hover hover:text-foreground touch:h-10"
+      >
+        {DEPTHS.find((d) => d.value === depth)!.label}
+        <ChevronDown className="h-3 w-3 shrink-0" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top" className="w-56">
+        {DEPTHS.map((d) => (
+          <DropdownMenuItem key={d.value} className="h-auto py-1.5 touch:h-auto touch:py-2" onSelect={() => onChange(d.value)}>
+            <span className="min-w-0 flex-1">
+              <span className="block">{d.label}</span>
+              <span className="block text-xs text-muted-foreground">{d.hint}</span>
+            </span>
+            {d.value === depth ? <Check aria-label="Chosen" /> : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
