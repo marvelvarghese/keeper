@@ -10,6 +10,7 @@ import type { Uuid } from "@saas/db/ids";
 import { attachAgent } from "./agent.js";
 import { notFoundResponse, type ActorContext } from "./authz.js";
 import type { Env } from "./env.js";
+import { handleActionItems } from "./handlers/action-items.js";
 import { handleMeetingPeople } from "./fill-people.js";
 import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./handlers/audio.js";
 import { handlePutDeviceTranscript } from "./handlers/device-transcript.js";
@@ -88,6 +89,11 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
       // KV-4.
       DELETE: (ctx, id) => handleDeleteTranscript(ctx, id),
     },
+  },
+  {
+    // KE-4: the notes' action items, and adding them to a tasks database.
+    matches: (rest) => rest.length === 1 && rest[0] === "action-items",
+    methods: { GET: (ctx, id) => handleActionItems(ctx, id), POST: (ctx, id) => handleActionItems(ctx, id) },
   },
   {
     // KV-4: `speakers/{key}`, a speaker's name.

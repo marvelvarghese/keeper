@@ -109,7 +109,7 @@ import {
   INTERNAL_TEAMSPACES_RECHECK_PATH,
 } from "./handlers/teamspaces.js";
 import { GITHUB_PULL_REQUESTS_CHANGED_PATH, handlePullRequestsChanged } from "./github/links.js";
-import { handleFillKnowledge, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
+import { handleFillKnowledge, handleFillTasks, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
 import { handleListLinked, handleRemoveLink } from "./handlers/linked.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
@@ -536,7 +536,9 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (first === undefined) return { collection: KNOWLEDGE };
     if (first === "fill" && second === undefined) return { collection: { POST: handleFillKnowledge } };
     const role = second === undefined ? knowledgeRole(first) : null;
-    return role ? { collection: { PUT: (ctx: RouteContext) => handleUseDatabase(ctx, role), DELETE: (ctx: RouteContext) => handleStopKnowledge(ctx, role) } } : null;
+    // KE-4: a POST to `tasks` is meetings-worker's, with a meeting's action items.
+    const items = role === "tasks" ? { POST: handleFillTasks } : {};
+    return role ? { collection: { ...items, PUT: (ctx: RouteContext) => handleUseDatabase(ctx, role), DELETE: (ctx: RouteContext) => handleStopKnowledge(ctx, role) } } : null;
   }
   if (resource === "teamspaces") {
     if (first === undefined) return { collection: TEAMSPACES };

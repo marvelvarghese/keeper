@@ -37,6 +37,8 @@ const RUN_RE = /(?:[.,:;!?'"*_~)\]<]|&[a-z]*){200}/i;
 const OPENERS_RE = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))+/;
 const OPENER_RE = />|[-*+]|\d+[.)]/g;
 const OPENERS_MAX = 20;
+/** Of those inside another, in all of a piece. */
+const NESTED_MAX = 300;
 const RULE_RE = /^(?:-+|\*+|_+)$/;
 
 /** Addresses in plain words taken out. An e-mail address stays: it is words, and leads to no page. */
@@ -68,10 +70,13 @@ function parse(markdown: string): Root {
   if (markdown.length > PIECE_MAX + 100 || (markdown.match(MARKS_RE)?.length ?? 0) > MARKS_MAX || RUN_RE.test(markdown)) throw new Error("too much to parse");
   const lines = markdown.split(/\r\n?|\n/);
   if (lines.length > LINES_MAX) throw new Error("too many lines");
+  let nested = 0;
   for (const line of lines) {
     const openers = OPENERS_RE.exec(line)?.[0].match(OPENER_RE)?.length ?? 0;
     // `- - -` is a line across, however long.
-    if (openers > OPENERS_MAX && !RULE_RE.test(line.replace(/[ \t]/g, ""))) throw new Error("nested too deep");
+    if (openers < 2 || RULE_RE.test(line.replace(/[ \t]/g, ""))) continue;
+    nested += openers - 1;
+    if (openers > OPENERS_MAX || nested > NESTED_MAX) throw new Error("nested too deep");
   }
   return fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: extensions });
 }

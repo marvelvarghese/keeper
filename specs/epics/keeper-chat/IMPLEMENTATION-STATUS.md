@@ -62,7 +62,7 @@ The parser takes time by the square of what it is given, so a long answer is now
 cleaned in pieces of about 4,000 characters, cut where a block ends, which the
 parser confirms; what it still cannot take is kept as plain words. Of some
 30,000 random patterns of up to 64,000 characters the slowest took under 3
-seconds, and the slowest known, thousands of lines of nested lists, about 5.
+seconds. Thousands of lines of nested lists took 5, so those are plain words too.
 Random texts (over 160,000 short ones, 5,000 long ones) left no link; one such
 search had found that `www.x@host` read as an e-mail address and was linked as a
 web address. Also fixed: a row of many long values went past what one call may
