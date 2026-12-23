@@ -10,6 +10,7 @@ import type { Uuid } from "@saas/db/ids";
 import { isPageAllowedForAgent } from "../agent-scope.js";
 import { atLeast, filterReadable, resolveAccess } from "../access.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
+import { openCursor, sealCursor } from "../cursor-seal.js";
 import { successResponse, validationError } from "../http.js";
 import { parseTeamspacePublicId } from "../ids.js";
 import { toPublicPage } from "../present.js";
@@ -32,7 +33,9 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
   const q = url.searchParams.get("q") ?? "";
   if (q.length > 1000) return validationError(requestId, { q: ["Must be at most 1000 characters"] });
   const rawCursor = url.searchParams.get("cursor");
-  const start = rawCursor === null ? 0 : decodeSearchCursor(rawCursor);
+  // KR-19: sealed, as the other lists' cursors are.
+  const opened = rawCursor === null ? null : await openCursor(ctx.env, orgId, "search", rawCursor);
+  const start = rawCursor === null ? 0 : opened === null ? null : decodeSearchCursor(opened);
   if (start === null) return validationError(requestId, { cursor: ["Is not a cursor this search issued"] });
 
   // KH-2, for the chat: one teamspace's pages, and pages with any of the words
@@ -42,8 +45,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
   if (rawTeamspace !== null && !teamspaceId) return validationError(requestId, { teamspace: ["Must be a teamspace id"] });
   const orAny = url.searchParams.get("any") === "1" && rawCursor === null;
 
-  // KG-32: only meetings' pages, the best 20 of them and never a cursor: one
-  // counts the pages passed over, those the caller cannot open included.
+  // KG-32: only meetings' pages, the best 20 of them, in one page.
   const rawOnly = url.searchParams.get("only");
   if (rawOnly !== null && rawOnly !== "meetings") return validationError(requestId, { only: ["Must be meetings"] });
   const onlyMeetings = rawOnly === "meetings";
@@ -93,7 +95,8 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     }
     // KS-6 (review L3): a page of nothing the caller can open ends the search,
     // so a cursor never says that hidden pages matched.
-    const body: SearchPagesResponse = { results, nextCursor: !orAny && !onlyMeetings && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
+    const next = !orAny && !onlyMeetings && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET;
+    const body: SearchPagesResponse = { results, nextCursor: next ? await sealCursor(ctx.env, orgId, "search", encodeSearchCursor(offset)) : null };
     return successResponse(body, requestId);
   });
 }
