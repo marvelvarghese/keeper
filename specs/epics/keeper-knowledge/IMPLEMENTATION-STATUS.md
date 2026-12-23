@@ -22,6 +22,31 @@ the code departed from `design.md`.
 - A database others can open is refused until the member says yes (409
   `database_shared`): what Keeper fills would be shown to them (KE-1).
 
+- Filling is the sweeper's alone, not Stop's, so it follows a recording by up
+  to two minutes (KE-2).
+- **Off in prod.** KE-A says the privacy page must cover this first, and there
+  is no privacy page yet. `KNOWLEDGE_FILL` is `on` in stage and `off` in prod;
+  Home and Settings say nothing of filling where it is off (KE-2).
+- The app now sends the member's address in the calendar and the day the event
+  was on for them: neither can be told from what a meeting kept before (KE-2).
+- `kp_row_page_links` arrives with KE-2, not KE-3: who was at a meeting must be
+  kept when it is read. It has `at`, the meeting's end, to order by.
+- KE-2 has an edge route and app screens its contract did not list, for the
+  member to agree to past meetings.
+
+## KE-2 — as built
+
+- A meeting is read once its recording is over (`ready` or `failed`) and it came
+  from a calendar event. One that ended over a day ago, or before the member had
+  the databases, is a past meeting.
+- pages-worker writes at most six rows a request, and is asked again until done.
+  A failure is tried again after 2, 4, 8… minutes, six times in all.
+- A mark that Keeper made a row outlives the row's purge, so a person removed
+  for good is not added by the next meeting. The mark is an id and a hash.
+- Free mail is a fixed list; `acme.co.uk` is Acme by a short rule, not a list
+  of every ending.
+- Not handled: a company's subdomains are companies of their own.
+
 ## KE-1 — as built
 
 - Migration `580_pages_knowledge`. Routes, columns and views as in

@@ -77,6 +77,17 @@ stored, so one restored from the trash is on again.
 | `PUT …/knowledge/{role}` `{ databaseId, columns?, allowShared? }` | uses a database the member has; 409 `database_shared` when others can open it |
 | `DELETE …/knowledge/{role}` | Keeper stops filling it; the database stays |
 
+**Filling them (KE-2).** meetings-worker posts one meeting to
+`…/knowledge/fill`, as its member; the edge has no such route.
+`src/knowledge/attendees.ts` says who counts as a person (not the member,
+anyone in the workspace or at the member's own domain, rooms, lists or shared
+mailboxes) and `src/knowledge/fill.ts` writes them through the row routes'
+own handlers. A row is found by address or domain, in any case, or gets an id
+derived from the database and the address. `kp_row_fills` (migration 680)
+keeps a hash of what Keeper wrote: a cell is written when it is empty and never
+was filled, or still holds that. `kp_row_page_links` links a row to the
+meeting. Someone in the trash, or gone from it, is not added again.
+
 Agents and API keys get a 404. The ids of the pages and columns are written
 before the pages are made, so a set-up that stopped goes on when asked again.
 

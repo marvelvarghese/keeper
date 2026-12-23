@@ -915,7 +915,7 @@ export async function handleCreateRow(ctx: RouteContext, databaseId: Uuid): Prom
     }
     const created = await repo.createPage({
       // KU-4: the row, its values and the automation runs it sets off land together.
-      with: [...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes, github), ...linkStatements, ...runs],
+      with: [...(ctx.withRow ?? []), ...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes, github), ...linkStatements, ...runs],
       id: rowId,
       orgId: ctx.orgId,
       parentId: databaseId,
@@ -1017,6 +1017,7 @@ export async function handleUpdateValues(ctx: RouteContext, rowId: Uuid): Promis
       runs.push(...(await matchLinked(executor, ctx, linked)));
       github = await githubModeFor(ctx, bindings, writes);
       await executeBatch(executor, [
+        ...(ctx.withRow ?? []),
         ...dbs.valueStatements(ctx.orgId, databaseId, rowId, writes, github),
         ...linkStatements,
         ...computed,

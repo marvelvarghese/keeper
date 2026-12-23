@@ -1,5 +1,5 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
-import { offersKnowledge, roleLine, startLabel } from "@web-console-next/lib/knowledge";
+import { fillingLine, offersKnowledge, offersPast, pastQuestion, roleLine, startLabel } from "@web-console-next/lib/knowledge";
 
 const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
@@ -24,5 +24,22 @@ describe("what Settings says of each", () => {
     expect(roleLine("people", role({ state: "on", databaseId: "pg_1", columns: { lastMet: "prop_2", email: "prop_1" } }))).toBe("Uses Email, Last met");
     expect(startLabel(role({ state: "off", databaseId: "pg_1" }))).toBe("Turn on");
     expect(startLabel(role({ state: "off" }))).toBe("Make it");
+  });
+});
+
+describe("past meetings (KE-2)", () => {
+  const on = data({ roles: { people: role({ state: "on" }), companies: role(), tasks: role() } });
+  it("are offered when there are some and somewhere for people to go", () => {
+    expect(offersPast(on, { enabled: true, past: 3, waiting: 0 })).toBe(true);
+    expect(offersPast(on, { enabled: true, past: 0, waiting: 3 })).toBe(false);
+    expect(offersPast(data(), { enabled: true, past: 3, waiting: 0 })).toBe(false);
+    expect(offersPast(on, { enabled: false, past: 3, waiting: 0 })).toBe(false);
+    expect([pastQuestion(1), pastQuestion(3)]).toEqual(["Add the people from your past meeting", "Add the people from your 3 past meetings"]);
+  });
+  it("Settings says what is kept, and nothing where nothing is", () => {
+    expect(fillingLine(undefined)).toBeNull();
+    expect(fillingLine({ enabled: false, past: 0, waiting: 0 })).toBeNull();
+    expect(fillingLine({ enabled: true, past: 0, waiting: 2 })).toBe("Reading 2 past meetings for people.");
+    expect(fillingLine({ enabled: true, past: 0, waiting: 0 })).toContain("name, address and company");
   });
 });

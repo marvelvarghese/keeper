@@ -13,6 +13,8 @@ export interface RoleDatabase {
   /** Column key → property UUID. */
   columns: Record<string, string>;
   on: boolean;
+  /** When the owner first had one. */
+  since: string;
 }
 
 export interface KnowledgeRepository {
@@ -57,8 +59,8 @@ export function addColumnsStatement(orgId: string, owner: string, role: string, 
 export function createKnowledgeRepository(executor: SqlExecutor): KnowledgeRepository {
   return {
     async list(orgId, owner) {
-      const { rows } = await executor.execute<Row>(`SELECT role, page_id, columns, state FROM kp_role_databases WHERE org_id = $1 AND owner = $2`, [orgId, owner]);
-      return rows.map((r) => ({ role: String(r.role), pageId: String(r.page_id), columns: columnsOf(r.columns), on: r.state === "on" }));
+      const { rows } = await executor.execute<Row>(`SELECT role, page_id, columns, state, created_at FROM kp_role_databases WHERE org_id = $1 AND owner = $2`, [orgId, owner]);
+      return rows.map((r) => ({ role: String(r.role), pageId: String(r.page_id), columns: columnsOf(r.columns), on: r.state === "on", since: String(r.created_at) }));
     },
 
     async claim(orgId, owner, wanted, at) {

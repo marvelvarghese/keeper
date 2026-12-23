@@ -6,14 +6,14 @@ import { useQuery } from "@tanstack/react-query";
 import { KNOWLEDGE_COLUMNS, KNOWLEDGE_ERROR_CODES, KNOWLEDGE_ROLES, fitsColumn, matchColumns, missingRequired, type KnowledgeResponse, type KnowledgeRole } from "@saas/contracts/knowledge";
 import { KeeperError } from "@saas/sdk";
 import { useFrame } from "@/components/app/frame-context";
-import { useKnowledge, useKnowledgeChange } from "@/components/knowledge/use-knowledge";
+import { useAddPast, useKnowledge, useKnowledgeChange, useMeetingPeople } from "@/components/knowledge/use-knowledge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { ROLE_LABELS, roleLine, startLabel } from "@/lib/knowledge";
+import { fillingLine, offersPast, pastQuestion, ROLE_LABELS, roleLine, startLabel } from "@/lib/knowledge";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
@@ -25,6 +25,8 @@ export function KnowledgeSection() {
   const { toast } = useToast();
   const knowledge = useKnowledge(workspace.id);
   const { run, busy } = useKnowledgeChange(workspace.id);
+  const people = useMeetingPeople(workspace.id);
+  const { add, adding } = useAddPast(workspace.id);
   const [choosing, setChoosing] = React.useState<KnowledgeRole | null>(null);
 
   if (knowledge.isLoading)
@@ -47,8 +49,10 @@ export function KnowledgeSection() {
 
   const { roles, canSetUp } = knowledge.data;
   const attempt = (change: () => Promise<KnowledgeResponse>) => void run(change).catch(() => toast("Couldn't save the change"));
+  const filling = fillingLine(people.data);
   return (
     <div>
+      {filling ? <p className="mb-2 text-sm text-muted-foreground">{filling}</p> : null}
       <ul>
         {KNOWLEDGE_ROLES.map((role) => {
           const now = roles[role];
@@ -89,6 +93,11 @@ export function KnowledgeSection() {
           );
         })}
       </ul>
+      {people.data && offersPast(knowledge.data, people.data) ? (
+        <Button size="sm" variant="secondary" className="mt-4" loading={adding} onClick={() => void add()}>
+          {pastQuestion(people.data.past)}
+        </Button>
+      ) : null}
       {choosing ? <UseDatabase key={choosing} role={choosing} knowledge={knowledge.data} run={run} onClose={() => setChoosing(null)} /> : null}
     </div>
   );
