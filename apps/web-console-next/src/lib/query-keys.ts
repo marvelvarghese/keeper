@@ -61,6 +61,8 @@ export const qk = {
   orgDomains: (orgId: string) => ["org-domains", orgId] as const,
   ssoConnections: (orgId: string) => ["sso-connections", orgId] as const,
   joinableWorkspaces: () => ["joinable-workspaces"] as const,
+  /** KE-1: the member's own People, Companies and Tasks. */
+  knowledge: (orgId: string) => ["knowledge", orgId] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
   /** KU-6: the Slack channels automations can post to. */
   slackDestinations: (orgId: string) => ["slack-destinations", orgId] as const,
