@@ -24,3 +24,9 @@ export async function untouched(repo: PagesRepository, executor: SqlExecutor, or
   const { rows } = await executor.execute<{ used: unknown }>(HANGS_ON, [orgId, page.id]);
   return Number(rows[0]?.used) === 0;
 }
+
+/** The blocks of a page that hold a comment. Throws when it cannot be told. */
+export async function commentedBlocks(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Promise<ReadonlySet<string>> {
+  const { rows } = await executor.execute<{ block_id: string }>(`SELECT DISTINCT block_id FROM kp_comments WHERE org_id = $1 AND page_id = $2 AND deleted_at IS NULL`, [orgId, pageId]);
+  return new Set(rows.map((row) => row.block_id));
+}

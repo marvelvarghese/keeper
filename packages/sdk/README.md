@@ -132,6 +132,7 @@ global.
 This is the pilot surface. Task 0099 will fan out the remaining resource
 clients (memberships, api-keys, webhooks, metering, billing, events,
 security-events, config, notifications) using the same pattern.
+`securityEvents` goes back 12 months at most: older events are deleted.
 
 ```ts
 client.organizations.list()

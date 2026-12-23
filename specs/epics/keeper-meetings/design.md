@@ -414,3 +414,74 @@ Every new surface uses the app's existing tokens and primitives
 Not in KG10: blocking suggested time in the calendar (it would need write
 scope, §15), a full-text search over page content (keeper-core KP5), and
 cross-meeting answers (KG8).
+
+## 17. A place for meetings (KG12)
+
+The owner decided this on 2026-12-23. Today a new meeting is a page at the
+top of the workspace's own section, so meetings bury the member's notes, and
+the *Meetings* row opens a week with no list of older meetings.
+
+**The rule.** A meeting is *unfiled* when its page has no parent and no
+teamspace. An unfiled meeting is shown under Meetings and not in the page
+tree. A meeting under a page, or at the top of a teamspace, is *filed*: it
+stays in the tree where the member put it, and Meetings lists it too. It is
+one page in both places, never a copy.
+
+Where a meeting shows follows from where its page is. There is no flag, no
+migration and no move of existing pages; meetings made before this follow
+the rule from the first load. A meeting is still an ordinary page: links,
+search, favourites, recents, All pages, export, sharing and the MCP tools do
+not change.
+
+**The Meetings screen (KG-32).** Under the week, *All meetings*: every
+meeting whose page the member can open, newest first, by month, with *Load
+more*. A row has the title, when it was, who made it, its state when notes
+are missing, and the page it is filed under when the member can open that
+page. A filter, *Mine* or *Everyone*, starts at Mine and is remembered on
+the device. Mine is a meeting the member made or recorded. The search box is
+the workspace search narrowed to meetings (KG-30), not a second index.
+
+`GET /meetings` gains `mine=1`, applied in SQL before the access filter of
+KG-31, so that rule and its cursor hold. An agent's Mine is its member's.
+
+**The sidebar (KG-33).** The *Meetings* row stays where it is, with its
+count and its link to the screen, and gains a chevron. Open, it shows the
+member's five latest meetings, then *See all*. Only the member's own: in a
+large workspace everyone's would push the notes out of view again. The
+meeting being read is always shown, as a sixth row if it is older. Rows are
+the tree's own rows: rename, favourite, trash, and pages inside a meeting
+page open under it. Open or closed is remembered on the device; it starts
+open.
+
+The app asks for the workspace's top level without unfiled meetings:
+`GET /pages?parent=root&teamspace=none&meetings=filed`. pages-worker leaves
+them out in SQL (`NOT EXISTS` on `kg_meetings.page_id`, which has a unique
+index), so a level is never short or empty with more behind it. Without the
+parameter the answer is what it was: an app that has not updated, the MCP
+tools and API callers see every page. The guest view does not send it.
+
+A meeting made on this device, offline or not, goes to Meetings at once and
+never appears in Pages first. If the server refuses the meeting but keeps
+the page, the page is an ordinary one and shows in Pages.
+
+**Filing a meeting.**
+- Drag it from Meetings onto a page in the tree, or onto a teamspace.
+- *Move to* in the page's menu gains *Under a page…*, a search over pages
+  the member can edit. It is there for every page. Dragging was the only way
+  to put a page under another, and a phone has no dragging.
+- *Move to Meetings* in a filed meeting's menu, or a drop on the Meetings
+  row, takes it out again. An ordinary page cannot be dropped there.
+- A meeting dropped at the top of Pages goes to Meetings, and a toast says
+  so with Undo.
+
+**Who can read it.** Showing a meeting elsewhere changes no access. Moving
+one does, as for any page: it takes the access of its new place. *Move to*
+says so already, and *Under a page…* says it too. When a meeting is dragged
+to a place that more people can read, the toast says so, with Undo.
+
+**The breadcrumb** of an unfiled meeting starts with *Meetings*. A filed one
+starts with its page, as now.
+
+Not in KG12: folders or tags for meetings, a list of meetings on the page
+they are filed under, filing by itself (from the calendar or the people in
+it), and a change to who can read a new meeting (KG-M).

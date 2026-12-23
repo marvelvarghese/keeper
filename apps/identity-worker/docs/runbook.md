@@ -24,7 +24,7 @@ UPDATE identity_sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
  WHERE label IS NOT NULL AND revoked_at IS NULL;
 ```
 
-Migration 700 stays: older code does not read the column.
+Migration 700 stays: older code does not read the column. So does 780 (KR-13).
 
 ## Verify
 
@@ -45,6 +45,15 @@ openssl rand -hex 32 | tr -d '\n' | orun secrets set SSO_ENCRYPTION_KEY --org <w
 Then redeploy this Worker. **Do not change the key later**: client
 secrets saved under the old one cannot be read, and each connection needs its
 secret entered again.
+
+## Someone is told that too many wrong codes were entered
+
+Email codes for their address are paused (KR-13, see architecture.md). It ends
+once the wrong tries are old enough: an hour, or a day at the most, after they
+stop. Until then they can use Google,
+GitHub or their workspace's provider with the same email. Their open sessions
+are untouched. `identity_security_events` has the tries: `login.complete.failed`
+by challenge, and `login.challenge.refused` by user.
 
 ## Someone cannot sign in through their provider
 
@@ -102,6 +111,28 @@ Keys of somebody who left before this was so (December 2026) are not revoked,
 and have no access: a key does no more than its maker's role allows. Settings →
 API keys lists them as "No access". If the person comes back they work again,
 within the role they come back with, so revoke them by hand.
+
+## The daily deletion of sign-in history
+
+Every run writes one line, `identity.sign_in_history`, with how many rows went
+from each table (`deleted`) and the tables that failed (`failed`). It never
+names a row. A run in which a table failed also shows as failed in the past
+events of the Worker's cron trigger in Cloudflare.
+
+- **No line for a day**: the run did not start, or it threw. Check the Worker's
+  cron triggers and their past events in Cloudflare.
+- **`failed` names a table**: what is left goes the next day. If it fails again,
+  check that D1 is well. Without migration `760_identity_sign_in_history` the
+  deletion still works, but reads the whole table.
+- **20,000 from a table, day after day**: more is due than a run may take. The
+  limits are in `src/sign-in-history.ts`.
+- **Too much was deleted**: remove the cron first, then restore from D1 Time
+  Travel, which goes back 30 days. It restores the whole database, so ask the
+  owner before.
+
+Before 2027-12-09 nothing in Keeper is 12 months old, so any count but 0
+on prod is a bug. On stage the exception is rows back-dated for a check; write
+their times as `2025-01-01T00:00:00.000Z`, the format they are compared in.
 
 ## Common failures
 

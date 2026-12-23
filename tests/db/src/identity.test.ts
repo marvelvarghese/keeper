@@ -369,7 +369,7 @@ describe("IdentityRepository", () => {
   });
 
   describe("consumeLoginChallenge", () => {
-    it("uses parameterized update with code_hash, consumed_at IS NULL and expires_at guards", async () => {
+    it("uses parameterized update with code_hash and consumed_at IS NULL guard", async () => {
       const { executor, queries } = createFakeExecutor({
         rows: [{ ...SAMPLE_CHALLENGE_ROW, consumed_at: NOW.toISOString() }],
       });
@@ -380,17 +380,32 @@ describe("IdentityRepository", () => {
       expect(queries[0]!.text).toContain("code_hash = $2");
       expect(queries[0]!.text).toContain("consumed_at IS NULL");
       expect(queries[0]!.text).toContain("expires_at > $3");
-      expect(queries[0]!.params).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString()]);
+      expect(queries[0]!.text).toContain("failed_attempts < 5");
+      // KR-13: then where the last hour and the last day begin.
+      expect(queries[0]!.params).toEqual(["ch-001", "sha256-hashed-code", NOW.toISOString(), "2026-01-15T09:00:00.000Z", "2026-01-14T10:00:00.000Z"]);
+      expect(queries).toHaveLength(1);
     });
 
-    it("returns already_consumed when no rows affected", async () => {
-      const { executor } = createFakeExecutor({ rows: [], rowCount: 0 });
+    it.each([
+      ["not_found", null],
+      ["already_consumed", { consumed_at: NOW.toISOString() }],
+      ["expired", { expires_at: NOW.toISOString() }],
+      ["too_many_tries", { failed_attempts: 5 }],
+      ["address_paused", { failed_attempts: 0 }],
+    ])("returns %s when no rows affected and the challenge says so", async (kind, row) => {
+      const answers = [[], row ? [{ ...SAMPLE_CHALLENGE_ROW, expires_at: FUTURE.toISOString(), consumed_at: null, ...row }] : []];
+      const executor = { execute: async () => ({ rows: answers[0]!, rowCount: answers.shift()!.length }) } as unknown as SqlExecutor;
       const repo = createIdentityRepository(executor);
 
       const result = await repo.consumeLoginChallenge("ch-001", "sha256-hashed-code", NOW);
 
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.error.kind).toBe("already_consumed");
+      expect(result).toEqual({ ok: false, error: { kind } });
+    });
+
+    it.each([[4, false], [5, true]])("returns wrong_code when the row was counted and not consumed (%s tries)", async (tries, lastTry) => {
+      const { executor } = createFakeExecutor({ rows: [{ ...SAMPLE_CHALLENGE_ROW, consumed_at: null, failed_attempts: tries }] });
+      const result = await createIdentityRepository(executor).consumeLoginChallenge("ch-001", "another-hash", NOW);
+      expect(result).toEqual({ ok: false, error: { kind: "wrong_code", lastTry } });
     });
 
     it("does not expose codeHash in returned challenge", async () => {

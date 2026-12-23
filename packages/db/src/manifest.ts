@@ -661,6 +661,15 @@ export const manifest: MigrationManifest = {
         "Prompts members save for the chat, their own or the workspace's (kh_prompts) (keeper-chat KH-5)",
     },
     {
+      id: "760_identity_sign_in_history",
+      context: "identity",
+      path: "760_identity_sign_in_history/up.sql",
+      checksum:
+        "d2c8be79d1d0c82968c961d32ac940c10df9145d5fce0761a80e36bbee4a702d",
+      description:
+        "Indexes that find the oldest security events, sessions and sign-in codes, for their deletion after 12 months (keeper-release KR-11)",
+    },
+    {
       id: "770_identity_key_makers",
       context: "identity",
       path: "770_identity_key_makers/up.sql",
@@ -677,6 +686,15 @@ export const manifest: MigrationManifest = {
         "1e8f1c258d8e2766aad2c7abc14ab741b05280dba6e7fd63d1b5b49cf16fd29c",
       description:
         "Whether a workspace fixed the chat to Fast or Deep (kg_workspace_prefs.chat_depth) (keeper-chat KH-7)",
+    },
+    {
+      id: "780_identity_login_attempts",
+      context: "identity",
+      path: "780_identity_login_attempts/up.sql",
+      checksum:
+        "66a10ffc2f0e515927f9eed4fe4e9b6a80dacd5af8242c9ce95006b0817ed581",
+      description:
+        "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
     },
   ],
 };
