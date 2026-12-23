@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KH1 — ask everything | KH-1 shipped; KH-2 and KH-3 in review | #188 |
-| KH2 — act when asked | | |
+| KH2 — act when asked | KH-4 in review | |
 | KH3 — in the meeting, and good enough to trust | | |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
@@ -124,8 +124,34 @@ already open, 390px, 1100px and 1440px, light and dark.
 - **`POST …/meetings/ask` stays** for the SDK; the app no longer calls it.
 - **Guests have no chat**: they see pages only.
 
+## KH-4 — changing
+
+Five tools propose: `propose_append`, `propose_replace`, `propose_page`,
+`propose_rows`, `propose_row_changes`. None writes. A proposal is kept in the
+answer as the very blocks and values that would be written; the app draws those,
+and Apply sends only its id.
+
+- **Applying** is the member's own request, decided by pages-worker as any edit of
+  theirs. A page is written while its document is at the version shown
+  (`expectedSeq`), rows while each value is the one shown, all in one batch.
+  Otherwise nothing is written and the proposal is made again over what is there
+  now, to be looked at and applied again.
+- **Undo** is held to the same: it restores the version before, puts the values
+  back, or puts what was added in the trash, and refuses when someone has changed
+  it since.
+- **Again is safe.** Blocks, pages and rows have their ids from the proposal, so
+  one applied twice, or after a lost answer, is there once.
+- **What can be written** is a closed set of blocks: words and their look
+  (`@saas/blocks/proposed`). A link becomes its words. A web address goes into a
+  property only when the member's question has it, and a person only if a member.
+
 ## Departures from the design
 
+- **Rows' names, relations and files are not changed by the chat** (KH-4), and
+  blocks that hold a link, a mention, an image or a colour are not replaced: a
+  replacement would lose them. The chat says so instead.
+- **Undo of an addition puts it in the trash**, from where it can be restored.
+- **After a lost answer, a page's addition can be undone only from its history.**
 - **A `script` stands in for the model** (KH-1), refused on prod: the probe, and
   how tools are checked on an environment without a key. Its calls run as the
   member who sent it, through the same tools and access checks.
