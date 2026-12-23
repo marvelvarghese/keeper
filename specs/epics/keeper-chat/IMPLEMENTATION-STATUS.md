@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KH1 — ask everything | KH-1 shipped; KH-2 and KH-3 in review | #188 |
-| KH2 — act when asked | KH-4 in review | |
+| KH2 — act when asked | KH-4 and KH-5 in review | |
 | KH3 — in the meeting, and good enough to trust | | |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
@@ -161,8 +161,23 @@ icons and links on what Undo took away. All are fixed, with tests. Left as they 
 rows half added after an error have no Undo until Apply is sent again and finishes,
 and a colleague's words that have not reached the page's room yet are not seen.
 
+## KH-5 — saved prompts
+
+`GET`/`POST …/chat-prompts`, `PATCH`/`DELETE …/chat-prompts/{id}`; migration
+`750_meetings_chat_prompts`. A member's own are theirs alone and go when they are
+removed from the workspace. Those shared with the workspace are made and changed by
+who may manage meeting templates (owners and admins). Six are built in, in code.
+Any can be copied to change. At most 50 of a member's own, and 50 shared.
+
+They run from *Prompts* above the chat's input, and from the slash menu of a page,
+where the question goes to the chat over that page. Seen in a browser against a
+stand-in for the API (2026-12-23), at 390px and 1440px; not yet on stage.
+
 ## Departures from the design
 
+- **A prompt asks over the page on screen or over everything, not a teamspace**
+  (KH-5): a teamspace is chosen above the input. Prompts are listed in the order
+  they were made; there is no `position`.
 - **Rows' names, relations and files are not changed by the chat** (KH-4), and
   blocks that hold a link, a mention, an image or a colour are not replaced: a
   replacement would lose them. The chat says so instead.

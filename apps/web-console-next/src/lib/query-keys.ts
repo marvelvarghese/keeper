@@ -74,6 +74,8 @@ export const qk = {
   meetingPeople: (orgId: string) => ["knowledge", orgId, "past-meetings"] as const,
   /** KH-3: the member's own conversations with the chat, and one with its messages. */
   chats: (orgId: string) => ["chats", orgId] as const,
+  /** KH-5: outside `chats`, which is read again after every answer. */
+  chatPrompts: (orgId: string) => ["chat-prompts", orgId] as const,
   chat: (orgId: string, chatId: string) => ["chats", orgId, chatId] as const,
   webhooks: (orgId: string) => ["webhooks", orgId] as const,
   /** KU-6: the Slack channels automations can post to. */

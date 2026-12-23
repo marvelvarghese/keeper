@@ -58,7 +58,7 @@ it("says what is wrong, and stops at the limit", async () => {
   }
   for (let i = 0; i < CHAT_PROMPTS_MAX; i++) await make(BUILDER, { name: `p${i}`, text: "x" });
   const over = await world.call("POST", "/chat-prompts", { actor: BUILDER, body: { name: "one more", text: "x" } });
-  expect([over.status, over.body.error.code]).toEqual([422, "prompt_limit_reached"]);
+  expect([over.status, over.body.error?.code]).toEqual([422, "prompt_limit_reached"]);
   // Another member's, and the workspace's, are counted by themselves.
   await make(OWNER, { name: "x", text: "x" });
   await make(OWNER, { name: "x", text: "x", shared: true });
