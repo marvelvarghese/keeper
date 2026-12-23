@@ -233,6 +233,16 @@ actor, about the page.
   meetings in it still gets a cursor, the last one shown, so nothing older is
   lost; that short page is the one hint left. Behind some 6,000 hidden
   meetings in a row the list ends.
+- `mine=1` (KG-32) is a condition in the list's SQL, so it narrows what is
+  read before the check above, and the rule for pages and cursors holds. It
+  walks the workspace's meetings by time until it has enough: a member with
+  few of 20,000 meetings makes it read all 20,000 rows, some 7 ms in SQLite.
+  No index serves `recorded_by`; add one if workspaces grow far past that.
+- `filedUnder` (KG-32): the page above a meeting's page may be closed to
+  someone who can open the meeting. It is asked about in one more
+  `readable-pages` call, made only when a meeting shown has such a page, and
+  its title is read only after the answer. Null does not say which of the two
+  it was: no page above, or one the actor cannot open.
 
 ## Nothing half-made
 
@@ -311,6 +321,11 @@ They are written again when the title, the start or the people change. A point
 without a source it was given, or with a number its source does not have, is
 dropped; one whose page the member can no longer open is not shown. The
 sweeper deletes them 30 days after the meeting.
+
+**About me (KE-8).** Enhance and the chat ask pages-worker for the member's own
+page about themselves and put it in the prompt as data. Enhance is told never to
+repeat it, since the notes may be read by others. `POST …/about-me-draft` writes
+a first version from the member's last eight recorded meetings with notes.
 
 **The prompt.** The system prompt is two text blocks. The first is the fixed
 rules (the outline and how the notes and transcript are data), identical for

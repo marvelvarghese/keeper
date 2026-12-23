@@ -22,8 +22,8 @@ const wantedNow: unknown[] = [];
     sendMessage: async (r: PopupRequest) => {
       asked.push(r);
       if (r.type === "state") return { ok: true, value: { connected: true, workspaces: [{ id: "org_1", name: "Acme", slug: "acme" }], orgId: "org_1", places: {} } };
-      if (r.type === "names" || r.type === "names-off") return { ok: true, value: false };
-      if (r.type === "names-set") return { ok: true, value: true };
+      if (r.type === "notice" || r.type === "notice-off" || r.type === "names-asked" || r.type === "notice-asked" || r.type === "names" || r.type === "names-off") return { ok: true, value: false };
+      if (r.type === "names-set" || r.type === "notice-set") return { ok: true, value: true };
       if (r.type === "places") {
         await (r.query ? hold : undefined);
         return { ok: true, value: PLACES.filter((p) => p.title.toLowerCase().includes(r.query.toLowerCase())) };
@@ -107,4 +107,38 @@ test("names from Google Meet are off until they are turned on and the browser ag
   expect(box.checked).toBe(true);
   await click();
   expect([box.checked, asked.at(-1)]).toEqual([false, { type: "names-off" }]);
+});
+
+test("the recording notice is a choice of its own, and what was on besides is said before the browser asks", async () => {
+  const [names, notice] = [$<HTMLInputElement>("names-on"), $<HTMLInputElement>("notice-on")];
+  expect(notice.checked).toBe(false);
+  grant = true;
+  names.click();
+  await wait(10);
+  asked.length = 0;
+  notice.click();
+  // Already sent, before anyone could answer the browser.
+  expect(asked).toEqual([{ type: "notice-asked", other: true }]);
+  await wait(10);
+  expect([notice.checked, asked.at(-1)]).toEqual([true, { type: "notice-set" }]);
+  notice.click();
+  await wait(10);
+  expect([notice.checked, names.checked, asked.at(-1)]).toEqual([false, true, { type: "notice-off" }]);
+  grant = false;
+  notice.click();
+  await wait(10);
+  expect([notice.checked, asked.at(-1)]).toEqual([false, { type: "notice-off" }]);
+});
+
+test("the other one is as it was clicked, also before the worker has answered", async () => {
+  const [names, notice] = [$<HTMLInputElement>("names-on"), $<HTMLInputElement>("notice-on")];
+  grant = true;
+  if (!names.checked) names.click();
+  await wait(10);
+  expect([names.checked, notice.checked]).toEqual([true, false]);
+  asked.length = 0;
+  names.click();
+  notice.click();
+  expect(asked).toEqual([{ type: "names-off" }, { type: "notice-asked", other: false }]);
+  await wait(10);
 });

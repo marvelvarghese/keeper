@@ -35,7 +35,8 @@ export const OFFLINE_CACHE_BUSTER = "kn2-1";
  * day's events and which event already has a meeting — so Today's meetings,
  * the "starting now" ask and Take notes work offline (the meeting itself is
  * made through the outbox, KG-10). keeper-chat KH-3: the member's own chats, those
- * opened here, to read offline. It is the member's own data, in their own
+ * opened here, to read offline. KG-32: the list of meetings last seen on
+ * Meetings, as the page tree's is. It is the member's own data, in their own
  * per-person database, wiped at sign-out like the rest.
  */
 export function isPersistedQueryKey(key: readonly unknown[]): boolean {
@@ -43,8 +44,29 @@ export function isPersistedQueryKey(key: readonly unknown[]): boolean {
   if (head === "workspaces" || head === "profile") return true;
   if (head === "chats") return true;
   if (head === "calendar") return kind === "accounts" || kind === "events";
-  if (head === "meetings" && kind === "calendar-event") return true;
+  if (head === "meetings" && (kind === "calendar-event" || kind === "all")) return true;
   return head === "pages" && (kind === "page" || kind === "children" || kind === "favorites" || kind === "recents" || kind === "teamspaces");
+}
+
+/** An answer the API gave on purpose: what was kept before it is not the person's to read any more, or is gone. */
+export function isFinalAnswer(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500 && status !== 429;
+}
+
+/**
+ * Whether a query is stored now. KG-32: the list of meetings also when asking
+ * for more of it, or again, failed on the way: it still holds the last answer.
+ */
+export function isStoredQuery(q: { queryKey: readonly unknown[]; state: { status: string; data?: unknown; error?: unknown; dataUpdatedAt?: number } }, now = Date.now()): boolean {
+  if (!isPersistedQueryKey(q.queryKey)) return false;
+  // Writing the store again renews its own age, so each answer's is looked at:
+  // a day's events do not stay for good. Not the pages': the offline set's
+  // records are made to look old on purpose, so that opening one asks.
+  const [head] = q.queryKey;
+  if ((head === "calendar" || head === "meetings" || head === "chats") && q.state.dataUpdatedAt !== undefined && now - q.state.dataUpdatedAt > OFFLINE_CACHE_MAX_AGE_MS) return false;
+  if (q.state.status === "success") return true;
+  return q.queryKey[0] === "meetings" && q.queryKey[2] === "all" && q.state.data !== undefined && !isFinalAnswer(q.state.error);
 }
 
 /** A short, non-secret tag of a token: FNV-1a, 32 bits, hex. */
@@ -215,6 +237,8 @@ export interface WipeOptions {
 export function isOfflineStorageKey(key: string, userId: string, prefix: string): boolean {
   return (
     key === `${prefix}.offline-account` ||
+    // KG-32: whose meetings the list shows; the next person starts at Mine.
+    key === `${prefix}.meetings-show` ||
     key.startsWith(`${prefix}.unsent.${userId}.`) ||
     key.startsWith(`keeper:${userId}:`)
   );

@@ -20,6 +20,8 @@ export const SEARCH_PAGE_SIZE = 20;
 /** Candidates read a round; up to three rounds fill a page when some are out of scope. */
 const SEARCH_CANDIDATES = 60;
 const SEARCH_ROUNDS = 3;
+/** KG-32: the later rounds of a search that gives no cursor look further. */
+const SEARCH_MEETING_CANDIDATES = 300;
 const BACKLINKS_MAX = 100;
 
 export async function handleSearch(ctx: RouteContext): Promise<Response> {
@@ -40,6 +42,13 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
   if (rawTeamspace !== null && !teamspaceId) return validationError(requestId, { teamspace: ["Must be a teamspace id"] });
   const orAny = url.searchParams.get("any") === "1" && rawCursor === null;
 
+  // KG-32: only meetings' pages, the best 20 of them and never a cursor: one
+  // counts the pages passed over, those the caller cannot open included.
+  const rawOnly = url.searchParams.get("only");
+  if (rawOnly !== null && rawOnly !== "meetings") return validationError(requestId, { only: ["Must be meetings"] });
+  const onlyMeetings = rawOnly === "meetings";
+  if (onlyMeetings && rawCursor !== null) return validationError(requestId, { cursor: ["Not with only=meetings, which has one page"] });
+
   return withDatabase(bindings.db, requestId, async (repo) => {
     if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
     let match = buildMatch(orgId, q);
@@ -52,7 +61,8 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     let more = false;
     let rounds = SEARCH_ROUNDS;
     for (let round = 0; round < rounds && results.length < SEARCH_PAGE_SIZE; round += 1) {
-      const found = await repo.searchPages(orgId, match, SEARCH_CANDIDATES, offset, teamspaceId);
+      const candidates = onlyMeetings && offset > 0 ? SEARCH_MEETING_CANDIDATES : SEARCH_CANDIDATES;
+      const found = await repo.searchPages(orgId, match, candidates, offset, teamspaceId, onlyMeetings);
       if (!found.ok) return unavailable(requestId);
       // KS-4: only pages the caller may open.
       const levels = await resolveAccess(bindings, actor, orgId, found.value.map((h) => h.page.id), requestId);
@@ -70,7 +80,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
         if (results.length === SEARCH_PAGE_SIZE) break;
       }
       offset += used;
-      more = found.value.length === SEARCH_CANDIDATES || used < found.value.length;
+      more = found.value.length === candidates || used < found.value.length;
       if (!more || round === rounds - 1) {
         // Nothing the caller can open has every word: once more, for any of them.
         const any = orAny && results.length === 0 && rounds === SEARCH_ROUNDS ? buildMatch(orgId, q, "any") : null;
@@ -83,7 +93,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     }
     // KS-6 (review L3): a page of nothing the caller can open ends the search,
     // so a cursor never says that hidden pages matched.
-    const body: SearchPagesResponse = { results, nextCursor: !orAny && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
+    const body: SearchPagesResponse = { results, nextCursor: !orAny && !onlyMeetings && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
     return successResponse(body, requestId);
   });
 }

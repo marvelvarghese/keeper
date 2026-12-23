@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { AboutMe } from "./about-me";
 import { fillingLine, offersPast, pastQuestion, ROLE_LABELS, roleLine, startLabel } from "@/lib/knowledge";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
@@ -109,6 +110,7 @@ export function KnowledgeSection() {
           {pastQuestion(people.data.past)}
         </Button>
       ) : null}
+      {knowledge.data.about ? <AboutMe about={knowledge.data.about} canSetUp={canSetUp} busy={busy} run={run} /> : null}
       {choosing ? <UseDatabase key={choosing} role={choosing} knowledge={knowledge.data} run={run} onClose={() => setChoosing(null)} /> : null}
     </div>
   );

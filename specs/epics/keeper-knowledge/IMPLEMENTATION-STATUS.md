@@ -6,8 +6,8 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KE1 — people and companies fill themselves | KE-1, KE-2 and KE-3 merged; KE-2's filling is off in prod | #189, #211, #214 |
-| KE2 — tasks in one place | KE-4 in review; KE-5 waits for the owner's word | |
-| KE3 — used and shared | | |
+| KE2 — tasks in one place | KE-4 merged; KE-5 waits for the owner's word | #215 |
+| KE3 — used and shared | KE-6 and KE-7 merged; KE-8 | #216, #225 |
 
 ## Departures from the design
 
@@ -56,6 +56,39 @@ the code departed from `design.md`.
 - A meeting in the teamspace updates rows that are there. It does not add
   people: who is shared is a member's choice (KE-7).
 
+- `find_person` and `find_company` ask pages-worker's own route rather than
+  running `query_database`: that way one check decides what a connection sees of
+  the row, its values and its links (KE-8).
+- Turning About me on is one choice for both Enhance and the chat (KE-8).
+
+## KE-8 — as built
+
+- About me is given to Enhance as data with a rule never to repeat it in the
+  notes. That is an instruction to a model, not a guarantee: a member who writes
+  something there that nobody may read should leave it off. The setting is off
+  until they turn it on.
+- Only the caller's own page is read, and never for an agent. At most 4,000
+  characters of it.
+- A draft goes to the end of the page and turns nothing on.
+- A connection limited to a page tree finds someone only when the tree holds
+  them, and is shown only values and links inside it.
+- About me is always restricted to its member, whatever becomes of the page it
+  stands in. If the member opens it to others, Keeper does not read it and
+  writes no draft there, and Settings says so. Pages in a
+  copy made from a template keep their own restriction, for whoever copies.
+- An agent connection that may open all of the member's pages can open this one,
+  as any private page, whether or not Keeper may use it. Keeper itself never
+  gives it to an agent.
+- Turned off while an answer is being written, that answer still has it. It is
+  deleted with the run. A synced block on the page is read with what others
+  wrote in it.
+- **Independent review** by someone who had not seen the code: one high (sharing
+  Knowledge after About me was made shared that too) and three medium (find
+  failed over 48 bytes on D1, missed names with a capital like É, and the draft
+  overlooked the member's meetings in a busy workspace), and one more medium in
+  the next check. All are fixed and tested, with most of the low ones. Left: finding someone takes many small
+  queries when a database has many relation columns.
+
 ## KE-7 — as built
 
 - Where two values differ, neither is chosen to begin with. The address is
@@ -90,6 +123,12 @@ the code departed from `design.md`.
   stands. Restored after a merge, the other has its reminders again, as their copies
   do: both are sent.
 - A link between the row that goes and a row in the trash stays with them.
+- **Checked on stage** (2026-12-23, throwaway accounts, made-up people): sharing,
+  what a teammate sees and does not, choices, a duplicate offered, merged and
+  restored (11 of 11); both dialogs in the app at 1280 and 375 px; and three
+  merges while someone kept writing on the other page, each refused with every
+  line still there. A merge took 8 to 9 seconds. Not checked: prod, where nobody
+  could sign in, and comments, files and reminders on stage.
 - **Independent review**, four rounds before the merge: no leak in sharing, and
   the purge is as it was for pages never merged. In merging, five high, sixteen
   medium and a number of low findings, most of them after an undo or a stop half

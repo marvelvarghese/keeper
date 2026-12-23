@@ -23,6 +23,7 @@ import { TEMPLATE_ERROR_CODES, TEMPLATE_FILE_BYTES_MAX, TEMPLATE_FILES_MAX, TEMP
 import { executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import { createDatabasesRepository, relations, type DbProperty, type DbView, type NewProperty, type NewView, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
+import { restrictStatements } from "@saas/db/pages";
 import type { Page, PagesRepository } from "@saas/db/pages";
 import { atLeast, resolveAccess, SUBTREE_MAX } from "../access.js";
 import { effectiveActorId, effectiveActorType, isPageAllowedForAgent } from "../agent-scope.js";
@@ -266,6 +267,12 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
       originals.set(row.id, page.value);
     }
 
+    // A page inside with a restriction of its own keeps one in the copy, for the
+    // person copying (KE-8).
+    const closed = new Set(
+      (await executor.execute<{ page_id: string }>(`SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`, [orgId, JSON.stringify([...keptIds])])).rows.map((r) => r.page_id),
+    );
+
     const maps: IdMaps = { pages: new Map(), properties: new Map(), views: new Map(), files: new Map() };
     for (const row of kept) maps.pages.set(row.id, crypto.randomUUID());
 
@@ -310,6 +317,7 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
           position: original.position,
           actor: actorId,
           createdAt: new Date(),
+          ...(closed.has(row.id) ? { with: restrictStatements({ orgId, pageId: id, actor: actor.subjectId, grantId: crypto.randomUUID(), at: new Date() }) } : {}),
           ...(original.databaseId ? { databaseId: (maps.pages.get(original.databaseId) ?? null) as Uuid | null } : {}),
         });
         if (!created.ok) throw new Error("create page");

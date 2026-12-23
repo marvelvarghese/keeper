@@ -7,7 +7,10 @@ the code departed from `design.md`.
 |---|---|---|
 | KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | Shipped | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | KW-5 in review; KW-6 in review | KW-5 #204 |
+| KW3 — less to leak | KW-5 shipped; KW-6 shipped, not tried in a real call | KW-5 #204, KW-6 #207 |
+
+All of it was tried on stage only: nobody can sign in on prod yet (keeper-release,
+KR1). There the deploys and the migrations (650, 660, 670) were checked.
 
 ## What was verified on stage
 
@@ -37,6 +40,26 @@ the code departed from `design.md`.
   a question over all meetings is refused, since stage has no
   `MEETINGS_LLM_API_KEY`; a viewer losing a live transcript; retention's daily
   deletion.
+- **KW-5** (#204, 2026-12-23), with made-up numbers: a computer's voice read out
+  a test card number and a phone number, and the real transcriber wrote both
+  down with the setting off; turned on in Settings, the same audio became
+  `[card number]` and `[phone number]`, and "12 people" stayed. The same when
+  only the workspace asks for it, and the member's own box is then locked. In a
+  transcript made on the device, a card number over two lines, an IBAN and an
+  email address were hidden and "25000 in 2026" was not; in an import, a phone
+  and a social security number. Live, neither the socket nor the store had any
+  digit of the card number. **The phone number was only partly hidden live:**
+  the audio was cut in its middle and the transcriber misheard it, so
+  "my phone number is 4143" and "0, 1, 2, 3" stayed. Not tried: a real voice, a
+  language other than English, the desktop app's own transcripts.
+- **KW-6** (#207, 2026-12-23): the app's side only. Recording with a tab's sound
+  hands the notice over once, for that meeting and with its link; with the
+  microphone alone it does not; without the extension the card is as before;
+  when a stand-in for the extension did not know whether it was posted, the card
+  said so. The extension was tried on a development machine, in Chromium, with a
+  stand-in for Google Meet's page. **Not tried: a real Google Meet call,
+  Firefox, and the browser's own question for access.** These need a person with
+  a Google account.
 
 ## Departures from the design
 
@@ -142,9 +165,11 @@ the code departed from `design.md`.
   follows, or nothing does for 8 seconds. A piece of a number is hidden from five
   digits on where the audio is cut (`[number]`), or from three when what was said
   before tells what it is; up to four can stay, and an unbroken group of six.
-  After 8 quiet seconds such a piece is shown, and hidden again if the rest
-  comes. Between two uploaded chunks only pieces are looked for: "my mobile is"
-  in one does not tell what the next begins with.
+  Live, the audio is cut every few seconds and the transcriber can mishear what
+  is cut, so there such a piece of three digits or more goes at the end of every
+  line, and the piece the next line begins with goes too ("my phone number is
+  4143", "I'm, I'm, 0, 1, 2, 3."). It must follow words that say it is one; a
+  piece after other misheard words still stays.
 - **KW-5: "…" stays for good** where the recording is stopped by a participant or
   refused, or the live session restarts, just after a number: it was not known
   yet whether it was one to hide.
@@ -156,3 +181,25 @@ the code departed from `design.md`.
   and it is deleted as before. A transcript made on the device passes through
   on the server: until then the device's own screen, and its queue when
   offline, have it as it was said.
+- **KW-6: turned on in the extension, once for all meetings.** Its popup has the
+  switch, beside KV-9's for names. Both need the same access to Google Meet's
+  pages, so having it no longer means names are on: each is a choice of its own,
+  and turning on one never turns on the other. Then the notice is posted when a
+  recording starts for which the app offers it, once a meeting.
+- **KW-6: only a recording that hears a call hands its notice over**: with a
+  tab's or the computer's sound, or started from a call the desktop app noticed.
+  A meeting in a room would otherwise tell whoever is in the Meet call that
+  happens to be open. So one recorded with the microphone alone is not posted,
+  also when it is of that call; Copy is there. A Zoom call recorded while one
+  other Meet call is open still posts there.
+- **KW-6: it never says "posted" unless Meet took the message.** When that is not
+  known it says so, also after a reload, and does not try again.
+- **KW-6: only when exactly one Meet call is open in that browser.** With two it
+  does not guess. A call in another browser or in an app gets nothing, and the
+  card says so beside Copy.
+- **KW-6: Meet is known by its page**, which Google can change at any time and
+  which is not a public interface: the icon names of its buttons and the field a
+  message is written in. When they are not found, the card says it was not
+  posted. Tried only on a stand-in for that page, not yet in a real call.
+- **KW-6: the extension is not in the stores** (KU-8), so today this reaches
+  only who loads it unpacked. The store listing must name the optional access.

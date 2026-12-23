@@ -25,6 +25,12 @@ describe("client.pages.search and backlinks (KS-2)", () => {
     expect(res.results[0]!.blockId).toBe("b1");
     expect(res.nextCursor).toBe("c2");
   });
+  it("searchMeetings asks for meetings only (KG-32)", async () => {
+    const { k, fetchImpl } = client({ results: [], nextCursor: null });
+    await k.pages.searchMeetings("org_1", "stand up");
+    const url = new URL(fetchImpl.mock.calls[0]![0]);
+    expect([url.pathname, url.searchParams.get("q"), url.searchParams.get("only")]).toEqual(["/v1/organizations/org_1/search", "stand up", "meetings"]);
+  });
   it("backlinks reads the page's backlinks", async () => {
     const { k, fetchImpl } = client({ pages: [{ id: "pg_2" }] });
     const res = await k.pages.backlinks("org_1", "pg_1");

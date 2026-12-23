@@ -969,7 +969,11 @@ export interface PublicSearchResult {
   blockId: string | null;
 }
 
-/** `GET …/search?q=&cursor=` — 20 at a time. */
+/**
+ * `GET …/search?q=&cursor=` — 20 at a time. With `only=meetings` (KG-32) only
+ * pages that hold a meeting: the best 20, `nextCursor` always null, and a
+ * `cursor` is refused.
+ */
 export interface SearchPagesResponse {
   results: PublicSearchResult[];
   nextCursor: string | null;

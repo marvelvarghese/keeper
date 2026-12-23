@@ -8,8 +8,10 @@ import type { PublicPage } from "@saas/contracts/pages";
 import { API_ORIGIN, APP_ORIGIN } from "./config.js";
 import { clipMarkdown } from "./clip.js";
 import { newPageId } from "./messages.js";
-import { meetNames, namesOn, setNames, turnNamesOff } from "./names.js";
-import type { ConnectRequest, Place, PopupRequest, Reply, Saved, State } from "./messages.js";
+import { choose, follow, isOn, turnOff } from "./meet-access.js";
+import { meetNames } from "./names.js";
+import { postNotice } from "./notices.js";
+import type { ConnectRequest, NoticeRequest, Place, PopupRequest, Reply, Saved, State } from "./messages.js";
 
 /** A connect that was started: its page may be signed in to first. */
 interface Pending {
@@ -94,7 +96,10 @@ async function connect(): Promise<void> {
 async function disconnect(): Promise<void> {
   // Signed out in Keeper too. If that fails, Settings still lists it.
   await api("POST", "/v1/auth/logout").catch(() => undefined);
+  // What was chosen for Google Meet is this browser's, not the account's, and stays: without it the access left would say names are on.
+  const { meet, notices } = await chrome.storage.local.get(["meet", "notices"]);
   await chrome.storage.local.clear();
+  if (meet) await chrome.storage.local.set({ meet, ...(notices ? { notices } : {}) });
 }
 
 async function places(orgId: string, query: string): Promise<Place[]> {
@@ -144,11 +149,20 @@ function fromPopup(r: PopupRequest): Promise<unknown> {
     case "state":
       return state();
     case "names":
-      return namesOn();
+    case "notice":
+      return isOn(r.type);
+    case "names-asked":
+      return choose("names", r.other);
+    case "notice-asked":
+      return choose("notice", r.other);
     case "names-set":
-      return setNames();
+      return follow("names");
+    case "notice-set":
+      return follow("notice");
     case "names-off":
-      return turnNamesOff();
+      return turnOff("names");
+    case "notice-off":
+      return turnOff("notice");
     case "connect":
       return connect();
     case "disconnect":
@@ -193,11 +207,17 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
   if (from.origin === APP_ORIGIN && from.pathname === CLIPPER_CONNECT_PATH && sender.frameId === 0) return reply(fromConnectPage(message as ConnectRequest, sender));
   // From names-bridge.ts, on any other page of the app.
   if (from.origin === APP_ORIGIN && sender.frameId === 0 && (message as { type?: unknown } | null)?.type === "meet-names") return reply(meetNames());
+  // From notice.ts, there too.
+  if (from.origin === APP_ORIGIN && sender.frameId === 0) {
+    const request = message as NoticeRequest | null;
+    if (request?.type === "notice-on") return reply(isOn("notice"));
+    if (request?.type === "notice") return reply(postNotice(request));
+  }
   return false;
 });
 
 // An update forgets the scripts that were registered; a permission can be
 // given and taken in the browser's own settings.
-chrome.runtime.onInstalled.addListener(() => void setNames());
-chrome.permissions.onAdded.addListener(() => void setNames());
-chrome.permissions.onRemoved.addListener(() => void setNames());
+chrome.runtime.onInstalled.addListener(() => void follow("names"));
+chrome.permissions.onAdded.addListener(() => void follow("names"));
+chrome.permissions.onRemoved.addListener(() => void follow("names"));

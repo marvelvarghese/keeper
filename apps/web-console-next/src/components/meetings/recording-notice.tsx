@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { appName } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 import { isCall, noticeText, offersNotice, withOthers } from "@/lib/meetings/notice";
+import { meetNoticeText, postInMeet } from "@/lib/meetings/meet-notice";
 import { useMeetingPrefs } from "./use-meeting-prefs";
 import { useParticipantLink } from "./use-participant-link";
 
@@ -36,14 +37,14 @@ export function RecordingNotice({
   // The text copied, so a link that comes later is offered to be copied again.
   const [copiedText, setCopied] = React.useState<string | null>(null);
 
+  const call = hearsCall || isCall(meeting.pageId);
   const others = withOthers({
-    call: hearsCall || isCall(meeting.pageId),
+    call,
     attendees: meeting.calendarEvent?.attendees ?? [],
     myEmail: user?.email,
   });
   const offered = !closed && !prefs.isLoading && offersNotice(prefs.data, others);
   const link = useParticipantLink(orgId, meeting.id, offered);
-  if (!offered) return null;
 
   const text = noticeText({
     workspace: prefs.data?.workspace?.noticeText,
@@ -52,6 +53,20 @@ export function RecordingNotice({
     app: appName(),
     link: link.url,
   });
+  // KW-6: once a recording, with its link when it has one. Only of a call: a
+  // meeting in a room is no business of whoever is in the call that is open.
+  const [inMeet, setInMeet] = React.useState<{ busy: boolean; says: string } | null>(null);
+  const handed = React.useRef<string | null>(null);
+  const ready = offered && call && link.settled;
+  React.useEffect(() => {
+    if (!ready || handed.current === meeting.id) return;
+    handed.current = meeting.id;
+    void postInMeet(window, { meetingId: meeting.id, text }, () => setInMeet({ busy: true, says: "Posting it in the Google Meet chat…" })).then((outcome) =>
+      setInMeet(outcome && { busy: false, says: meetNoticeText(outcome) }),
+    );
+  }, [ready, meeting.id, text]);
+  if (!offered) return null;
+
   const copied = copiedText === text;
   const copy = async () => {
     try {
@@ -73,12 +88,17 @@ export function RecordingNotice({
       <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground" dir="auto">
         {text}
       </p>
+      {inMeet ? (
+        <p className="mt-2 text-sm" aria-busy={inMeet.busy}>
+          {inMeet.says}
+        </p>
+      ) : null}
       <Button size="sm" variant="secondary" className="mt-2.5" loading={link.loading} onClick={() => void copy()}>
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
         {copied ? "Copied" : "Copy"}
       </Button>
       <span className="sr-only" role="status">
-        {copied ? "Notice copied" : ""}
+        {copied ? "Notice copied" : (inMeet?.says ?? "")}
       </span>
     </section>
   );
