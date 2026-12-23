@@ -13,7 +13,8 @@ export function renderEventsDoc({ KEEPER_EVENTS, KEEPER_EVENT_AREAS, KEEPER_EVEN
     "(`page.*`), or everything (`*`). A delivery's `data` holds `orgId` and the",
     "fields below; ids are the API's own.",
     "",
-    "Text from a page or a comment is never in an event: read it with the API. For",
+    "Text from a page, a comment or a transcript is never in an event, nor is an",
+    "attendee's address: read the page with the API, with your own access. For",
     "a page that is restricted, or under one that is, `title`, a file's `name` and",
     "a row's `changes` are null.",
   ];

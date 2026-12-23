@@ -9,6 +9,7 @@
 export const KEEPER_EVENT_AREAS = {
   page: "Pages",
   database: "Databases",
+  meeting: "Meetings",
   comment: "Comments",
   file: "Files",
   template: "Templates",
@@ -31,6 +32,7 @@ export interface KeeperEvent {
 export const KEEPER_EVENT_AREA_DATA: Record<KeeperEventArea, readonly string[]> = {
   page: ["pageId", "title"],
   database: ["pageId", "title"],
+  meeting: ["meetingId", "pageId", "title"],
   comment: ["commentId", "threadId", "pageId", "blockId"],
   file: ["fileId", "pageId", "name", "mime", "size", "kind"],
   template: ["pageId", "title"],
@@ -61,6 +63,10 @@ export const KEEPER_EVENTS = [
   { type: "database.property.deleted", when: "A property was deleted", data: ["property"] },
   { type: "database.form.published", when: "A form's link was turned on", data: ["viewId"] },
   { type: "database.form.unpublished", when: "A form's link was turned off", data: ["viewId"] },
+  { type: "meeting.created", when: "A meeting was made, or a transcript was brought in as one", data: [] },
+  { type: "meeting.recording_stopped", when: "A recording ended; its transcript may take a few minutes more", data: ["durationMs"] },
+  { type: "meeting.notes_ready", when: "Enhance wrote a meeting's notes into its page, each time it does", data: ["runId"] },
+  { type: "meeting.shared", when: "A meeting's notes were shared with people who were there", data: ["count"] },
   { type: "comment.created", when: "A comment or a reply was added", data: [] },
   { type: "comment.resolved", when: "A thread was resolved", data: [] },
   { type: "comment.reopened", when: "A thread was reopened", data: [] },

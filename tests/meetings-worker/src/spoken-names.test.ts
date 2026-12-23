@@ -5,7 +5,7 @@ import { encodeSpokenNames, fitsCall, MEETING_NAMES_HEADER, MEETING_NAMES_MAX_IN
 import { createSqlExecutor } from "@saas/db/d1";
 import { createLiveTranscriptRepository, createMeetingsRepository } from "@saas/db/meetings";
 import { sweep } from "@meetings-worker/sweeper";
-import { createWorld, ORG_A, uuidOf, type World } from "./harness.js";
+import { createWorld, ORG_A, OWNER, uuidOf, type World } from "./harness.js";
 
 const said = (name: string, fromMs: number, toMs: number): SpokenName => ({ name, fromMs, toMs });
 
@@ -132,7 +132,7 @@ describe("a recorded call", () => {
 
   it("the sweeper names what Stop did not finish, and drops what is left over", async () => {
     const meeting = await record([{ text: "a", activity: "c0-1000", names: [said("Priya", 0, 1_000)] }], false);
-    await createMeetingsRepository(createSqlExecutor(world.database.binding)).stopMeeting(ORG_A, uuidOf(meeting.id), new Date());
+    await createMeetingsRepository(createSqlExecutor(world.database.binding)).stopMeeting(ORG_A, uuidOf(meeting.id), new Date(), { actorType: "user", actorId: OWNER.subjectId, requestId: "req_test" });
     await sweep(world.env);
     expect(await read(meeting)).toEqual(["Priya: a"]);
 

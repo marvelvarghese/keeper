@@ -29,6 +29,15 @@ from `apps/meetings-worker`, deployed per environment by its CI lane.
   `TRANSCRIBER` (replaces the provider) and `LIVE_RUNTIME` (WebSocketPair,
   the 101, the clock and timers of the live session).
 
+## Events (KX-1)
+
+`meeting.created`, `meeting.recording_stopped` and `meeting.notes_ready` go to
+`events_event_log`, in the batch of the change they report
+(`packages/db/src/meetings/events.ts`), and webhooks-worker sends them on. They
+carry ids, a duration and the page's title where the whole workspace may know
+it: never transcript text, notes or an attendee. A new write that ends a
+recording or finishes a run must append its event the same way.
+
 ## The live transcript (KG-6)
 
 `GET …/meetings/{id}/live` with `Upgrade: websocket` (`src/handlers/live.ts`).
