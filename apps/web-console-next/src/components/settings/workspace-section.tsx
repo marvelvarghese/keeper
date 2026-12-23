@@ -12,11 +12,13 @@ import { useSession } from "@/lib/session";
 import { workspaceAddress, workspaceRename, WORKSPACE_NAME_MAX } from "@/lib/workspace";
 import type { PublicOrganization } from "@saas/contracts/membership";
 import { Field } from "./field";
+import { MeetingTemplatesSection } from "./meeting-templates-section";
 
 /**
  * Workspace: its name and its address. An owner or admin edits the name in
  * place: it saves when the field is left or Enter is pressed. The address
  * does not change with the name, so links people have shared keep working.
+ * Below them, the workspace's meeting templates (KG-8).
  */
 export function WorkspaceSection() {
   const { workspace } = useFrame();
@@ -34,6 +36,9 @@ export function WorkspaceSection() {
       <Field label="URL">
         <div className="break-all">{workspaceAddress(host, workspace.slug)}</div>
       </Field>
+      <div className="border-t pt-6">
+        <MeetingTemplatesSection />
+      </div>
     </div>
   );
 }

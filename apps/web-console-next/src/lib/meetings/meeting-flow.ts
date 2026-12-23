@@ -120,6 +120,9 @@ export function enhanceOutcome(err: unknown): EnhanceOutcome {
       return { kind: "message", text: "Too many requests. Try again in a moment.", retry: true };
     case "enhance_failed":
       return { kind: "message", text: "Enhance couldn't write the notes.", retry: true };
+    case "unknown_template":
+      // KG-8: the template was deleted since the picker loaded.
+      return { kind: "message", text: "That template was deleted. Pick another one.", retry: false };
   }
   if (e.status === 502) return { kind: "message", text: "Enhance couldn't write the notes.", retry: true };
   return { kind: "message", text: "Couldn't enhance the notes.", retry: true };

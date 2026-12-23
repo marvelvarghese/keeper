@@ -41,3 +41,15 @@ export function pagePublicId(uuid: string): string {
 export function parsePagePublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "pg");
 }
+
+/** A workspace meeting template's public id: `tpl_<32 hex>` (KG-8). */
+export function templatePublicId(uuid: string): string {
+  return `tpl_${uuidToHex(uuid)}`;
+}
+
+const TEMPLATE_PUBLIC_ID_RE = /^tpl_[0-9a-f]{32}$/;
+
+export function parseTemplatePublicId(publicId: string): Uuid | null {
+  if (!TEMPLATE_PUBLIC_ID_RE.test(publicId)) return null;
+  return uuidFromPublicId(publicId, "tpl");
+}

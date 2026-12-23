@@ -12,6 +12,7 @@ export function toPublicEnhanceRun(run: EnhanceRun): PublicEnhanceRun {
     outputTokens: run.outputTokens,
     pageVersion: run.pageVersion,
     blockIds: run.blockIds,
+    templateId: run.templateId,
     error: run.error,
     createdBy: run.createdBy,
     createdAt: run.createdAt.toISOString(),

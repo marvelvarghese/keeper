@@ -6,6 +6,13 @@ import { handleGetTranscript, handleStopMeeting, handleUploadAudio } from "./han
 import { handleEnhanceMeeting, handleListEnhanceRuns } from "./handlers/enhance.js";
 import { handleHealth } from "./handlers/health.js";
 import {
+  handleCreateTemplate,
+  handleDeleteTemplate,
+  handleListTemplates,
+  handleUpdateMeeting,
+  handleUpdateTemplate,
+} from "./handlers/templates.js";
+import {
   handleCreateMeeting,
   handleGetMeeting,
   handleListMeetings,
@@ -20,10 +27,11 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId } from "./ids
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/meetings(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
+type TemplateHandler = (ctx: RouteContext, templateId: string) => Promise<Response>;
 
 /** A route under one meeting: the path after its id, and the methods it answers. */
 interface MeetingRoute {
@@ -36,8 +44,27 @@ const MEETINGS: Partial<Record<string, CollectionHandler>> = {
   POST: handleCreateMeeting,
 };
 
+// KG-8: `…/meeting-templates` and `…/meeting-templates/{id}`. The id is
+// checked by the handler (a malformed one, or a built-in's on a write, is 404).
+const TEMPLATES: Partial<Record<string, CollectionHandler>> = {
+  GET: handleListTemplates,
+  POST: handleCreateTemplate,
+};
+
+const TEMPLATE: Partial<Record<string, TemplateHandler>> = {
+  PATCH: handleUpdateTemplate,
+  DELETE: handleDeleteTemplate,
+};
+
 const MEETING_ROUTES: readonly MeetingRoute[] = [
-  { matches: (rest) => rest.length === 0, methods: { GET: (ctx, id) => handleGetMeeting(ctx, id) } },
+  {
+    matches: (rest) => rest.length === 0,
+    methods: {
+      GET: (ctx, id) => handleGetMeeting(ctx, id),
+      // KG-8: `{ templateId }`, the meeting's default template.
+      PATCH: (ctx, id) => handleUpdateMeeting(ctx, id),
+    },
+  },
   {
     matches: (rest) => rest.length === 1 && rest[0] === "stop",
     methods: { POST: (ctx, id) => handleStopMeeting(ctx, id) },
@@ -90,14 +117,18 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
 
     const scoped = url.pathname.match(ORG_SCOPED_RE);
     if (!scoped) return notFound(requestId, url.pathname);
-    const rest = scoped[2];
+    const collection = scoped[2] === "meeting-templates" ? "meeting-templates" : "meetings";
+    const rest = scoped[3];
     const segments = rest === undefined ? [] : rest.split("/");
     if (segments.some((segment) => segment.length === 0)) {
       return notFound(requestId, url.pathname);
     }
 
-    let handler: CollectionHandler | MeetingHandler | undefined;
-    if (segments.length === 0) {
+    let handler: CollectionHandler | MeetingHandler | TemplateHandler | undefined;
+    if (collection === "meeting-templates") {
+      if (segments.length > 1) return notFound(requestId, url.pathname);
+      handler = segments.length === 0 ? TEMPLATES[request.method] : TEMPLATE[request.method];
+    } else if (segments.length === 0) {
       handler = MEETINGS[request.method];
     } else {
       const meetingRoute = MEETING_ROUTES.find((candidate) => candidate.matches(segments.slice(1)));
@@ -117,7 +148,7 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
 
     // KG-9: an MCP agent connection (from mcp-worker only) is checked here as
     // pages-worker checks it; anything wrong with it is a 404.
-    const actor = await attachAgent(request, env, orgId, member, segments, requestId);
+    const actor = await attachAgent(request, env, orgId, member, collection, segments, requestId);
     if (actor instanceof Response) return actor;
 
     const waitUntil = (promise: Promise<unknown>): void => {
@@ -126,6 +157,7 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
     };
     const routeCtx: RouteContext = { request, env, requestId, actor, orgId, orgPublicId, waitUntil };
     if (segments.length === 0) return await (handler as CollectionHandler)(routeCtx);
+    if (collection === "meeting-templates") return await (handler as TemplateHandler)(routeCtx, segments[0]!);
 
     const meetingId = parseMeetingPublicId(segments[0]!);
     if (!meetingId) return notFoundResponse(requestId);

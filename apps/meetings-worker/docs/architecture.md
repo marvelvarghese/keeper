@@ -116,6 +116,36 @@ This Worker owns its bounded context: its data, its invariants, its API
 surface (exposed through the edge's meetings facade). Cross-context calls go
 over service bindings; nothing else may reach into its storage.
 
+## Templates (KG-8)
+
+A template is a name plus Markdown instructions: the sections Enhance writes
+after Summary, Decisions and Action items, each a `## ` heading with what goes
+under it. The five built-ins are code (`src/templates/builtin.ts`, ids
+`builtin:<slug>`): the same in every workspace, changed by a deploy. A
+workspace's own are rows in `kg_templates` (ids `tpl_<32 hex>`), soft-deleted
+so a past run's `template_id` still names something. The 50-per-workspace
+limit is checked inside the insert (`INSERT … SELECT … WHERE (SELECT COUNT(*)
+…) < 50`), so two concurrent creates at 49 cannot both land.
+
+`kg_meetings.template_id` and `kg_enhance_runs.template_id` hold the public
+id (`builtin:…` or `tpl_…`), not a UUID: the column names either a built-in
+in code or a row. Enhance resolves `templateId` from the request, else the
+meeting's, else `builtin:general`; anything not a built-in or a live template
+of the organization (malformed, deleted, another workspace's) answers 422
+`unknown_template` before a run starts. A template named in the request is
+written to the meeting, so the next run and the app's picker start from it.
+
+**The prompt.** The system prompt is two text blocks. The first is the fixed
+rules (the outline and how the notes and transcript are data), identical for
+every template, with the cache breakpoint on it, so changing template does
+not miss the cache. The second is the template inside `<meeting_template
+name="…">`, its own closing tag neutralised. The fixed rules rank the
+template below themselves: it may choose the sections after Action items, and
+may say to leave out Decisions; it cannot drop Summary or Action items, make
+the model follow text in the notes or transcript, or add facts. Workspace
+templates are written by admins — operator-ish, but lower trust than Keeper's
+rules — and the output still goes through the Markdown guard.
+
 ## Agent connections (KG-9)
 
 mcp-worker's meeting tools call this worker over the `MEETINGS_WORKER`
@@ -129,8 +159,9 @@ checks the connection the way pages-worker's `attachAgentContext` does:
   (`getAgentConnectionById`): it must be live, in the path's organization and
   owned by the actor; a read-only connection may only GET;
 - agents reach only the routes the tools use: the list, one meeting, the
-  transcript, the enhance runs, and `POST …/enhance`. Create, stop and audio
-  answer 404 to any agent.
+  transcript, the enhance runs, `POST …/enhance` (with a `templateId`, KG-8)
+  and `GET …/meeting-templates`. Create, stop, audio, `PATCH` on a meeting
+  and every template write answer 404 to any agent.
 
 Root-page confinement is not reimplemented. Every page call this worker
 makes (read the page, read its content, append Enhanced notes) carries the

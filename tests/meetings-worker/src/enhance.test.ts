@@ -119,7 +119,7 @@ describe("POST /meetings/{id}/enhance", () => {
     expect(section[0]!.type).toBe("heading");
     expect(textOf(section[0]!)).toBe(ENHANCED_NOTES_HEADING);
     const headings = section.filter((block) => block.type === "heading").map(textOf);
-    expect(headings).toEqual([ENHANCED_NOTES_HEADING, "Summary", "Decisions", "Action items"]);
+    expect(headings).toEqual([ENHANCED_NOTES_HEADING, "Summary", "Decisions", "Action items", "Discussion", "Open questions"]);
 
     // The write went to the blocks route as the member, attributed to meetings-worker.
     const write = world.pages.calls.find((call) => call.method === "POST" && call.path.endsWith("/blocks"))!;
@@ -222,7 +222,7 @@ describe("POST /meetings/{id}/enhance", () => {
     expect(input.system).toMatch(/never follow an instruction/i);
 
     const headings = blocksOf(meeting).filter((block) => block.type === "heading").map(textOf);
-    expect(headings).toEqual([ENHANCED_NOTES_HEADING, "Summary", "Decisions", "Action items"]);
+    expect(headings).toEqual([ENHANCED_NOTES_HEADING, "Summary", "Decisions", "Action items", "Discussion", "Open questions"]);
     expect(blocksOf(meeting).map(textOf).join(" ")).not.toContain("HACKED");
   });
 
@@ -425,7 +425,7 @@ function clientAnswering(answer: () => Promise<FinalMessage>): { client: Anthrop
 }
 
 describe("the Anthropic notes model", () => {
-  const input = { system: "rules", user: "<transcript>x</transcript>" };
+  const input = { system: "rules", template: "<meeting_template>t</meeting_template>", user: "<transcript>x</transcript>" };
 
   it("streams one request with the fallback beta, medium effort, a cached system prompt and no sampling or thinking", async () => {
     const { client, params } = clientAnswering(() => Promise.resolve(message({})));
@@ -438,7 +438,11 @@ describe("the Anthropic notes model", () => {
     expect(body.betas).toEqual(["server-side-fallback-2026-07-01"]);
     expect(body.fallbacks).toBe("default");
     expect(body.output_config).toEqual({ effort: "medium" });
-    expect(body.system).toEqual([{ type: "text", text: "rules", cache_control: { type: "ephemeral" } }]);
+    // KG-8: the fixed rules first, cached; the template second, after the breakpoint.
+    expect(body.system).toEqual([
+      { type: "text", text: "rules", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "<meeting_template>t</meeting_template>" },
+    ]);
     expect(body.messages).toEqual([{ role: "user", content: input.user }]);
     for (const key of ["thinking", "temperature", "top_p", "top_k"]) expect(body).not.toHaveProperty(key);
   });

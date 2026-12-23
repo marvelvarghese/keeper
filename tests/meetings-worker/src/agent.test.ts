@@ -204,6 +204,11 @@ describe("agent connections (KG-9)", () => {
   it("an unconfined connection lists the workspace's meetings, as its member would", async () => {
     const a = await createMeeting("A");
     const b = await createMeeting("B");
+    // Both can be made in the same millisecond, and the list then orders by
+    // the random id: put A a second earlier so "newest first" is B.
+    world.database.db
+      .prepare("UPDATE kg_meetings SET created_at = ? WHERE id = ?")
+      .run(new Date(Date.now() - 1000).toISOString(), uuidOf(a.id));
     const res = await agentCall("GET", "/meetings?limit=1", insertConn({ access: "read" }));
     expect(res.status).toBe(200);
     expect((res.body.data.meetings as PublicMeeting[]).map((m) => m.id)).toEqual([b.id]);
@@ -219,6 +224,12 @@ describe("agent connections (KG-9)", () => {
     expect(agentListLimit(member, 100)).toBe(100);
     expect(isAgentRoute("GET", [])).toBe(true);
     expect(isAgentRoute("POST", [])).toBe(false);
+    // KG-8: of the templates, an agent only lists them; a meeting's template is set in the app.
+    expect(isAgentRoute("GET", [], "meeting-templates")).toBe(true);
+    expect(isAgentRoute("POST", [], "meeting-templates")).toBe(false);
+    expect(isAgentRoute("PATCH", ["tpl_0123456789abcdef0123456789abcdef"], "meeting-templates")).toBe(false);
+    expect(isAgentRoute("DELETE", ["tpl_0123456789abcdef0123456789abcdef"], "meeting-templates")).toBe(false);
+    expect(isAgentRoute("PATCH", ["mtg_0123456789abcdef0123456789abcdef"])).toBe(false);
     expect(isAgentRoute("POST", ["mtg_x", "enhance"])).toBe(true);
     expect(isAgentRoute("PUT", ["mtg_x", "audio", "0"])).toBe(false);
   });
@@ -253,5 +264,48 @@ describe("agent connections (KG-9)", () => {
     const res = await agentCall("POST", `/meetings/${outside.id}/enhance`, conn, { body: {} });
     expect(res.status).toBe(404);
     expect(world.notes.inputs).toHaveLength(0);
+  });
+});
+
+// ── Templates (KG-8) ─────────────────────────────────────────
+
+describe("agent connections and meeting templates (KG-8)", () => {
+  it("a connection, read-only included, lists the templates; it cannot add, edit or delete one", async () => {
+    const created = await world.call("POST", "/meeting-templates", {
+      body: { name: "Retro", instructions: "## Went well\nWhat went well." },
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.data.template.id as string;
+
+    const listed = await agentCall("GET", "/meeting-templates", insertConn({ access: "read" }));
+    expect(listed.status).toBe(200);
+    expect((listed.body.data.templates as Array<{ id: string }>).map((t) => t.id)).toContain(id);
+
+    const write = insertConn({ access: "write" });
+    expect((await agentCall("POST", "/meeting-templates", write, { body: { name: "X", instructions: "Y" } })).status).toBe(404);
+    expect((await agentCall("PATCH", `/meeting-templates/${id}`, write, { body: { name: "X" } })).status).toBe(404);
+    expect((await agentCall("DELETE", `/meeting-templates/${id}`, write)).status).toBe(404);
+    expect(world.database.count("kg_templates", "deleted_at IS NULL")).toBe(1);
+  });
+
+  it("an agent's Enhance may name a template, and the run records it", async () => {
+    const meeting = await createMeeting("Standup");
+    world.pages.blocks.set(meeting.pageId, [
+      { id: crypto.randomUUID(), type: "paragraph", props: {}, content: [{ type: "text", text: "Ana: shipped", styles: {} }] },
+    ]);
+    const res = await agentCall("POST", `/meetings/${meeting.id}/enhance`, insertConn({ access: "write" }), {
+      body: { templateId: "builtin:standup" },
+    });
+    expect(res.status).toBe(200);
+    expect((res.body.data.run as PublicEnhanceRun).templateId).toBe("builtin:standup");
+    expect((res.body.data.meeting as PublicMeeting).templateId).toBe("builtin:standup");
+  });
+
+  it("an agent cannot set a meeting's default template", async () => {
+    const meeting = await createMeeting("Sync");
+    const res = await agentCall("PATCH", `/meetings/${meeting.id}`, insertConn({ access: "write" }), {
+      body: { templateId: "builtin:standup" },
+    });
+    expect(res.status).toBe(404);
   });
 });

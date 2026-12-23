@@ -2,6 +2,10 @@ import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executo
 import { isUniqueViolation } from "../d1/errors.js";
 import type { Uuid } from "../ids/index.js";
 import type {
+  CreateMeetingTemplateInput,
+  CreateMeetingTemplateOutcome,
+  MeetingTemplate,
+  UpdateMeetingTemplateInput,
   EnhanceRun,
   FailEnhanceRunInput,
   StartEnhanceRunInput,
@@ -111,6 +115,19 @@ function mapEnhanceRun(row: Row): EnhanceRun {
     createdBy: String(row.created_by),
     createdAt: new Date(String(row.created_at)),
     updatedAt: new Date(String(row.updated_at)),
+  };
+}
+
+function mapTemplate(row: Row): MeetingTemplate {
+  return {
+    id: String(row.id),
+    orgId: String(row.org_id),
+    name: String(row.name),
+    instructions: String(row.instructions),
+    createdBy: String(row.created_by),
+    createdAt: new Date(String(row.created_at)),
+    updatedAt: new Date(String(row.updated_at)),
+    deletedAt: date(row.deleted_at),
   };
 }
 
@@ -646,6 +663,99 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
         return { ok: true, value: result.rows.map(mapEnhanceRun) };
       } catch {
         return internal("Failed to list enhance runs");
+      }
+    },
+
+    // ── Templates (KG-8) ──
+
+    async setMeetingTemplate(orgId, meetingId, templateId, now) {
+      try {
+        const result = await executor.execute<Row>(
+          `UPDATE kg_meetings SET template_id = $3, updated_at = $4
+           WHERE org_id = $1 AND id = $2
+           RETURNING id`,
+          [orgId, meetingId, templateId, now.toISOString()],
+        );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+      } catch {
+        return internal("Failed to set the meeting's template");
+      }
+      return getOne("m.org_id = $1 AND m.id = $2", [orgId, meetingId], "id");
+    },
+
+    async listTemplates(orgId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kg_templates
+           WHERE org_id = $1 AND deleted_at IS NULL
+           ORDER BY created_at ASC, id ASC`,
+          [orgId],
+        );
+        return { ok: true, value: result.rows.map(mapTemplate) };
+      } catch {
+        return internal("Failed to list templates");
+      }
+    },
+
+    async getTemplate(orgId, templateId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kg_templates WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL`,
+          [orgId, templateId],
+        );
+        const row = result.rows[0];
+        return row ? { ok: true, value: mapTemplate(row) } : { ok: false, error: { kind: "not_found" } };
+      } catch {
+        return internal("Failed to read template");
+      }
+    },
+
+    async createTemplate(input: CreateMeetingTemplateInput): Promise<MeetingsResult<CreateMeetingTemplateOutcome>> {
+      try {
+        // The limit rides in the insert, so two concurrent creates at 49
+        // cannot both land (D1 runs each statement alone).
+        const now = input.now.toISOString();
+        const result = await executor.execute<Row>(
+          `INSERT INTO kg_templates (id, org_id, name, instructions, created_by, created_at, updated_at)
+           SELECT $1, $2, $3, $4, $5, $6, $6
+           WHERE (SELECT COUNT(*) FROM kg_templates WHERE org_id = $2 AND deleted_at IS NULL) < $7
+           RETURNING *`,
+          [input.id, input.orgId, input.name, input.instructions, input.actor, now, input.maxPerOrg],
+        );
+        const row = result.rows[0];
+        return { ok: true, value: row ? { kind: "created", template: mapTemplate(row) } : { kind: "limit" } };
+      } catch {
+        return internal("Failed to create template");
+      }
+    },
+
+    async updateTemplate(input: UpdateMeetingTemplateInput): Promise<MeetingsResult<MeetingTemplate>> {
+      try {
+        const result = await executor.execute<Row>(
+          `UPDATE kg_templates
+           SET name = COALESCE($3, name), instructions = COALESCE($4, instructions), updated_at = $5
+           WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL
+           RETURNING *`,
+          [input.orgId, input.templateId, input.name ?? null, input.instructions ?? null, input.now.toISOString()],
+        );
+        const row = result.rows[0];
+        return row ? { ok: true, value: mapTemplate(row) } : { ok: false, error: { kind: "not_found" } };
+      } catch {
+        return internal("Failed to update template");
+      }
+    },
+
+    async deleteTemplate(orgId, templateId, now) {
+      try {
+        const result = await executor.execute<Row>(
+          `UPDATE kg_templates SET deleted_at = $3, updated_at = $3
+           WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL
+           RETURNING id`,
+          [orgId, templateId, now.toISOString()],
+        );
+        return { ok: true, value: result.rowCount > 0 };
+      } catch {
+        return internal("Failed to delete template");
       }
     },
   };

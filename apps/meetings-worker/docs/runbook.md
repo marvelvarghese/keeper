@@ -4,7 +4,8 @@
 
 Merges to `main` converge automatically: CI plans changed components
 (`orun plan --changed`) and runs this component's lane. Its tables come from
-migration `230_meetings_core`, applied by `db-migrate` on the same merge.
+migrations `230_meetings_core`, `250_meetings_enhance_blocks` and
+`260_meetings_templates` (KG-8), applied by `db-migrate` on the same merge.
 Until that has run, every data route answers 503.
 
 `api-edge` binds to it (`MEETINGS_WORKER`). On the merge that adds it,
@@ -132,3 +133,28 @@ stage` lists the `AI`, `AUDIO` and `PLATFORM_DB` bindings.
   plus output) per successful run, idempotency key
   `meeting.llm_tokens:<run id>`, in the same batch that marks the run
   `succeeded`.
+
+## Templates (KG-8)
+
+- **The table**: `kg_templates`, migration `260_meetings_templates`, applied
+  by `db-migrate` on the merge. Until it has run, `GET …/meeting-templates`
+  and every Enhance answer 503 (Enhance reads a workspace template only when
+  one is named, but the list always reads the table).
+- **Who may change them**: owners and admins (`meeting.template.manage`,
+  policy-worker). Anyone else, and any agent connection, gets 404 on a write.
+  The list needs `meeting.read`.
+- **Built-ins** live in `src/templates/builtin.ts`: changing one is a code
+  change and a deploy; past runs keep the id they recorded.
+- **"unknown_template" on Enhance**: the template asked for, or the one the
+  meeting remembers, is not a built-in or a live template of the workspace —
+  usually it was deleted. The app picks General for such a meeting; an API
+  caller passes another `templateId`, or `PATCH …/meetings/{id}`
+  `{ "templateId": null }` resets the meeting to General.
+- **"template_limit_reached"**: the workspace has 50 live templates; delete
+  one (deleted rows do not count).
+- **Verify on stage**: as an owner, `POST …/meeting-templates`
+  `{ "name": "Retro", "instructions": "## Went well\n…" }` answers 201 with a
+  `tpl_…` id; `GET …/meeting-templates` lists the five built-ins then it; a
+  builder's POST answers 404; `POST …/meetings/{id}/enhance`
+  `{ "templateId": "tpl_…" }` writes notes whose headings end with the
+  template's sections, and the run's `templateId` says which.

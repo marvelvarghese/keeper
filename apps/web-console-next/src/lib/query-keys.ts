@@ -29,6 +29,8 @@ export const qk = {
   meetings: (orgId: string) => ["meetings", orgId] as const,
   /** The meeting a page holds, or null for an ordinary page. */
   meetingByPage: (orgId: string, pageId: string) => ["meetings", orgId, "page", pageId] as const,
+  /** The workspace's meeting templates, built-ins first (KG-8). */
+  meetingTemplates: (orgId: string) => ["meetings", orgId, "templates"] as const,
   /** A meeting's transcript, cursor-paged. */
   transcript: (orgId: string, meetingId: string) => ["meetings", orgId, "transcript", meetingId] as const,
 };
