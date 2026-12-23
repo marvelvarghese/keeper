@@ -218,10 +218,21 @@ actor, about the page.
 - Get: `meeting.read`, the row, then `GET …/pages/{pg}` on pages-worker as the
   actor. Anything but 200 answers 404.
 - List: `meeting.read` and `page.read` on the workspace, then the rows joined
-  to `kp_pages` for the title, live pages only. Page access is
-  workspace-wide today, so that is exactly the set of meeting pages the actor
-  can open. When per-page sharing lands (keeper-sharing) the list must filter
-  through its effective-access function.
+  to `kp_pages` for the title, live pages only. pages-worker's
+  `POST …/readable-pages` then says, as the actor and for many pages in one
+  call, which pages they can open (keeper-sharing's effective-access
+  function), and the other meetings are dropped. This holds for the plain
+  list, a `from`/`to` window, `?pageId=` and `?calendarEvent=`. When
+  pages-worker cannot say, the answer is 503, never an empty list.
+- The list's cursor (KG-31): a page is filled with meetings the actor can
+  open, reading further when some are hidden, and `nextCursor` is the last
+  meeting *shown*, given only when another one they can open follows. A short
+  page or a cursor therefore never says that hidden meetings exist. At most
+  three rounds are looked at (the page, then 3,000 twice, ids only), because
+  one request may make 32 Worker calls. When they run out, a page with
+  meetings in it still gets a cursor, the last one shown, so nothing older is
+  lost; that short page is the one hint left. Behind some 6,000 hidden
+  meetings in a row the list ends.
 
 ## Nothing half-made
 
@@ -315,12 +326,11 @@ checks the connection the way pages-worker's `attachAgentContext` does:
 Root-page confinement is not reimplemented. Every page call this worker
 makes (read the page, read its content, append Enhanced notes) carries the
 same `x-agent-connection-id`, so pages-worker refuses a page outside the
-connection's tree with 404, and the meeting answers 404 too. The list reads
-no page per meeting, so for a confined connection it filters each listed page
-of meetings with the pages repository's `isPageInSubtree` (the statement
-pages-worker confines with; a trashed root denies everything). An agent's
-list is capped at 50 meetings, so a page costs at most 50 subtree checks; it
-may hold fewer than `limit` meetings, and the cursor still advances.
+connection's tree with 404, and the meeting answers 404 too. The list asks
+`readable-pages` with the same header: pages-worker answers what the member
+can open, inside the connection's tree (a trashed root denies everything). It
+is one of the few `POST` routes a read-only connection may call. A page of an
+agent's list holds at most 50 meetings.
 
 **Attribution.** An agent's Enhance write carries both `x-internal-caller:
 meetings-worker` and the agent's `x-agent-connection-id`. pages-worker records
