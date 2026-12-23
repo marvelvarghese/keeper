@@ -13,6 +13,7 @@ import { COMPUTED_PROPERTY_TYPES } from "@saas/contracts/databases";
 import { createDatabasesRepository } from "@saas/db/databases";
 import { createSqlExecutor, selectWhereIn, type SqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
+import { withheldSnapshotFiles } from "@saas/db/meetings";
 import { filterReadable } from "../access.js";
 import { effectiveActorId, effectiveActorType, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
@@ -134,12 +135,15 @@ export async function handleExportPage(ctx: RouteContext, pageId: Uuid): Promise
     }
 
     // The files on the exported pages, and their size.
-    const fileRows = await selectWhereIn<{ id: string; page_id: string; name: string; size: number; r2_key: string }>(
+    const onPages = await selectWhereIn<{ id: string; page_id: string; name: string; size: number; r2_key: string }>(
       executor,
       pages.map((p) => p.id),
       (list) => `SELECT id, page_id, name, size, r2_key FROM kp_files WHERE org_id = $1 AND deleted_at IS NULL AND page_id IN (${list})`,
       [orgId],
     );
+    // KY-1: but for pictures of recordings kept to who recorded them.
+    const withheld = await withheldSnapshotFiles(executor, orgId, onPages.map((f) => f.id), actor.subjectId);
+    const fileRows = onPages.filter((f) => !withheld.has(f.id));
     if (fileRows.length > EXPORT_FILES_MAX) {
       return tooLarge(requestId, `An export can carry at most ${EXPORT_FILES_MAX} files`, { maxFiles: EXPORT_FILES_MAX });
     }

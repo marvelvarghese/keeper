@@ -410,7 +410,31 @@ read refuses with 503, which the app retries; a live session goes on through one
 and asks again a minute later. "Confirm" holds only until the recording starts,
 and a confirmation names the rule's `updated_at` it was read at.
 
-A new way for speech to reach this worker must call `refusedByRule` as well.
+A new way for speech, or a picture, to reach this worker must call
+`refusedByRule` as well.
+
+## What was shown (keeper-capture KY-1)
+
+`src/handlers/snapshots.ts` takes a picture of each slide of a shared tab or
+window. The app decides what is a slide and never sends a whole screen
+(web-console-next `src/lib/meetings/slides.ts`); whether one may be kept is
+decided here, before its body is read and again in the statement that writes
+its row: by what refuses audio, by the workspace's `snapshots`, and by the
+hundred a meeting has. The bytes must be a still WebP file (`src/snapshots/webp.ts`
+reads its size; the app's word is not taken). They go to pages-worker as the
+member's own upload, so a picture is a file of the page, with its access, trash
+and purge.
+
+Deleting marks the row (`deleted_at`) first: one by itself, or all of a meeting
+in the batch that deletes its transcript, by hand or by retention.
+`src/snapshots/files.ts` then has pages-worker delete the files
+(`POST /v1/internal/pages/files/delete`, which the edge does not have) and
+forgets the rows; what fails, the sweeper tries again. A picture that came in
+while the recording was stopped gets such a row at once.
+
+Who reads the list is who reads the transcript. Where a workspace keeps that to
+who recorded, pages-worker also withholds the file and leaves it out of exports
+(`withheldSnapshotFiles`), unless the picture is on the page.
 
 ## Numbers hidden (KW-5)
 

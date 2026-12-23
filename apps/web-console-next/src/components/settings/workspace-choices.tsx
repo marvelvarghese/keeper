@@ -74,6 +74,15 @@ export function WorkspaceChoices() {
             and text someone has copied is out of reach.
           </p>
         </Field>
+        <Field label="Slides">
+          <Toggle
+            label="Let members keep the slides of a shared tab or window"
+            hint="While they record, and only when they ask for it: a picture of each slide, never of a whole screen. Slides are for whoever can open the meeting's page, or for whoever reads its transcript when that is fewer, and are deleted with the transcript. Off stops new ones at once; those already kept stay."
+            checked={chosen.snapshots !== false}
+            disabled={busy}
+            onChange={(workspaceSnapshots) => update.mutate({ workspaceSnapshots })}
+          />
+        </Field>
         <Field label="Numbers in transcripts">
           <Toggle
             label="Hide card, bank and ID numbers for everyone"

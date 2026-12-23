@@ -705,5 +705,14 @@ export const manifest: MigrationManifest = {
       description:
         "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
     },
+    {
+      id: "870_meetings_snapshots",
+      context: "meetings",
+      path: "870_meetings_snapshots/up.sql",
+      checksum:
+        "1ddb316b41101584357973c33e56d57759e565a383533f9d5fce38976fda0c91",
+      description:
+        "Pictures of what a shared tab or window showed while a meeting was recorded (kg_snapshots) (keeper-capture KY-1)",
+    },
   ],
 };

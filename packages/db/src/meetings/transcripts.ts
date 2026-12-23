@@ -45,7 +45,7 @@ export interface WorkspaceMeetingPrefs {
   aiNotes: boolean;
   /** KW-4: questions a model answers. */
   aiChat: boolean;
-  /** KW-4: for keeper-capture; nothing reads it yet. */
+  /** KW-4: pictures of a shared tab or window may be kept (KY-1). */
   snapshots: boolean;
   /** KW-4: `page`: whoever can open the page reads the transcript. `recorder`: only who made or recorded the meeting. */
   transcriptSharing: "page" | "recorder";
@@ -73,8 +73,8 @@ export interface TranscriptRepository {
     at: Date,
   ): Promise<MeetingsResult<void>>;
   /**
-   * Delete a meeting's transcript: its segments, its speakers' names and its
-   * place in the search index, in one batch. The page and its notes stay.
+   * Delete a meeting's transcript: its segments, its speakers' names, its
+   * place in the search index and its snapshots (KY-1), in one batch. The page and its notes stay.
    */
   deleteTranscript(orgId: Uuid, meetingId: Uuid, at: Date): Promise<MeetingsResult<DeleteTranscriptOutcome>>;
   /** What the workspace chose for everyone's meetings; the defaults when it chose nothing. */
@@ -146,6 +146,8 @@ export function deleteTranscriptStatements(orgId: string, meetingId: string, at:
     { text: `DELETE FROM kg_meeting_speakers WHERE org_id = $1 AND meeting_id = $2 AND ${marked}`, params },
     // KV-8: and the audio kept for telling its speakers apart.
     { text: `UPDATE kg_audio_chunks SET final_pass = 'over' WHERE org_id = $1 AND meeting_id = $2 AND final_pass = 'waiting' AND ${marked}`, params },
+    // KY-1: and the pictures of what was shown. Their files follow (meetings-worker).
+    { text: `UPDATE kg_snapshots SET deleted_at = $3 WHERE org_id = $1 AND meeting_id = $2 AND deleted_at IS NULL AND ${marked}`, params: [...params, at.toISOString()] },
   ];
 }
 

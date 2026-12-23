@@ -4,12 +4,15 @@ import {
   type DeleteTranscriptResponse,
   type NameSpeakerResponse,
 } from "@saas/contracts/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
+import { createSnapshotsRepository } from "@saas/db/meetings";
 import { resolveAudioStore } from "../audio/store.js";
 import { deleteGivenUpAudio } from "../final-pass.js";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { toPublicMeeting } from "../present.js";
+import { deleteGoneSnapshots } from "../snapshots/files.js";
 import { cleanLine } from "../text.js";
 import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
 import { accessibleMeeting } from "./audio.js";
@@ -72,6 +75,8 @@ export async function handleDeleteTranscript(ctx: RouteContext, meetingId: Uuid)
     // KV-8: audio still kept goes with it; what cannot be deleted now, the sweeper does.
     const store = resolveAudioStore(ctx.env);
     if (store) await deleteGivenUpAudio(repo, store, new Date(), { orgId, meetingId });
+    // KY-1: and the pictures of what was shown; the same.
+    await deleteGoneSnapshots(ctx.env, createSnapshotsRepository(createSqlExecutor(bindings.db)), requestId, { orgId, meetingId });
     const after = await repo.getMeetingById(orgId, meetingId);
     if (!after.ok) return unavailable(requestId);
     const data: DeleteTranscriptResponse = { meeting: toPublicMeeting(after.value, actor.subjectId) };

@@ -122,6 +122,8 @@ export const qk = {
   calendarAccounts: (orgId: string) => ["calendar", orgId, "accounts"] as const,
   /** KG-15: the member's events of one day (`YYYY-MM-DD`, local). */
   calendarEvents: (orgId: string, day: string) => ["calendar", orgId, "events", day] as const,
+  /** KY-1: pictures of what was shown in a meeting. */
+  snapshots: (orgId: string, meetingId: string) => ["meetings", orgId, "snapshots", meetingId] as const,
   /** A meeting's transcript, cursor-paged. */
   transcript: (orgId: string, meetingId: string) => ["meetings", orgId, "transcript", meetingId] as const,
 };

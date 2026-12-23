@@ -19,18 +19,22 @@
 //   9. chat answers whose run is gone → failed; the conversations of people
 //      removed from the workspace → deleted (KH-1, risk KH-F);
 //  10. finished meetings of a calendar event → their people, to the member's
-//      own People and Companies (KE-2).
+//      own People and Companies (KE-2);
+//  12. pictures of what was shown, deleted with their transcript or by
+//      themselves → their files (KY-1).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createChatRepository, createMeetingBriefsRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
+import { createChatRepository, createMeetingBriefsRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSnapshotsRepository, createSpeechRepository } from "@saas/db/meetings";
 import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
 import { BRIEF_KEEP_MS } from "./handlers/brief.js";
 import { fillPeople } from "./fill-people.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speakerPassOn } from "./final-pass.js";
+import { generateRequestId } from "./ids.js";
 import { resolveNotesModel } from "./llm/model.js";
+import { deleteGoneSnapshots } from "./snapshots/files.js";
 import { meetNamesOn, useSpokenNames } from "./spoken-names.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
@@ -65,10 +69,11 @@ export interface SweepSummary {
   expired: number;
   chats: number;
   people: number;
+  pictures: number;
 }
 
 export async function sweep(env: Env, now: () => Date = () => new Date()): Promise<SweepSummary> {
-  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0, chats: 0, people: 0 };
+  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0, chats: 0, people: 0, pictures: 0 };
   if (!env.PLATFORM_DB) return summary;
   const repo = createMeetingsRepository(createSqlExecutor(env.PLATFORM_DB));
   const store = resolveAudioStore(env);
@@ -147,6 +152,9 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
     const deleted = await repo.deleteTranscript(orgId, meetingId, now());
     if (deleted.ok && deleted.value === "deleted") summary.expired += 1;
   }
+
+  // 12. The files of deleted pictures (KY-1), those just expired among them.
+  summary.pictures = await deleteGoneSnapshots(env, createSnapshotsRepository(createSqlExecutor(env.PLATFORM_DB)), generateRequestId());
 
   // 6. Notes that write themselves (KV-5): what Stop could not ask for yet.
   if (env.MEETING_SESSION && resolveNotesModel(env)) {
