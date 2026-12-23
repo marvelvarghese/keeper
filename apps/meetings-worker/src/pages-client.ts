@@ -457,14 +457,11 @@ export const chatWrites = {
   createPage: (pages: Fetcher, org: string, body: CreatePageRequest, actor: ActorContext, requestId: string) => asChat<CreatePageResponse>(pages, org, "POST", "pages", actor, requestId, body),
   restore: (pages: Fetcher, org: string, pageId: string, versionId: string, expectedSeq: number, actor: ActorContext, requestId: string) =>
     asChat<RestorePageVersionResponse>(pages, org, "POST", `pages/${encodeURIComponent(pageId)}/versions/${encodeURIComponent(versionId)}/restore?expectedSeq=${expectedSeq}`, actor, requestId),
-  trash: (pages: Fetcher, org: string, pageId: string, actor: ActorContext, requestId: string) => asChat<unknown>(pages, org, "DELETE", `pages/${encodeURIComponent(pageId)}`, actor, requestId),
+  /** To the trash, while it is as it was made: with this title, and its document at this version. */
+  trash: (pages: Fetcher, org: string, pageId: string, made: { title: string; seq: number }, actor: ActorContext, requestId: string) =>
+    asChat<unknown>(pages, org, "DELETE", `pages/${encodeURIComponent(pageId)}?${new URLSearchParams({ untouchedSince: String(made.seq), title: made.title }).toString()}`, actor, requestId),
   rows: (pages: Fetcher, org: string, body: RowChangesRequest, actor: ActorContext, requestId: string) => asChat<RowChangesResponse>(pages, org, "POST", "row-changes", actor, requestId, body),
 };
-
-/** The pages directly under a page, as the member sees them. */
-export function childPages(pages: Fetcher, orgPublicId: string, pageId: string, actor: ActorContext, requestId: string) {
-  return getOrPost<{ pages: PublicPage[] }>(pages, orgPublicId, `pages?parent=${encodeURIComponent(pageId)}`, actor, requestId);
-}
 
 async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks" | "brief", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {
   try {

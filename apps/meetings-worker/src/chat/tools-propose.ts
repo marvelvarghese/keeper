@@ -19,7 +19,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import { createChatRepository } from "@saas/db/meetings";
 import { pagePublicId } from "../ids.js";
 import { chatWrites, getDatabase, readPage } from "../pages-client.js";
-import { neighbours } from "./proposals.js";
+import { neighbours, outside } from "./proposals.js";
 import { withoutCitations } from "./sources.js";
 import { asData, FAILED, pagesFailure, plain, refused, type Tool, type ToolContext, type ToolResult } from "./tool.js";
 import { peopleNamed, showValues } from "./values.js";
@@ -40,9 +40,6 @@ function propose(ctx: ToolContext, change: ChatProposalChange, label: string): T
   const others = anyone ? " Anyone with its public link can read this place: tell the member so." : guests ? " Guests from outside the workspace can read this place: tell the member so." : "";
   return { ok: true, label, content: `Proposed. The member sees it below your answer and decides. Nothing has been written: do not say that it was, and do not repeat what it says.${others}` };
 }
-
-/** Who else could read it, when anyone from outside could. */
-const outside = (openTo: PageOutsiders | undefined) => (openTo && (openTo.public || openTo.guests) ? { openTo } : {});
 
 /** The blocks of `markdown`, each with the id it is written with; or why not. */
 function blocksOf(markdown: unknown): ProposedBlock[] | ToolResult {
@@ -164,8 +161,22 @@ const VALUES =
 
 /** Whether the member's question has this very address, with or without its https://. */
 function gave(question: string, address: string): boolean {
-  const said = question.split(/[\s<>"'“”‘’()[\]]+/).flatMap((word) => [word, word.replace(/[.,;:!?]+$/, "")]);
-  return said.some((word) => word !== "" && [word, `https://${word}`, `http://${word}`].includes(address));
+  return question.split(/[\s<>"“”«»]+/).some((word) => {
+    const said = bare(word.slice(Math.max(0, word.search(/https?:\/\//))));
+    return said !== "" && [said, `https://${said}`, `http://${said}`].includes(address);
+  });
+}
+
+/** An address without what the sentence put around it: a bracket stays when it was opened in the address. */
+function bare(word: string): string {
+  let said = word.replace(/^[([{'‘]+/, "");
+  for (;;) {
+    const last = said.at(-1) ?? "";
+    const opens = { ")": "(", "]": "[", "}": "{" }[last];
+    const extra = opens ? said.split(last).length > said.split(opens).length : /[.,;:!?'’*_]/.test(last);
+    if (!extra || last === "") return said;
+    said = said.slice(0, -1);
+  }
 }
 
 /** Values the model named, by property id; or why not. */

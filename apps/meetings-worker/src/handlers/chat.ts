@@ -305,7 +305,7 @@ async function decide(ctx: ChatContext, id: Uuid, messagePublic: string, proposa
       requestId,
       names: async (ids) => {
         const names = await chats.memberNames(ctx.orgId, ids);
-        return names.ok ? names.value : new Map<string, string>();
+        return names.ok ? names.value : null;
       },
     },
     part,

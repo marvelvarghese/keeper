@@ -148,8 +148,9 @@ function Block({ block, number }: { block: ProposedBlock; number: number }) {
   if (block.type === "divider") return <hr />;
   if (block.type === "table") {
     return (
-      <div role="group" aria-label="Table">
-        <table className="w-full table-fixed border-collapse text-left text-[13px]">
+      <div role="group" aria-label="Table" className="overflow-x-auto" tabIndex={0}>
+        {/* Within the card while its columns can be read, else to be scrolled. */}
+        <table className="w-full table-fixed border-collapse text-left text-[13px]" style={{ minWidth: `${Math.max(0, ...block.content.rows.map((row) => row.cells.length)) * 72}px` }}>
           <tbody>
             {block.content.rows.map((row, r) => (
               <tr key={r} className="border-b align-top">

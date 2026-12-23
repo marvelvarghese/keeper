@@ -927,12 +927,14 @@ export const TRASH_RETENTION_DAYS = 30;
 export const ROW_CHANGES_MAX = 10;
 export interface RowChangesRequest {
   databaseId: string;
+  /** Who from outside the member was shown can open it, for `add` and `update`: when more can by now, the answer is `changed`. */
+  openTo?: PageOutsiders;
   /** Checks access and values, and answers the rows as they are. Writes nothing. */
   check?: boolean;
   /** `id`: a page id made from a v4 UUID, so that the same request adds a row once. */
   add?: { id: string; title: string; values: Record<string, unknown> }[];
   update?: { id: string; was: Record<string, unknown>; to: Record<string, unknown> }[];
-  /** To the trash, all of them or none: only while each is as it was added, with this title and these values, nothing written on it and no page under it. */
+  /** To the trash, all of them or none: only while each is as it was added, with this title and these values, and nobody has written on it, commented, linked to it, shared it or put a page under it. */
   remove?: { id: string; title: string; values: Record<string, unknown> }[];
 }
 export interface RowChangesResponse {

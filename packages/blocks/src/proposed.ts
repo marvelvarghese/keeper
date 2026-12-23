@@ -25,13 +25,30 @@ const record = (value: unknown): Record<string, unknown> => (value && typeof val
 
 // What takes no room or turns the text around: it would be written and not
 // seen, to be read by the next model, or read otherwise than it is.
-const UNSEEN_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
-/** Joiners and variation selectors: two together make an emoji, more can spell something. */
-const JOINED_RE = /([\u200c\u200d\ufe00-\ufe0f]{2})[\u200c\u200d\ufe00-\ufe0f]+/g;
+const UNSEEN_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/u;
+/** The flags of England, Scotland and Wales, the only ones spelled with letters that cannot be seen. */
+const FLAG_RE = /(\u{1f3f4}(?:\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\u{e0073}\u{e0063}\u{e0074}|\u{e0077}\u{e006c}\u{e0073}))\u{e007f})/u;
+const JOINER_RE = /^[\u200c\u200d]$/;
+const VARIANT_RE = /^[\ufe00-\ufe0f\u{e0100}-\u{e01ef}]$/u;
+/** What a joiner stands after, in words of many scripts and in emoji. */
+const JOINS_RE = /[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f]$/u;
+/** What has a variant: an emoji, a keycap, a kanji. */
+const VARIES_RE = /[\p{Extended_Pictographic}\p{Script=Han}0-9#*]$/u;
 
-/** Text with nothing in it that cannot be seen. */
+/** Text with nothing in it that cannot be seen. One joiner or variant stays where it changes what is. */
 export function seen(text: string): string {
-  return text.replace(UNSEEN_RE, "").replace(JOINED_RE, "$1");
+  if (text.search(UNSEEN_RE) < 0) return text;
+  let out = "";
+  for (const [i, piece] of text.split(FLAG_RE).entries()) {
+    if (i % 2 === 1) out += piece;
+    else
+      for (const mark of piece) {
+        // After what is kept, not after what was: else two kinds in turn would all stay.
+        const last = out.slice(-2);
+        if (mark.search(UNSEEN_RE) < 0 || (JOINER_RE.test(mark) && JOINS_RE.test(last)) || (VARIANT_RE.test(mark) && VARIES_RE.test(last))) out += mark;
+      }
+  }
+  return out;
 }
 
 const words = (text: string): ProposedText[] => (text ? [{ type: "text", text, styles: {} }] : []);
@@ -125,16 +142,16 @@ export function onlyWords(blocks: readonly MarkdownBlock[]): boolean {
       // Colours too: they would go without a word.
       return item.type === "text" && Object.entries(record(item.styles)).every(([style, on]) => !on || on === "default" || (STYLES as readonly string[]).includes(style));
     }));
-  const unset = (props: unknown, shown: readonly string[] = []): boolean =>
-    Object.entries(record(props)).every(([key, value]) => value === undefined || value === null || shown.includes(key) || (key in UNSET && value === UNSET[key]));
+  const unset = (props: unknown, shown: readonly string[] = [], own: Record<string, unknown> = UNSET): boolean =>
+    Object.entries(record(props)).every(([key, value]) => value === undefined || value === null || shown.includes(key) || (key in own && value === own[key]));
   return blocks.every((block) => {
     if (!onlyWords(block.children ?? [])) return false;
     const { level, language } = block.props ?? {};
-    if (!unset(block.props, ["level", "checked", "language", "emoji"]) || (typeof level === "number" && level > 3) || (typeof language === "string" && DRAWN.test(language))) return false;
+    if (!unset(block.props, ["level", "checked", "language", "emoji"], block.type === "callout" ? { ...UNSET, backgroundColor: "gray" } : UNSET) || (typeof level === "number" && level > 3) || (typeof language === "string" && DRAWN.test(language))) return false;
     if (block.type === "divider") return true;
     if (block.type === "table") {
-      const { rows } = record(block.content) as unknown as MarkdownTableContent;
-      return Array.isArray(rows) && rows.every((row) => row.cells.every((cell) => (Array.isArray(cell) ? plain(cell) : unset(record(cell).props) && plain(record(cell).content))));
+      const { rows, columnWidths, headerCols } = record(block.content) as unknown as MarkdownTableContent;
+      return Array.isArray(rows) && !headerCols && !columnWidths?.some((width) => typeof width === "number") && rows.every((row) => row.cells.every((cell) => (Array.isArray(cell) ? plain(cell) : unset(record(cell).props) && plain(record(cell).content))));
     }
     return TEXT_BLOCKS.has(block.type) && plain(block.content);
   });

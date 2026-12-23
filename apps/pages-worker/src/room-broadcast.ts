@@ -62,14 +62,17 @@ export function roomBroadcast(ctx: RouteContext): ((change: Uint8Array) => void)
 /**
  * KH-4: has the page's room save what people have typed and it still holds, for
  * a write that must not go over it: `expectedSeq` is compared after. False when
- * the room could not, and so when it is not known.
+ * the room could not, and so when it is not known. `pageId` when the request is
+ * not for the page itself.
  */
-export async function roomSaved(ctx: Pick<RouteContext, "env" | "requestId" | "request">): Promise<boolean> {
+export async function roomSaved(ctx: Pick<RouteContext, "env" | "requestId" | "request">, pageId?: string): Promise<boolean> {
   const sync = ctx.env.SYNC_WORKER;
-  const match = new URL(ctx.request.url).pathname.match(PAGE_PATH_RE);
-  if (!sync || !match) return true;
+  const { pathname } = new URL(ctx.request.url);
+  const org = /^\/v1\/organizations\/([^/]+)\//.exec(pathname)?.[1];
+  const page = pageId ?? pathname.match(PAGE_PATH_RE)?.[2];
+  if (!sync || !org || !page) return true;
   try {
-    const response = await sync.fetch(`${SYNC_ORIGIN}/internal/rooms/${match[1]}/${match[2]}/save`, { method: "POST", headers: { "x-request-id": ctx.requestId } });
+    const response = await sync.fetch(`${SYNC_ORIGIN}/internal/rooms/${org}/${page}/save`, { method: "POST", headers: { "x-request-id": ctx.requestId } });
     await response.body?.cancel();
     // 404: a sync-worker from before this route, for the minutes of a deploy.
     return response.ok || response.status === 404;

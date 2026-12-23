@@ -12,7 +12,9 @@ import { denied, isAllowed, requireBindings } from "../authz.js";
 import { accessTo, atLeast, filterReadable, nearestRestriction, resolveAccess, sectionAccess, subtreeAllowed } from "../access.js";
 import { seedBlockIdForPage } from "@saas/blocks/seed";
 import { seedDoc } from "../doc/merge.js";
-import { appendToPage, CONTENT_BODY_MAX_BYTES, mergeErrorResponse, readMarkdown } from "./doc.js";
+import { roomSaved } from "../room-broadcast.js";
+import { untouched } from "./untouched.js";
+import { appendToPage, CONTENT_BODY_MAX_BYTES, mergeErrorResponse, pageChanged, readMarkdown } from "./doc.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId, parseFilePublicId, parsePagePublicId, parseTeamspacePublicId, teamspacePublicId } from "../ids.js";
 import {
@@ -826,6 +828,16 @@ async function trashPage(ctx: RouteContext, pageId: Uuid): Promise<Response> {
     const current = await repo.getPage(orgId, pageId);
     if (!current.ok) return current.error.kind === "not_found" ? pageNotFound(requestId) : unavailable(requestId);
     if (current.value.trashedAt) return pageInTrash(requestId, "The page is already in the trash");
+    // KH-4: `?untouchedSince=<its document's version>&title=`: only while it is as it was made.
+    const params = new URL(ctx.request.url).searchParams;
+    const since = params.get("untouchedSince");
+    if (since !== null) {
+      if (!/^\d{1,9}$/.test(since)) return validationError(requestId, { untouchedSince: ["Must be a version of the page's document"] });
+      if (!(await roomSaved(ctx))) return unavailable(requestId);
+      const now = await repo.getPage(orgId, pageId);
+      if (!now.ok) return unavailable(requestId);
+      if (!(await untouched(repo, executor, orgId, now.value, { title: params.get("title") ?? "", seq: Number(since) }))) return pageChanged(requestId);
+    }
     // KS-4 review: the trash takes every live page under this one.
     if (!(await subtreeAllowed(bindings, actor, orgId, pageId, "live", "edit", requestId))) return errorResponse("conflict", "Some pages inside this one are not yours to change", 409, requestId);
 
