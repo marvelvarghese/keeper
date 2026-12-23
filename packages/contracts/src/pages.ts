@@ -1098,6 +1098,8 @@ export interface GetPageAccessResponse {
 export interface PutGrantRequest {
   principal: GrantPrincipal;
   role: AccessRole;
+  /** KX-4: leave someone who has this role or a higher one on the page as they are. */
+  onlyRaise?: boolean;
 }
 
 export interface PutGrantResponse {

@@ -16,7 +16,7 @@ export interface ShareMeetingInput {
   principals: readonly string[];
   /** Absent leaves it. */
   transcriptForGuests?: boolean;
-  /** The audit entry of a change of it, to land with it. */
+  /** The audit entry of a change of it, on how things are before it. */
   record?: readonly SqlStatement[];
   at: Date;
   by: MeetingEventBy;
@@ -31,25 +31,28 @@ export function createMeetingSharingRepository(executor: SqlExecutor): MeetingSh
   return {
     async shareMeeting({ orgId, meetingId, principals, transcriptForGuests, record = [], at, by }) {
       const statements: SqlStatement[] = [];
-      if (transcriptForGuests !== undefined) {
-        // The setting is asked in the write (KT-5), so it holds when it changes at the same moment.
-        statements.push({
-          text: `UPDATE kg_meetings SET transcript_for_guests = $3 WHERE org_id = $1 AND id = $2 AND ($3 = 0 OR ${settingOn("guests_allowed", "$1")}) RETURNING id`,
-          params: [orgId, meetingId, transcriptForGuests ? 1 : 0],
-        });
-      }
+      // The setting is asked in the writes (KT-5), so it holds when it changes
+      // at the same moment. All of them or none: a refusal says nothing either.
+      const allowed = (org: string) => (transcriptForGuests ? settingOn("guests_allowed", org) : "1 = 1");
       if (principals.length > 0) {
         // Those of them the page was given to since the last time, whoever says so.
         const given = `(SELECT COUNT(*) FROM kp_page_grants g WHERE g.org_id = m.org_id AND g.page_id = m.page_id AND g.created_at > COALESCE(m.shared_at, '') AND g.principal IN (SELECT value FROM json_each($8)))`;
         statements.push(
-          meetingEventStatement({ type: "meeting.shared", by, where: `m.org_id = $6 AND m.id = $7 AND ${given} > 0`, params: [orgId, meetingId, JSON.stringify(principals)], data: { count: given } }),
-          { text: `UPDATE kg_meetings SET shared_at = $3 WHERE org_id = $1 AND id = $2`, params: [orgId, meetingId, at.toISOString()] },
+          meetingEventStatement({ type: "meeting.shared", by, where: `m.org_id = $6 AND m.id = $7 AND ${allowed("m.org_id")} AND ${given} > 0`, params: [orgId, meetingId, JSON.stringify(principals)], data: { count: given } }),
+          { text: `UPDATE kg_meetings SET shared_at = $3 WHERE org_id = $1 AND id = $2 AND ${allowed("$1")}`, params: [orgId, meetingId, at.toISOString()] },
         );
+      }
+      if (transcriptForGuests !== undefined) {
+        // The audit entry first: it is written only where this is what changes it.
+        statements.push(...record, {
+          text: `UPDATE kg_meetings SET transcript_for_guests = $3 WHERE org_id = $1 AND id = $2 AND ${allowed("$1")} RETURNING id`,
+          params: [orgId, meetingId, transcriptForGuests ? 1 : 0],
+        });
       }
       if (statements.length === 0) return { ok: true, value: true };
       try {
-        const results = await executeBatch(executor, [...statements, ...record]);
-        return { ok: true, value: transcriptForGuests === undefined || (results[0]?.rowCount ?? 0) > 0 };
+        const results = await executeBatch(executor, statements);
+        return { ok: true, value: transcriptForGuests === undefined || (results.at(-1)?.rowCount ?? 0) > 0 };
       } catch {
         return { ok: false, error: { kind: "internal", message: "Failed to share the meeting" } };
       }

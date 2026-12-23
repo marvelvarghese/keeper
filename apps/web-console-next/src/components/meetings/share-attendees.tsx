@@ -13,19 +13,25 @@ import { useFrame } from "@/components/app/frame-context";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { attendeeRows, isGuestRow, sharedToast, shareLabel, type AttendeeRow } from "@/lib/meetings/attendees";
+import { attendeeRows, guestTranscriptLine, isGuestRow, sharedToast, shareLabel, type AttendeeRow } from "@/lib/meetings/attendees";
+import { runShare } from "@/lib/meetings/share-run";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { keysAfterSharingChange, shareErrorMessage, type ShareMember } from "@/lib/sharing";
-import { GUESTS_OFF } from "@/lib/workspace-settings";
+import { GUESTS_OFF, TURNED_OFF_CODE } from "@/lib/workspace-settings";
 import { useMeetingPrefs } from "./use-meeting-prefs";
 
-/** Shown in Share when the meeting has an invite with other people on it, to who may share the page. */
-export function ShareWithAttendees({ page, meeting, members, access }: { page: PublicPage; meeting: PublicMeeting | null; members: readonly ShareMember[]; access: GetPageAccessResponse }) {
+/**
+ * Shown in Share when the meeting has an invite with other people on it, to
+ * who may share the page. `members` null: not known yet, and a colleague would
+ * be taken for a guest.
+ */
+export function ShareWithAttendees({ page, meeting, members, access }: { page: PublicPage; meeting: PublicMeeting | null; members: readonly ShareMember[] | null; access: GetPageAccessResponse }) {
   const { user } = useFrame();
   const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
   const event = meeting?.calendarEvent;
-  if (!meeting || !event || !access.canShare) return null;
+  if (!meeting || !event || !access.canShare || !members) return null;
   const rows = attendeeRows(event, user?.email, members, access, page);
   if (rows.length === 0) return null;
   return (
@@ -34,17 +40,46 @@ export function ShareWithAttendees({ page, meeting, members, access }: { page: P
         <Users aria-hidden />
         Share with attendees
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(next) => (busy ? undefined : setOpen(next))}>
         <DialogContent className="max-w-[440px]" aria-describedby={undefined}>
           <DialogTitle>Share with attendees</DialogTitle>
-          <Attendees page={page} meeting={meeting} rows={rows} guestsOff={access.allowed?.guests === false} onClose={() => setOpen(false)} />
+          <Attendees page={page} meeting={meeting} rows={rows} guestsOff={access.allowed?.guests === false} busy={busy} onBusy={setBusy} onClose={() => setOpen(false)} />
         </DialogContent>
       </Dialog>
     </div>
   );
 }
 
-function Attendees({ page, meeting, rows, guestsOff, onClose }: { page: PublicPage; meeting: PublicMeeting; rows: readonly AttendeeRow[]; guestsOff: boolean; onClose: () => void }) {
+/** Whether people from outside may read the transcript; for everyone who may share the page, not only who has the invite. */
+export function GuestTranscript({ page, meeting }: { page: PublicPage; meeting: PublicMeeting | null }) {
+  const { workspace } = useFrame();
+  const { client } = useSession();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [busy, setBusy] = React.useState(false);
+  if (!meeting?.transcriptForGuests || meeting.transcriptDeletedAt) return null;
+  const close = async () => {
+    setBusy(true);
+    try {
+      await client.meetings.share(workspace.id, meeting.id, { transcript: false });
+      await qc.invalidateQueries({ queryKey: qk.meetingByPage(workspace.id, page.id) });
+    } catch {
+      toast("Couldn't close the transcript");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mx-3 mt-2 flex items-center gap-2 rounded-sm bg-hover px-2 py-1.5 text-xs">
+      <span className="min-w-0 flex-1">{guestTranscriptLine(workspace.name)}</span>
+      <Button size="sm" variant="secondary" loading={busy} onClick={() => void close()}>
+        Stop
+      </Button>
+    </div>
+  );
+}
+
+function Attendees({ page, meeting, rows, guestsOff, busy, onBusy, onClose }: { page: PublicPage; meeting: PublicMeeting; rows: readonly AttendeeRow[]; guestsOff: boolean; busy: boolean; onBusy: (busy: boolean) => void; onClose: () => void }) {
   const { workspace } = useFrame();
   const { client } = useSession();
   const qc = useQueryClient();
@@ -54,11 +89,10 @@ function Attendees({ page, meeting, rows, guestsOff, onClose }: { page: PublicPa
   const hasTranscript = meeting.state === "ready" && !meeting.transcriptDeletedAt;
   const was = meeting.transcriptForGuests ?? false;
   const [ticked, setTicked] = React.useState<ReadonlySet<string>>(new Set());
-  const [transcript, setTranscript] = React.useState(was);
-  const [busy, setBusy] = React.useState(false);
+  // Only what the member touches is sent: a colleague may change it meanwhile.
+  const [wanted, setWanted] = React.useState<boolean | null>(null);
+  const transcript = wanted ?? was;
   const [problem, setProblem] = React.useState<string | null>(null);
-  // Given the page by now, and not yet said so: a try that failed halfway goes on from there.
-  const given = React.useRef<AttendeeRow[]>([]);
 
   const chosen = rows.filter((r) => ticked.has(r.email) && !r.has);
   const changes = transcript !== was;
@@ -70,36 +104,28 @@ function Attendees({ page, meeting, rows, guestsOff, onClose }: { page: PublicPa
     });
 
   const share = async () => {
-    setBusy(true);
+    onBusy(true);
     setProblem(null);
-    let failed: string | null = null;
-    // One at a time, as the Share dialog does it; whoever got it is not asked for again.
-    for (const row of chosen) {
-      try {
-        await client.pages.grant(orgId, page.id, row.principal, "view");
-        given.current.push(row);
-        setTicked((before) => new Set([...before].filter((e) => e !== row.email)));
-      } catch (err) {
-        const e = err as { status?: number; code?: string };
-        failed = e.code === "rate_limited" ? "That's all for this minute. Share with the rest in a moment." : `${row.name ?? row.email}: ${shareErrorMessage(e.status ?? 0, e.code)}`;
-        break;
-      }
-    }
-    try {
-      // The transcript is opened only once everyone chosen has the page.
-      const open = changes && !failed;
-      if (given.current.length > 0 || open) {
-        await client.meetings.share(orgId, meeting.id, { people: given.current.map((r) => r.principal), ...(open ? { transcript } : {}) });
-      }
-      if (!failed) toast(sharedToast(given.current.length));
-      given.current = [];
-    } catch (err) {
-      failed = failed ?? ((err as { code?: string }).code === "turned_off_by_workspace" ? "This workspace doesn't let guests read transcripts." : "Couldn't save the choice about the transcript. Try again.");
-    }
+    const { given, failure } = await runShare(
+      {
+        // Never less than they have, whoever gave it since this was opened.
+        grant: (row) => client.pages.grant(orgId, page.id, row.principal, "view", { onlyRaise: true }),
+        finish: (people, open) => client.meetings.share(orgId, meeting.id, { people: people.map((r) => r.principal), ...(open === undefined ? {} : { transcript: open }) }),
+      },
+      chosen,
+      changes ? transcript : undefined,
+    );
     await Promise.all([...keysAfterSharingChange(orgId), qk.meetingByPage(orgId, page.id)].map((queryKey) => qc.invalidateQueries({ queryKey })));
-    setBusy(false);
-    if (failed) setProblem(failed);
-    else onClose();
+    onBusy(false);
+    if (!failure) {
+      toast(sharedToast(given.length));
+      onClose();
+      return;
+    }
+    setTicked((before) => new Set([...before].filter((e) => !given.some((r) => r.email === e))));
+    const e = failure.error as { status?: number; code?: string };
+    if (failure.step === "transcript") setProblem(e.code === TURNED_OFF_CODE ? "This workspace doesn't let guests read transcripts." : "Couldn't save the choice about the transcript. Try again.");
+    else setProblem(e.code === "rate_limited" ? "That's all for this minute. Share with the rest in a moment." : `${failure.row.name ?? failure.row.email}: ${shareErrorMessage(e.status ?? 0, e.code)}`);
   };
 
   return (
@@ -127,8 +153,8 @@ function Attendees({ page, meeting, rows, guestsOff, onClose }: { page: PublicPa
         <div className="space-y-1 border-t pt-3 text-sm">
           {guestsOff && !was ? null : (
             <label className="flex min-h-8 cursor-pointer items-center gap-2.5 px-1">
-              <input type="checkbox" className="h-4 w-4 shrink-0 touch:h-5 touch:w-5" checked={transcript} disabled={busy} onChange={(e) => setTranscript(e.target.checked)} />
-              Guests of this page can read the transcript
+              <input type="checkbox" className="h-4 w-4 shrink-0 touch:h-5 touch:w-5" checked={transcript} disabled={busy} onChange={(e) => setWanted(e.target.checked)} />
+              {guestTranscriptLine(workspace.name)}
             </label>
           )}
           <p className="px-1 text-muted-foreground">Members who can open this page can read it too.</p>

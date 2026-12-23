@@ -103,6 +103,28 @@ describe("the workspace comes first", () => {
     expect([res.status, res.body.error?.details.setting]).toEqual([403, "guestsAllowed"]);
     expect(world.database.count("events_audit_entries", "event_type LIKE 'workspace.meeting_transcript%'")).toBe(0);
     expect((await transcript(m)).status).toBe(404);
+    // Nor anything else of a refused share.
+    given(m, "email:gina@x.example");
+    expect((await share(m, { transcript: true, people: [{ email: "gina@x.example" }] })).status).toBe(403);
+    expect(shared()).toEqual([]);
+    expect(world.database.count("kg_meetings", "shared_at IS NOT NULL")).toBe(0);
+  });
+
+  it("turning guests off closes one that was open, though they keep the page", async () => {
+    const m = await finished();
+    await share(m, { transcript: true });
+    run("INSERT INTO kp_workspace_settings (org_id, guests_allowed, updated_by, updated_at) VALUES (?, 0, 'usr_1', '2026-01-01')", ORG_A);
+    expect((await transcript(m)).status).toBe(404);
+    expect((await byPage(m)).status).toBe(404);
+    expect((await share(m, { transcript: false })).status).toBe(200);
+  });
+
+  it("nor is it read of a page in the trash", async () => {
+    const m = await finished();
+    await share(m, { transcript: true });
+    run("UPDATE kp_pages SET trashed_at = '2026-01-01' WHERE id = ?", uuidOf(m.pageId));
+    expect((await transcript(m)).status).toBe(404);
+    expect((await byPage(m)).status).toBe(404);
   });
 });
 
@@ -138,6 +160,12 @@ describe("who shares", () => {
     // Naming people gives nobody anything, the transcript least of all.
     expect(world.database.count("kp_page_grants")).toBe(3);
     expect((await transcript(m)).status).toBe(404);
+  });
+
+  it("two who open it at once leave one entry", async () => {
+    const m = await finished();
+    await Promise.all([share(m, { transcript: true }), share(m, { transcript: true })]);
+    expect(world.database.count("events_audit_entries", "event_type = 'workspace.meeting_transcript.shared'")).toBe(1);
   });
 
   it("refuses what names no person", async () => {

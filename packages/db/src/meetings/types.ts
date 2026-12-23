@@ -53,6 +53,8 @@ export interface Meeting {
   transcriptPrivate: boolean;
   /** KX-4: guests of the page may read its transcript, unless `transcriptPrivate`. */
   transcriptForGuests: boolean;
+  /** KT-5: the workspace takes guests now. */
+  guestsAllowed: boolean;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the

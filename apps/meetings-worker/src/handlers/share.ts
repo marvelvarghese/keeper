@@ -15,6 +15,7 @@ import { PAGE_ERROR_CODES } from "@saas/contracts/pages";
 import type { SqlStatement } from "@saas/db/d1";
 import { EVENT_PARAMS, eventWithAuditStatements } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
+import { settingOn } from "@saas/db/pages";
 import { eventBy, isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { meetingPublicId, orgPublicId, pagePublicId } from "../ids.js";
@@ -99,9 +100,9 @@ function audit(ctx: RouteContext, meetingId: Uuid, pageId: string, open: boolean
       },
       audit: { id: crypto.randomUUID(), category: "security", description: open ? "Let guests of a page read its meeting's transcript" : "Closed a meeting's transcript to guests" },
     },
-    // Only when it is so now: guests may have been turned off at that moment.
+    // Only where this changes it: not said twice by two at once, nor when guests were turned off meanwhile.
     {
-      where: `EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $${EVENT_PARAMS + 1} AND id = $${EVENT_PARAMS + 2} AND transcript_for_guests = $${EVENT_PARAMS + 3})`,
+      where: `EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $${EVENT_PARAMS + 1} AND id = $${EVENT_PARAMS + 2} AND transcript_for_guests <> $${EVENT_PARAMS + 3})${open ? ` AND ${settingOn("guests_allowed", `$${EVENT_PARAMS + 1}`)}` : ""}`,
       params: [ctx.orgId, meetingId, open ? 1 : 0],
     },
   );

@@ -486,10 +486,11 @@ export class PagesClient {
    * workspace (`{ workspace: true }`) a role on the page, or change theirs.
    * Needs full access. An email grant sends the page.shared email.
    */
-  grant(orgId: string, pageId: string, principal: GrantPrincipal, role: AccessRole, opts: RequestOptions = {}): Promise<PutGrantResponse> {
+  grant(orgId: string, pageId: string, principal: GrantPrincipal, role: AccessRole, opts: RequestOptions & { onlyRaise?: boolean } = {}): Promise<PutGrantResponse> {
+    const { onlyRaise, ...rest } = opts;
     return this.transport.request<PutGrantResponse>(
-      { method: "PUT", path: `${pagePath(orgId, pageId)}/grants`, body: { principal, role } },
-      opts,
+      { method: "PUT", path: `${pagePath(orgId, pageId)}/grants`, body: { principal, role, ...(onlyRaise ? { onlyRaise } : {}) } },
+      rest,
     );
   }
 

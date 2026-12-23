@@ -31,11 +31,12 @@ export function mayReadTranscript(meeting: Kept, subjectId: string): boolean {
 /**
  * KX-4: whether someone with no role in the workspace, whom the page itself is
  * shared with, may read the transcript: it was ticked, and the workspace does
- * not keep transcripts to who recorded. Only a finished one: a guest never
- * reads along. That the page is open to them is asked apart from this.
+ * not keep transcripts to who recorded, and takes guests at all (turning them
+ * off leaves guests the pages they have, KT-5, but not this). Only a finished
+ * one, whose page is not in the trash: a guest never reads along. That the page is open to them is asked apart from this.
  */
-export function openToGuests(meeting: { transcriptForGuests: boolean; transcriptPrivate: boolean; transcriptDeletedAt: Date | null; state: string }): boolean {
-  return meeting.transcriptForGuests && !meeting.transcriptPrivate && meeting.transcriptDeletedAt === null && meeting.state === "ready";
+export function openToGuests(meeting: { transcriptForGuests: boolean; transcriptPrivate: boolean; transcriptDeletedAt: Date | null; guestsAllowed: boolean; pageTrashedAt: Date | null; state: string }): boolean {
+  return meeting.transcriptForGuests && !meeting.transcriptPrivate && meeting.transcriptDeletedAt === null && meeting.guestsAllowed && meeting.pageTrashedAt === null && meeting.state === "ready";
 }
 
 /** Nobody has recorded it: there is nothing to keep from anyone yet, and whoever starts is its recorder. */

@@ -55,3 +55,8 @@ export function shareLabel(ticked: number): string {
 export function sharedToast(people: number): string {
   return people === 0 ? "Saved" : people === 1 ? "Shared with 1 person" : `Shared with ${people} people`;
 }
+
+/** It holds for the page, not for the people ticked now: said as it is. */
+export function guestTranscriptLine(workspaceName: string): string {
+  return `Anyone outside ${workspaceName} who has this page, now or later, can read the transcript`;
+}
