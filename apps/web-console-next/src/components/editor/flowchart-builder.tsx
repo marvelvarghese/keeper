@@ -17,7 +17,7 @@ import {
   type FlowchartModel,
   type FlowShape,
 } from "@/lib/flowchart";
-import { describeDiagramError } from "@/lib/mermaid";
+import { DIAGRAM_WAIT_MS, describeDiagramError, whenSlow } from "@/lib/mermaid";
 import { renderSvg } from "./diagram-frame";
 import { isDarkMode, setDiagramSvg } from "./mermaid-preview";
 
@@ -295,7 +295,9 @@ function FlowchartPreview({ model }: { model: FlowchartModel }) {
     if (empty || tooLarge) return;
     let alive = true;
     const timer = setTimeout(() => {
-      renderSvg(source, isDarkMode()).then(
+      const drawing = renderSvg(source, isDarkMode());
+      whenSlow(DIAGRAM_WAIT_MS, drawing, () => alive && setError("Still loading the preview."));
+      drawing.then(
         (svg) => {
           if (!alive || !ref.current) return;
           setError(null);

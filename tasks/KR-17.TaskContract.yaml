@@ -11,6 +11,7 @@ spec:
   doneWhen:
     - drawing any kind of diagram asks no other site for anything
     - a picture written out in the diagram still shows, and for any other the block says why it is not there
+    - while a drawing is slow or cannot load, the diagram keeps its text and a short message says so within a few seconds
     - every kind of diagram draws as before, with its text, icons, colours and formulas
     - the theme and fonts of a diagram are Keeper's
     - stage shows a page of diagrams of each kind

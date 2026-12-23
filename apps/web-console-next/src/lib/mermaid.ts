@@ -271,3 +271,27 @@ export function mermaidFromPaste(text: string | null | undefined): string | null
   if (!meaningful.slice(1).some((line) => DIAGRAM_SYNTAX.test(line))) return null;
   return raw.trim();
 }
+
+/** Shown under a diagram's text while its drawing is not there yet. */
+export const DIAGRAM_WAITING_MESSAGE = "Still loading the drawing. The diagram's text is above.";
+/** Why there is no drawing when what draws it does not load or answer. */
+export const DIAGRAM_NOT_LOADED = "the drawing didn't load. Its text is above.";
+/** When a reader is told that it takes long, and when it is given up. */
+export const DIAGRAM_WAIT_MS = 3_000;
+export const DIAGRAM_LIMIT_MS = 30_000;
+
+/** `job`, or an error saying `reason` when it has not ended in `ms`. */
+export function within<T>(ms: number, reason: string, job: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(reason)), ms);
+  });
+  return Promise.race([job, limit]).finally(() => clearTimeout(timer));
+}
+
+/** Calls `onWait` once if `job` has not ended in `ms`. */
+export function whenSlow(ms: number, job: Promise<unknown>, onWait: () => void): void {
+  const timer = setTimeout(onWait, ms);
+  const done = () => clearTimeout(timer);
+  job.then(done, done);
+}

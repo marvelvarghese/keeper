@@ -1,4 +1,13 @@
-import { mermaidConfig, DIAGRAM_PICTURE_MESSAGE, diagramFrameDocument, hasOutsidePicture, nextDiagramId } from "@/lib/mermaid";
+import {
+  DIAGRAM_LIMIT_MS,
+  DIAGRAM_NOT_LOADED,
+  DIAGRAM_PICTURE_MESSAGE,
+  diagramFrameDocument,
+  hasOutsidePicture,
+  mermaidConfig,
+  nextDiagramId,
+  within,
+} from "@/lib/mermaid";
 import { MERMAID_SCRIPT } from "./mermaid-script";
 
 /**
@@ -21,8 +30,8 @@ interface Frame {
 
 let framePromise: Promise<Frame> | null = null;
 
-/** How long the frame may take to open; the app has its files already, but for Mermaid. */
-const OPEN_MS = 30_000;
+/** A font that is slow is not waited for longer than this. */
+const FONTS_MS = 2_000;
 
 function hasRules(sheet: CSSStyleSheet | null): boolean {
   try {
@@ -50,9 +59,9 @@ function openFrame(): Promise<Frame> {
     const fail = () => {
       clearTimeout(timer);
       frame.remove();
-      reject(new Error("Mermaid did not load"));
+      reject(new Error(DIAGRAM_NOT_LOADED));
     };
-    const timer = setTimeout(fail, OPEN_MS);
+    const timer = setTimeout(fail, DIAGRAM_LIMIT_MS);
     frame.addEventListener("load", () => {
       const own = frame.contentWindow as FrameWindow | null;
       // Without the app's styles it would measure wrongly: a link that failed has no rules.
@@ -96,14 +105,20 @@ export function renderSvg(source: string, dark: boolean): Promise<string> {
     // Some diagrams, such as Gantt charts, are as wide as the window.
     element.style.width = `${window.innerWidth}px`;
     own.document.documentElement.className = document.documentElement.className;
-    await loadFonts(own);
+    await within(FONTS_MS, "", loadFonts(own)).catch(() => undefined);
     mermaid.initialize(mermaidConfig(dark));
-    // parse first: a failed render can leave a stray element in <body>.
-    await mermaid.parse(source);
-    // A node's picture that does not load stops the drawing: say why.
-    if (hasOutsidePicture((await mermaid.mermaidAPI.getDiagramFromText(source)).db)) throw new Error(DIAGRAM_PICTURE_MESSAGE);
-    const { svg } = await mermaid.render(nextDiagramId(), source);
-    return svg;
+    const draw = async () => {
+      // parse first: a failed render can leave a stray element in <body>.
+      await mermaid.parse(source);
+      // A node's picture that does not load stops the drawing: say why.
+      if (hasOutsidePicture((await mermaid.mermaidAPI.getDiagramFromText(source)).db)) throw new Error(DIAGRAM_PICTURE_MESSAGE);
+      return (await mermaid.render(nextDiagramId(), source)).svg;
+    };
+    return within(DIAGRAM_LIMIT_MS, DIAGRAM_NOT_LOADED, draw()).catch((err: unknown) => {
+      // One that never answers is not asked again: the next diagram opens another.
+      if (err instanceof Error && err.message === DIAGRAM_NOT_LOADED) element.remove();
+      throw err;
+    });
   });
   queue = job.catch(() => undefined);
   return job;

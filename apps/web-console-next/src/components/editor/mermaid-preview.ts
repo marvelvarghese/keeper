@@ -1,11 +1,14 @@
 import {
   DIAGRAM_PICTURE_MESSAGE,
+  DIAGRAM_WAITING_MESSAGE,
+  DIAGRAM_WAIT_MS,
   describeDiagramError,
   diagramSource,
   isLocalAddress,
   isMermaidLanguage,
   isUnsafeDiagramCss,
   sanitizeDiagramCss,
+  whenSlow,
 } from "@/lib/mermaid";
 import { renderSvg } from "./diagram-frame";
 import { flowchartFromBlockText } from "@/lib/flowchart";
@@ -145,7 +148,11 @@ function attachPreview(view: RenderedView, blockId: string | undefined): Rendere
       return;
     }
     preview.dataset.state = "drawing";
-    renderSvg(source.text, dark).then(
+    const drawing = renderSvg(source.text, dark);
+    whenSlow(DIAGRAM_WAIT_MS, drawing, () => {
+      if (!destroyed && mine === seq) showMessage(DIAGRAM_WAITING_MESSAGE);
+    });
+    drawing.then(
       (svg) => {
         if (destroyed || mine !== seq) return;
         preview.dataset.state = "ok";

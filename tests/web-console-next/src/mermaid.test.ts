@@ -1,4 +1,6 @@
 import {
+  DIAGRAM_NOT_LOADED,
+  DIAGRAM_WAIT_MS,
   MAX_DIAGRAM_SOURCE,
   MERMAID_LANGUAGE,
   MERMAID_STARTER,
@@ -14,6 +16,8 @@ import {
   nextDiagramId,
   sanitizeDiagramCss,
   stripDiagramConfig,
+  whenSlow,
+  within,
 } from "@/lib/mermaid";
 
 describe("lib/mermaid", () => {
@@ -79,6 +83,21 @@ describe("lib/mermaid", () => {
     expect(html.indexOf("Content-Security-Policy")).toBeLessThan(html.indexOf("<link"));
     expect(html).toContain('<script src="https://app.example/_next/static/media/mermaid.js?a=1&amp;b=&quot;2&quot;"></script>');
     expect(html).not.toContain("</style><b>");
+  });
+
+  it("tells a reader when a drawing is slow, and gives it up when it never comes", async () => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let told = 0;
+    whenSlow(20, wait(80), () => (told += 1));
+    whenSlow(20, Promise.resolve(), () => (told += 10));
+    whenSlow(20, Promise.reject(new Error("x")), () => (told += 100));
+    await wait(60);
+    expect(told).toBe(1);
+    await expect(within(20, DIAGRAM_NOT_LOADED, new Promise(() => undefined))).rejects.toThrow(DIAGRAM_NOT_LOADED);
+    await expect(within(50, "late", Promise.resolve("svg"))).resolves.toBe("svg");
+    await expect(within(50, "late", Promise.reject(new Error("why")))).rejects.toThrow("why");
+    expect(DIAGRAM_WAIT_MS).toBeLessThanOrEqual(5_000);
+    expect(describeDiagramError(new Error(DIAGRAM_NOT_LOADED))).toBe("Couldn't draw this diagram: the drawing didn't load. Its text is above.");
   });
 
   it("reads CSS as the browser does", () => {
