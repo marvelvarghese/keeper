@@ -78,9 +78,6 @@ not by caller or body, and these answers hold session tokens, codes and
 profiles. A retried sign-in therefore runs again: a second `login/start` sends
 a second code, and a second `login/complete` is told the code was used.
 
-The client's address (`cf-connecting-ip`) goes along, for the person's own
-sign-in history, which identity-worker keeps 12 months (KR-11, KR-21).
-
 ## Limits without a session
 
 Routes with no session are counted per client IP. `GET /health` answers 120 a

@@ -14,7 +14,7 @@ spec:
         - "the console answers on the owner's custom domain, and every URL of the leftover notepool build answers 404"
         - "a sign-in code expires after 10 minutes and stops after a few wrong tries, on stage and prod"
         - "sign-in history older than 12 months is deleted every day, on stage and prod"
-        - "the health check and the billing webhook are limited per address, and sign-in history has the address a sign-in came from"
+        - "the health check and the billing webhook are limited per client address"
       tasks: [KR-1, KR-2, KR-3, KR-10, KR-11, KR-12, KR-13, KR-21]
     - name: "KR2 — import, export and templates"
       exitCriteria:
