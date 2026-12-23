@@ -1099,8 +1099,10 @@ export interface GetPageAccessResponse {
   /** The nearest restricted page at or above, or null when everyone in the workspace inherits. */
   restricted: { pageId: string; title: string; inherited: boolean } | null;
   entries: PublicAccessEntry[];
-  /** KG-33: anyone on the web can read it: it is published, or a page above it is. Missing when that could not be read, and from older servers. */
+  /** KG-33: anyone on the web can read it: it is published, or a page above it is. Missing when that could not be read, for an agent, and from older servers. */
   published?: boolean;
+  /** KG-33: where the page is, as `PublicPage` has it, at the moment of this answer. Missing for an agent and from older servers. */
+  place?: { parentId: string | null; teamspaceId: string | null };
   /** KT-5: what the workspace's settings allow here; missing when they could not be read. */
   allowed?: { guests: boolean; publish: boolean; export: boolean };
 }

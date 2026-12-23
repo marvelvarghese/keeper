@@ -48,7 +48,7 @@ export function AllMeetings() {
   const [show, setShow] = React.useState<MeetingsShow>(readMeetingsShow);
   const [text, setText] = React.useState("");
   const typed = text.trim();
-  const { query, meetings } = useAllMeetings(orgId, show, user?.id ?? null);
+  const { query, meetings } = useAllMeetings(orgId, show, user?.id ?? null, { screen: true });
 
   const choose = (next: MeetingsShow) => {
     setShow(next);

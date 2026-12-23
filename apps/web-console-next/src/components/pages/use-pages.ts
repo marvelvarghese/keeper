@@ -336,6 +336,8 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
       }
       const current = findCached(qc, orgId, intent.id);
       if (!current) return false;
+      // The caller's is what is on screen; a kept record may be from before.
+      const from = page ?? current;
       const op: Extract<OutboxOp, { kind: "page.move" }> = { kind: "page.move", id: intent.id, parentId: intent.parentId };
       if (intent.afterId !== undefined) op.afterId = intent.afterId;
       else if (intent.beforeId !== undefined) op.beforeId = intent.beforeId;
@@ -343,7 +345,7 @@ export function usePageActions(orgId: string, workspaceSlug: string) {
       if (isMeetingPage(qc, orgId, current)) op.meeting = true;
       applyOptimistic(qc, orgId, op);
       if (intent.parentId) toggle(intent.parentId, true);
-      return enqueue(op, { label: pageTitle(current), before: { parentId: current.parentId, teamspaceId: current.teamspaceId ?? null } }, "Couldn't move that page");
+      return enqueue(op, { label: pageTitle(current), before: { parentId: from.parentId, teamspaceId: from.teamspaceId ?? null } }, "Couldn't move that page");
     };
 
     /** To the trash, with its subtree. */

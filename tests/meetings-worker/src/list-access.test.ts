@@ -271,6 +271,17 @@ it("says where each meeting's page is to a member, and not to an agent (KG-33)",
   for (const m of (await list(agentOf(OWNER, project.pageId))).meetings) expect(m).not.toHaveProperty("page");
 });
 
+it("asks about the pages above in the call that asks about the meetings (KG-33)", async () => {
+  const project = await meeting("Project");
+  calls = 0;
+  await list(member(OWNER));
+  const before = calls;
+  await meeting("Kick-off", { parentId: project.pageId });
+  calls = 0;
+  expect((await list(member(OWNER))).meetings[0]!.filedUnder).toEqual({ pageId: project.pageId, title: "Project" });
+  expect(calls).toBe(before);
+});
+
 it("keeps a confined agent to its tree and to what its member can open", async () => {
   const root = await meeting("Root");
   await meeting("Inside", { parentId: root.pageId });

@@ -161,29 +161,33 @@ function Latest({ orgId }: { orgId: string }) {
  */
 export function MeetingsMovedLine() {
   const { workspace, user } = useFrame();
-  const userId = user?.id ?? null;
+  const [closed, setClosed] = React.useState(0);
   // The person may not be known on the first paint.
-  const [closed, setClosed] = React.useState(false);
-  const seen = React.useMemo(() => closed || userId === null || readMeetingsMovedSeen(userId), [closed, userId]);
-  const { query, meetings } = useAllMeetings(workspace.id, "everyone", userId, !seen);
+  const seen = React.useMemo(() => !user || readMeetingsMovedSeen(user.id, workspace.id), [user, workspace.id, closed]);
+  if (seen || !user) return null;
+  const close = () => {
+    writeMeetingsMovedSeen(user.id, workspace.id);
+    setClosed((n) => n + 1);
+  };
+  return <MovedLine key={workspace.id} orgId={workspace.id} userId={user.id} close={close} />;
+}
+
+function MovedLine({ orgId, userId, close }: { orgId: string; userId: string; close: () => void }) {
+  const { query, meetings } = useAllMeetings(orgId, "everyone", userId);
   const none = query.isSuccess && !query.hasNextPage && meetings.length === 0;
+  const done = React.useRef(close);
+  done.current = close;
   React.useEffect(() => {
-    if (userId && none && !seen) {
-      writeMeetingsMovedSeen(userId);
-      setClosed(true);
-    }
-  }, [userId, none, seen]);
-  if (seen || !userId || !query.data || meetings.length === 0) return null;
+    if (none) done.current();
+  }, [none]);
+  if (!query.data || meetings.length === 0) return null;
   return (
     <p role="note" className="mt-2 flex items-start gap-1 rounded-[10px] bg-hover py-1 pl-2.5 pr-1 text-[13px] text-muted-foreground">
       <span className="py-1">Meetings are now under Meetings, above.</span>
       <button
         type="button"
         aria-label="Close"
-        onClick={() => {
-          writeMeetingsMovedSeen(userId);
-          setClosed(true);
-        }}
+        onClick={close}
         className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] hover:bg-selected hover:text-foreground touch:h-11 touch:w-11"
       >
         <X className="h-3.5 w-3.5" aria-hidden />

@@ -142,7 +142,7 @@ export function writeMeetingsShow(show: MeetingsShow): void {
 
 // --- Meetings in the sidebar (KG-33) ----------------------------------------
 // Open or closed; open until it is closed. And whether this person has seen
-// the line that says where their meetings went.
+// the line that says where a workspace's meetings went.
 
 export function readMeetingsOpen(): boolean {
   return read("localStorage", key("meetings-open")) !== "0";
@@ -152,12 +152,12 @@ export function writeMeetingsOpen(open: boolean): void {
   write("localStorage", key("meetings-open"), open ? "1" : "0");
 }
 
-export function readMeetingsMovedSeen(userId: string): boolean {
-  return read("localStorage", key(`meetings-moved.${userId}`)) === "1";
+export function readMeetingsMovedSeen(userId: string, orgId: string): boolean {
+  return read("localStorage", key(`meetings-moved.${userId}.${orgId}`)) === "1";
 }
 
-export function writeMeetingsMovedSeen(userId: string): void {
-  write("localStorage", key(`meetings-moved.${userId}`), "1");
+export function writeMeetingsMovedSeen(userId: string, orgId: string): void {
+  write("localStorage", key(`meetings-moved.${userId}.${orgId}`), "1");
 }
 
 // --- Screen Recording, explained (KG-11) ---------------------------------------

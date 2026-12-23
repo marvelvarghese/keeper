@@ -411,11 +411,21 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     const kept: MeetingRef[] = [];
     let cursor = params.value.cursor;
     let more = true;
+    // KG-33: the pages above the first ones are asked about in the same call.
+    const openParents = new Set<string>();
+    const askedParents = new Set<string>();
     for (const size of [limit + 1, ...LIST_FILL_SIZES]) {
       const listed = await repo.listMeetingRefs(orgId, { ...window.value, ...mine, limit: size, cursor });
       if (!listed.ok) return unavailable(requestId);
-      const items = await visible(listed.value.items);
-      if (!items) return unavailable(requestId);
+      const above = [...new Set(listed.value.items.flatMap((m) => (m.parentPageId ? [m.parentPageId] : [])))];
+      const together = listed.value.items.length + above.length <= READABLE_PAGES_MAX ? above : [];
+      const readable = await readablePageIds(bindings.pages, ctx.orgPublicId, [...new Set([...listed.value.items.map((m) => m.pageId), ...together])].map(pagePublicId), actor, requestId);
+      if (!readable) return unavailable(requestId);
+      for (const id of together) {
+        askedParents.add(id);
+        if (readable.has(pagePublicId(id))) openParents.add(id);
+      }
+      const items = listed.value.items.filter((m) => readable.has(pagePublicId(m.pageId)));
       kept.push(...items);
       more = listed.value.more;
       if (kept.length > limit || !more) break;
@@ -432,8 +442,10 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     // title is read only once it is known to be open to them.
     const parentOf = new Map(shown.flatMap((m) => (m.parentPageId ? [[m.id, m.parentPageId] as const] : [])));
     const parents = [...new Set(parentOf.values())];
-    const open = await readablePageIds(bindings.pages, ctx.orgPublicId, parents.map(pagePublicId), actor, requestId);
-    if (!open) return unavailable(requestId);
+    const rest = parents.filter((id) => !askedParents.has(id));
+    const late = await readablePageIds(bindings.pages, ctx.orgPublicId, rest.map(pagePublicId), actor, requestId);
+    if (!late) return unavailable(requestId);
+    const open = new Set([...[...openParents].map(pagePublicId), ...late]);
     const titles = await repo.getPageTitles(orgId, parents.filter((id) => open.has(pagePublicId(id))));
     if (!titles.ok) return unavailable(requestId);
     // KG-33: where each page is, for the app's sidebar. Under a page the caller

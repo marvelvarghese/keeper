@@ -175,3 +175,21 @@ it("a page's access says when it is on the web, by itself or by a page above, an
   const published = async (id: string) => (await world.call("GET", `/pages/${id}/access`, { actor: OWNER })).body.data.published;
   expect([await published(site), await published(inside), await published(closed), await published(below), await published(other)]).toEqual([true, true, false, false, false]);
 });
+
+it("a page's access says where the page is to a member, and neither that nor the web to an agent", async () => {
+  const top = await page("Top");
+  const inside = await page("Inside", { parentId: top });
+  const access = async (id: string, headers: Record<string, string> = {}) => {
+    const res = await world.call("GET", `/pages/${id}/access`, { actor: OWNER, headers });
+    expect(res.status).toBe(200);
+    return res.body.data;
+  };
+  expect([(await access(top)).place, (await access(inside)).place]).toEqual([
+    { parentId: null, teamspaceId: null },
+    { parentId: top, teamspaceId: null },
+  ]);
+  const made = await world.call("POST", "/agent-connections", { actor: OWNER, body: { name: "A", access: "read" } });
+  const seen = await access(inside, { "x-agent-connection-id": made.body.data.connection.id as string });
+  expect(seen).not.toHaveProperty("place");
+  expect(seen).not.toHaveProperty("published");
+});

@@ -6,7 +6,7 @@ import type { PublicMeeting } from "@saas/contracts/meetings";
 import type { GetPageAccessResponse, PublicPage, PublicTeamspace } from "@saas/contracts/pages";
 import { withDevice, type MeetingPages } from "@web-console-next/lib/meetings/all-meetings";
 import { settleMeetingLists } from "@web-console-next/lib/meetings/all-meetings-cache";
-import { audienceOf, isMeetingPage, isUnfiledMeeting, landsUnfiled, meetingPage, moveBack, nowReadableBy, sidebarMeetings, type Audience } from "@web-console-next/lib/meetings/filing";
+import { audienceOf, isMeetingPage, isUnfiledMeeting, landsUnfiled, meetingPage, moveBack, moveOutcome, nowReadableBy, sidebarMeetings, type Audience } from "@web-console-next/lib/meetings/filing";
 import type { OutboxEntry, OutboxOp } from "@web-console-next/lib/outbox";
 import { applyOptimistic, cachedChildren, localPageRecord, reapplyPending, settleApplied, settleMeetingPage, undoRefused, type ChildrenData } from "@web-console-next/lib/page-cache";
 import { qk } from "@web-console-next/lib/query-keys";
@@ -206,6 +206,62 @@ describe("who can read it now", () => {
     const access = { restricted: { pageId: "pg_r", title: "Plans", inherited: true }, entries: [{ principal: { email: "g@example.com" } }, { principal: { workspace: true } }, { principal: { userId: "usr_1" } }, { principal: { groupId: "grp_1" } }, { principal: { serviceId: "sp_1" } }], published: true } as unknown as GetPageAccessResponse;
     expect(audienceOf("prj_sales", access)).toEqual({ restricted: { id: "pg_r", title: "Plans" }, teamspaceId: "prj_sales", shared: ["g@example.com", "workspace", "usr_1", "grp_1", "sp_1"], published: true });
     expect(audienceOf(null, null)).toEqual(at(null));
+  });
+});
+
+describe("what a move did", () => {
+  type Args = Parameters<typeof moveOutcome>[0];
+  const TOP = { parentId: null, teamspaceId: null };
+  const under = (parentId: string) => ({ parentId, teamspaceId: null });
+  const access = (over: Partial<GetPageAccessResponse> = {}): GetPageAccessResponse => ({ read: true, write: true, level: "full", canShare: true, restricted: null, entries: [], published: false, ...over }) as unknown as GetPageAccessResponse;
+  const by = (title: string, inherited = true) => ({ pageId: `pg_${title}`, title, inherited }) as GetPageAccessResponse["restricted"];
+  const guest = (from: string) => ({ from, principal: { email: "g@example.com" } }) as unknown as GetPageAccessResponse["entries"][number];
+  const run = (over: Partial<Args>) =>
+    moveOutcome({ row: { id: "pg_m", kind: "page", ...TOP }, trusted: true, to: under("pg_b"), own: access({ place: TOP }), above: null, into: access(), canOpen: false, teamspaces: [], workspace: "Alder", ...over });
+  const EVERYONE = "Everyone in Alder can read it now.";
+
+  it("lets in nobody new, and can be undone", () => {
+    expect(run({})).toEqual({ sentence: null, unknown: false, from: TOP });
+  });
+  it("reads where it was from the page's own answer, when that is from before the move", () => {
+    expect(run({ row: { id: "pg_m", kind: "page", ...under("pg_a") }, to: TOP, own: access({ place: under("pg_a"), restricted: by("a") }), above: access({ restricted: by("a", false) }), into: null })).toEqual({ sentence: EVERYONE, unknown: false, from: under("pg_a") });
+  });
+  it("and from the page it was under, when the answer is from after it", () => {
+    const late = { row: { id: "pg_m", kind: "page" as const, ...under("pg_a") }, to: TOP, own: access({ place: TOP }), into: null };
+    expect(run({ ...late, above: access({ restricted: by("a", false) }) })).toEqual({ sentence: EVERYONE, unknown: false, from: under("pg_a") });
+    expect(run({ ...late, above: undefined })).toEqual({ sentence: null, unknown: true, from: under("pg_a") });
+  });
+  it("does not call its own guests new", () => {
+    const late = { row: { id: "pg_m", kind: "page" as const, ...under("pg_a") }, to: under("pg_b"), above: access(), into: access({ entries: [guest("pg_b")] }) };
+    expect(run({ ...late, own: access({ place: under("pg_b"), entries: [guest("pg_m")] }) }).sentence).toBeNull();
+    expect(run({ ...late, own: access({ place: under("pg_b"), entries: [guest("pg_b")] }) }).sentence).toMatch(/^Others/);
+  });
+  it("a meeting's row that says the top is not believed: no Undo to a page this person cannot open, nor when it is not known", () => {
+    const hidden = { trusted: false, own: access({ place: under("pg_secret"), restricted: by("") }) };
+    expect(run(hidden)).toEqual({ sentence: EVERYONE, unknown: false, from: null });
+    expect(run({ ...hidden, canOpen: true }).from).toEqual(under("pg_secret"));
+    expect(run({ trusted: false })).toEqual({ sentence: null, unknown: false, from: TOP });
+    // Answered after the move, and not at all.
+    expect(run({ trusted: false, own: access({ place: under("pg_b") }) })).toEqual({ sentence: null, unknown: true, from: null });
+    expect(run({ trusted: false, own: undefined })).toEqual({ sentence: null, unknown: true, from: null });
+  });
+  it("names no page above that the server does not name", () => {
+    expect(run({ own: access({ place: { parentId: null, teamspaceId: "prj_1" } }), row: { id: "pg_m", kind: "page", parentId: null, teamspaceId: "prj_1" }, into: access({ restricted: by("") }) }).sentence).toBe("Others that page is shared with can read it now.");
+  });
+  it("restricted itself, it takes that along", () => {
+    expect(run({ own: access({ place: TOP, restricted: by("m", false) }), into: access({ published: true }) }).sentence).toBeNull();
+  });
+  it("on the web already it is not newly so, and a database is not published by a page above", () => {
+    const web = access({ published: true });
+    expect(run({ into: web }).sentence).toBe("Anyone on the web can read it now.");
+    expect(run({ own: access({ place: TOP, published: true }), into: web }).sentence).toBeNull();
+    expect(run({ row: { id: "pg_m", kind: "database", ...TOP }, into: web }).sentence).toBeNull();
+  });
+  it("does not guess what was not answered", () => {
+    expect(run({ own: undefined }).unknown).toBe(true);
+    expect(run({ into: undefined }).unknown).toBe(true);
+    const { published: _none, ...older } = access();
+    expect(run({ into: older as GetPageAccessResponse }).unknown).toBe(true);
   });
 });
 

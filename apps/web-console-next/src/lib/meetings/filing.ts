@@ -125,6 +125,64 @@ function principalKey(p: GrantPrincipal): string {
   return p.email;
 }
 
+const OTHERS = "Others that page is shared with can read it now.";
+
+/** What a move says of who can read the page, and where Undo takes it. */
+export interface MoveOutcome {
+  /** Null: nobody new can read it. */
+  sentence: string | null;
+  /** The answers did not come, or cannot be told apart from the page's new place. */
+  unknown: boolean;
+  /** Where it was; null when that is not known, or not a place this person can put it back to. */
+  from: { parentId: string | null; teamspaceId: string | null } | null;
+}
+
+/**
+ * KG-33: what a move did, from answers asked for as it was sent.
+ *
+ *   row       the page as it was on screen
+ *   trusted   the row's place is the server's too, or one still being sent; a
+ *             meeting's row says "at the top" also for one under a page this
+ *             person cannot open
+ *   own       the page's access, with its place at that moment
+ *   above     the access of the row's parent; `into`: of the new one
+ *   canOpen   whether the parent `own` names can be opened
+ */
+export function moveOutcome(a: {
+  row: Pick<PublicPage, "id" | "kind" | "parentId" | "teamspaceId">;
+  trusted: boolean;
+  to: { parentId: string | null; teamspaceId: string | null };
+  own: GetPageAccessResponse | undefined;
+  above: GetPageAccessResponse | null | undefined;
+  into: GetPageAccessResponse | null | undefined;
+  canOpen: boolean;
+  teamspaces: readonly Pick<PublicTeamspace, "id" | "name" | "access">[];
+  workspace: string;
+}): MoveOutcome {
+  const { row, to, own } = a;
+  const shown = { parentId: row.parentId, teamspaceId: row.teamspaceId ?? null };
+  const same = (x: typeof shown, y: typeof shown) => x.parentId === y.parentId && (x.parentId !== null || x.teamspaceId === y.teamspaceId);
+  // Answered before the move was taken in, or after?
+  const was = own?.place && !same(own.place, to) ? own.place : null;
+  const from = a.trusted ? shown : was && (was.parentId === null || a.canOpen) ? was : null;
+  const unknown: MoveOutcome = { sentence: null, unknown: true, from };
+  if (!own || a.into === undefined || (a.into && a.into.published === undefined)) return unknown;
+  // Restricted itself, it takes that along: nobody new reads it.
+  if (own.restricted?.inherited === false) return { sentence: null, unknown: false, from };
+
+  let before: Audience;
+  if (was && (!a.trusted || same(was, shown))) before = audienceOf(was.teamspaceId, own);
+  else if (a.trusted && a.above !== undefined) {
+    // What it is shared with itself goes with it, and is not new.
+    const kept = own.entries.filter((e) => e.from === row.id).map((e) => principalKey(e.principal));
+    const place = audienceOf(shown.teamspaceId, a.above);
+    before = { ...place, shared: [...place.shared, ...kept] };
+  } else return unknown;
+  const after = audienceOf(to.teamspaceId, a.into);
+  // A published tree holds pages, no databases.
+  return { sentence: nowReadableBy(before, row.kind === "database" ? { ...after, published: false } : after, a.teamspaces, a.workspace), unknown: false, from };
+}
+
 /**
  * The sentence a move needs when it lets people read the page who could not
  * before; null when it lets in nobody. The server decides who can read it:
@@ -143,11 +201,12 @@ export function nowReadableBy(from: Audience, to: Audience, teamspaces: readonly
   const [before, after] = [reach(from), reach(to)];
   if (after !== before && before !== "everyone") {
     if (after === "everyone") return `Everyone in ${workspace} can read it now.`;
-    if (to.restricted) return `Everyone “${to.restricted.title.trim() || "Untitled"}” is shared with can read it now.`;
+    // No title: a page above that this person cannot open, which is not said.
+    if (to.restricted) return to.restricted.title.trim() ? `Everyone “${to.restricted.title.trim()}” is shared with can read it now.` : OTHERS;
     return `Everyone in ${nameOf(to.teamspaceId!)} can read it now.`;
   }
   const added = to.shared.filter((who) => who !== "workspace" && !from.shared.includes(who));
   // Where everyone in the workspace reads it already, only someone from outside is new.
   const isNew = before === "everyone" ? added.some((who) => who.includes("@")) : added.length > 0;
-  return isNew ? "Others that page is shared with can read it now." : null;
+  return isNew ? OTHERS : null;
 }

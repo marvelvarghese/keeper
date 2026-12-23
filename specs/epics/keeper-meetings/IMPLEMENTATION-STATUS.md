@@ -987,7 +987,11 @@ the code departed from `design.md`.
   `tests/web-console-next/src/all-meetings.test.ts`. The screen was driven in
   Chromium on a production build with a stand-in for the API, wide and at
   375 px, light and dark, by keyboard, with axe on the list.
-- **Pending**: not checked signed in on stage.
+- **Checked on stage** with two throwaway accounts and made-up meetings, by API
+  and in Chromium, wide and at 375 px: Mine and Everyone, the months, search by
+  title, filed under a page and not named to a member who cannot open it. A
+  list took some 1.1 s where a list of pages takes 0.3 s, whatever was asked.
+  Not checked there: offline, search by the text of notes, an agent.
 
 ## KG-33 as built (meetings in the sidebar, and filing one)
 
@@ -1010,12 +1014,20 @@ the code departed from `design.md`.
   Meetings row. The toast has Undo, and says who can read the page now when
   more people can: from what `GET …/pages/{id}/access` says of the two places,
   whoever they are shared with. That answer has `published` now: a page under
-  a published one is on the web too, and the toast says that first. When it
-  cannot be asked, the toast says that it follows the new place. An ordinary
-  page that is dragged says something only when more people can read it.
+  a published one is on the web too, and the toast says that first. An ordinary
+  page that is dragged says something only when more people can read it, or may.
+- **A move is stored and sent at once**; only the words wait for the answers, at
+  most two seconds, so a second move, a trash or a closed tab cannot overtake
+  it. The page's own answer has its `place` in it, which tells an answer from
+  before the move from one after. Without the answers the toast says that who
+  can read it follows its new place. An agent gets neither `published` nor
+  `place`.
 - **Under a page the member cannot open** a meeting's row says it is at the top.
-  So where it is, and who can read it, are asked before it leaves; it cannot be
-  put back there, and the toast says so instead of offering Undo.
+  So its row is not believed: Undo is offered only once the server has said
+  where it was and the member can open that. Otherwise the toast says "This
+  can't be undone here.", the same words whether it is hidden or not known.
+- **The list of meetings** asks about the pages above in the call that asks
+  about the meetings' own.
 - **Departures from design §17**
   - The list of meetings has `page` (parent, teamspace, icon, whether anything
     is inside), which the rows need. Under a page the caller cannot open it
@@ -1032,8 +1044,13 @@ the code departed from `design.md`.
   meetings and recents. A server from before this ignores the parameter, so for
   the minutes of a deploy the tree can still show meetings. Offline, a tree
   kept by the version before shows the meetings this device does not know as
-  such, until it is asked for again.
+  such, until it is asked for again. Offline, moving an unfiled meeting that was
+  not made or moved here a moment ago has no Undo, as where it was is not known.
+  The server does not say who a page above that the member cannot open is
+  shared with, so the toast can miss those people.
 - **Reviewed** by a fresh reviewer, who blocked it: the sidebar could overwrite
   the open page's data, and the toast said nothing of people, groups and the
   whole workspace a page is shared with. Both are fixed with tests, as are its
-  other findings. The published page was found while fixing the second.
+  other findings. The published page was found while fixing the second. The
+  second look blocked it again: the move waited for the answers before it was
+  stored. That, and what else it found, is fixed as said above.

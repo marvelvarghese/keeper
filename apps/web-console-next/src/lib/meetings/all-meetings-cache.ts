@@ -117,13 +117,13 @@ export function settleMeetingLists(qc: QueryClient, orgId: string, op: OutboxOp,
  * Leaving the list: only its first pages stay, with where to go on from, once
  * whatever is on its way has come in. One the server refused goes altogether.
  */
-export async function leaveMeetingList(qc: QueryClient, key: readonly unknown[]): Promise<void> {
+export async function leaveMeetingList(qc: QueryClient, key: readonly unknown[], isBack: () => boolean = () => false): Promise<void> {
   const query = qc.getQueryCache().find<MeetingPages>({ queryKey: key, exact: true });
   if (!query) return;
   // Paused offline too: it goes on when the network is back.
   if (query.state.fetchStatus !== "idle") await query.promise?.catch(() => undefined);
   // Back on it meanwhile: nothing is taken from under the reader.
-  if (query.getObserversCount() > 0) return;
+  if (isBack()) return;
   const { data, status, error, dataUpdatedAt } = query.state;
   if (status === "error") {
     // Writing data to it would make it an answer again.
