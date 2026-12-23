@@ -10,6 +10,7 @@ spec:
     - "apps/meetings-worker/**"
     - "tests/meetings-worker/**"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
+    - "docs/keeper/STATE.md"
     - "tasks/KG-7.TaskContract.yaml"
   doneWhen:
     - "interim words appear within about two seconds of speech on stage, measured and recorded in the PR"

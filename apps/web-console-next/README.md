@@ -76,6 +76,34 @@ and Settings (cmd-,).
 - A screen puts its breadcrumb and buttons in the top bar through
   `useFrame().topbar` (portals into the bar's two slots).
 
+## The live transcript (KG-7)
+
+- While this tab records, the transcript panel opens and shows the live
+  segments as they arrive (newest at the bottom; it follows them unless the
+  reader scrolled up) under a status: Live, Connecting…, Reconnecting…, or
+  Offline — the transcript will be filled from the recording. The chunks
+  (KG-5) go on beside it whatever the socket does; after Stop the stored
+  transcript (`getTranscript`) replaces the live copies once the meeting is
+  `ready`.
+- `src/lib/meetings/pcm.ts` — Float32 to 16 kHz PCM16LE in 250 ms frames,
+  resampled by linear interpolation; `PCM_WORKLET_SOURCE` is the same code as
+  an AudioWorklet, loaded from a Blob URL by `capture.ts`'s `tapPcm` on the
+  same mix the recorders use. The tests run both and compare the frames.
+- `src/lib/meetings/live-socket.ts` — the socket: `wss://<api>/v1/
+  organizations/{org}/meetings/{id}/live`, token as the `bearer.<token>`
+  subprotocol beside `keeper.v1`; reconnects after 1, 2, 5, 5, 5 s, then
+  offline; 10 s of frames kept while not live; `resume {offsetMs}` when audio
+  was lost; `stop` on Stop; 4401/4403/4404/4002 end it.
+- `src/lib/meetings/live-transcript.ts` — the page's `LiveTranscriptStore`
+  (the recording writes it, the panel reads it with `useSyncExternalStore`),
+  `mergeTranscript` (one per seq, stored first; empty text left out; by
+  `startMs`), the status line, the follow-the-bottom rule.
+- A page whose meeting is `recording` opens the panel once: the stored
+  segments, and a viewer socket (`?role=viewer`) that shows another tab's or
+  device's recording live (`components/meetings/use-live-transcript.ts`);
+  while that socket is not live the panel asks for the transcript every 5 s.
+  Resume, after a reload, makes this tab the writer again.
+
 ## Scripts
 
 ```bash

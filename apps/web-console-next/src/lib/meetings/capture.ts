@@ -12,13 +12,23 @@
  * join a stream to a 16 kHz context (Firefox refuses mixed sample rates)
  * gets a context at its own rate; Opus encodes either.
  *
+ * KG-7 taps the same sources with an AudioWorkletNode (`tapPcm`) that turns
+ * them into 16 kHz PCM frames for the live transcript; the MediaRecorder
+ * chunks go on beside it (they are the batch path and fill the live gaps).
+ *
+ *   sources ─▶ AudioWorkletNode (pcm.ts's worklet, from a Blob URL) ─▶ gain 0 ─▶ ctx.destination
+ *                 └─ port: 250 ms Int16 LE frames ─▶ onFrame
+ *
+ * (The muted path to the destination keeps the node pulled in every browser.)
+ *
  * This file touches the DOM and is not unit-tested; the rules it uses live
- * in meeting-flow.ts, and the chunking and uploads in chunk-recorder.ts and
- * upload-queue.ts, which are.
+ * in meeting-flow.ts and pcm.ts, and the chunking and uploads in
+ * chunk-recorder.ts and upload-queue.ts, which are.
  */
 
 import type { RecorderLike } from "./chunk-recorder";
 import { canShareTabAudio, pickRecordingType } from "./meeting-flow";
+import { PCM_FRAME_MS, PCM_WORKLET_NAME, PCM_WORKLET_SOURCE } from "./pcm";
 
 /** The rate the mix runs at where the browser allows it. */
 export const MIX_SAMPLE_RATE = 16_000;
@@ -37,6 +47,13 @@ export interface Capture {
   level(): number;
   /** Called when the shared tab stops sharing (the browser's own Stop sharing). */
   onTabEnded(fn: () => void): void;
+  /**
+   * Start a 16 kHz PCM tap on the mix (KG-7): `onFrame` gets each 250 ms
+   * frame's PCM16LE bytes. Resolves to a function that stops it — its
+   * promise settles once the last partial frame has been handed over — or
+   * null when this browser has no AudioWorklet.
+   */
+  tapPcm(onFrame: (bytes: ArrayBuffer) => void): Promise<(() => Promise<void>) | null>;
   /** Stop every track and close the context. Safe to call twice. */
   release(): void;
 }
@@ -155,12 +172,14 @@ export async function startCapture(opts: { shareTab: boolean }): Promise<Capture
     const micSource = context.createMediaStreamSource(mic);
     micSource.connect(destination);
     micSource.connect(analyser);
+    const sources: AudioNode[] = [micSource];
     if (tab) {
       const tabSource = context.createMediaStreamSource(tab);
       tabSource.connect(destination);
       tabSource.connect(analyser);
+      sources.push(tabSource);
     }
-    return { destination, analyser };
+    return { destination, analyser, sources };
   };
 
   let graph: ReturnType<typeof connect>;
@@ -204,6 +223,68 @@ export async function startCapture(opts: { shareTab: boolean }): Promise<Capture
     },
     onTabEnded(fn) {
       tabEnded.push(fn);
+    },
+    async tapPcm(onFrame) {
+      if (released || typeof AudioWorkletNode !== "function" || !ctx.audioWorklet) return null;
+      const url = URL.createObjectURL(new Blob([PCM_WORKLET_SOURCE], { type: "text/javascript" }));
+      try {
+        await ctx.audioWorklet.addModule(url);
+      } catch {
+        return null;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      if (released) return null;
+      let node: AudioWorkletNode;
+      try {
+        node = new AudioWorkletNode(ctx, PCM_WORKLET_NAME, {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+          channelCount: 1,
+          channelCountMode: "explicit",
+          channelInterpretation: "speakers",
+          processorOptions: { frameMs: PCM_FRAME_MS },
+        });
+      } catch {
+        return null;
+      }
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      for (const source of graph.sources) source.connect(node);
+      node.connect(mute);
+      mute.connect(ctx.destination);
+      let open = true;
+      node.port.onmessage = (event: MessageEvent) => {
+        if (open && event.data instanceof ArrayBuffer && event.data.byteLength > 0) onFrame(event.data);
+      };
+      let stopped: Promise<void> | null = null;
+      return () => {
+        if (stopped) return stopped;
+        // The partial frame arrives on the port after this: take it, then let go.
+        node.port.postMessage({ type: "flush" });
+        stopped = new Promise<void>((resolve) =>
+          setTimeout(() => {
+            open = false;
+            node.port.onmessage = null;
+            resolve();
+          }, 100),
+        );
+        for (const source of graph.sources) {
+          try {
+            source.disconnect(node);
+          } catch {
+            // Already disconnected (the context closed).
+          }
+        }
+        try {
+          node.disconnect();
+          mute.disconnect();
+        } catch {
+          // Already disconnected.
+        }
+        return stopped;
+      };
     },
     release() {
       if (released) return;
