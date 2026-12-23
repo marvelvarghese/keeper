@@ -634,6 +634,28 @@ describe("MeetingSession", () => {
     expect(upgrade.status).toBe(409);
   });
 
+  it("KW-3: a rule made while it records closes the session within a minute, and refuses the next", async () => {
+    liveUsesGated();
+    stt.auto = true;
+    const meeting = await createMeeting();
+    const { socket } = await openLive(meeting);
+    await sendAudio(meeting, socket!, tone(6000));
+    const added = await world.call("POST", "/recording-rules", { body: { action: "block", when: { kind: "no_event" } } });
+    expect(added.status).toBe(201);
+    rt.time += 59_000;
+    await sendAudio(meeting, socket!, tone(250));
+    await settle();
+    expect(socket!.closed).toBeNull();
+    rt.time += 1_000;
+    await sendAudio(meeting, socket!, tone(250));
+    await settle();
+    expect(socket!.closed).toEqual({ code: MEETING_LIVE_CLOSE_CODES.recording_refused, reason: "recording_refused" });
+    expect((await openLive(meeting)).status).toBe(409);
+    // Not for good, as a participant's stop is: the rule goes, and it may go on.
+    await world.call("DELETE", `/recording-rules/${(added.body.data.rule as { id: string }).id}`);
+    expect((await openLive(meeting)).status).toBe(101);
+  });
+
   it("a 2 s pause in the frames cuts the partial window", async () => {
     liveUsesGated();
     stt.auto = true;

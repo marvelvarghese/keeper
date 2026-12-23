@@ -561,5 +561,14 @@ export const manifest: MigrationManifest = {
       description:
         "Links with which the people in a meeting see who records it and stop it (kw_session_links) (keeper-consent KW-2)",
     },
+    {
+      id: "650_meetings_recording_rules",
+      context: "meetings",
+      path: "650_meetings_recording_rules/up.sql",
+      checksum:
+        "0520b14b84c4b20577afde4d3dd1a65a079708a940fd483c21a049ae524d1f41",
+      description:
+        "Which meetings a workspace lets its people record (kw_rules), and what was confirmed before one was (kw_rule_confirmations) (keeper-consent KW-3)",
+    },
   ],
 };

@@ -46,6 +46,7 @@ import { speakerPassOn } from "../final-pass.js";
 import { LIVE_STOP_BUDGET_MS, stopLiveSession } from "../live/client.js";
 import { canEditPage, canReadPage } from "../pages-client.js";
 import { toPublicMeeting } from "../present.js";
+import { refusedByRule } from "../rules.js";
 import { resolveTranscriber } from "../stt/transcriber.js";
 import { transcribePending, transcribeUploadedChunk, type TranscriptionDeps } from "../transcription.js";
 import { unavailable, withRepository, type RouteContext } from "./meetings.js";
@@ -216,6 +217,9 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
     if (meeting === "unavailable") return unavailable(requestId);
     const refused = refusesRecording(requestId, meeting);
     if (refused) return refused;
+    // KW-3: before a byte of it is read, so what is refused is never kept.
+    const notAllowed = await refusedByRule(bindings.db, meeting, requestId);
+    if (notAllowed) return notAllowed;
 
     const existing = await repo.getAudioChunk(orgId, meetingId, seq);
     if (!existing.ok) return unavailable(requestId);

@@ -85,6 +85,10 @@ export const qk = {
   todos: (orgId: string, day: string) => ["meetings", orgId, "todos", day] as const,
   /** KG-25: the member's meeting settings, with the choices for these events (sorted keys, comma joined). */
   meetingVocabulary: (orgId: string) => ["meetings", orgId, "vocabulary"] as const,
+  /** KW-3: the workspace's recording rules. */
+  recordingRules: (orgId: string) => ["recording-rules", orgId] as const,
+  /** KW-3: which of them applies to one meeting. */
+  recordingCheck: (orgId: string, meetingId: string) => ["meetings", orgId, "recording-check", meetingId] as const,
   meetingPrefs: (orgId: string, eventKeys: string) => ["meetings", orgId, "prefs", eventKeys] as const,
   /** KG-24: the workspace's meetings in one week (`from` as ISO). */
   meetingsWeek: (orgId: string, from: string) => ["meetings", orgId, "week", from] as const,

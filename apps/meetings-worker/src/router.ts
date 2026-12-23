@@ -4,6 +4,7 @@ import { handleCreateTodo, handleDeleteTodo, handleListTodos, handleUpdateTodo }
 import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handlers/prefs.js";
 import { handleDeleteTranscript, handleNameSpeaker } from "./handlers/transcript.js";
 import { handleCreateParticipantLink, handlePublicRecording, PUBLIC_RECORDING_RE } from "./handlers/participants.js";
+import { handleCreateRule, handleDeleteRule, handleListRules, handleRecordingCheck, handleUpdateRule } from "./handlers/rules.js";
 import { handleGetVocabulary, handlePutVocabulary } from "./handlers/vocabulary.js";
 import type { Uuid } from "@saas/db/ids";
 import { attachAgent } from "./agent.js";
@@ -37,7 +38,7 @@ import { generateRequestId, parseMeetingPublicId, parseOrgPublicId, parseTodoPub
 // routable (workers_dev is false in stage and prod), so it trusts those headers.
 
 const REQUEST_ID_RE = /^[\w-]{1,128}$/;
-const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|meeting-imports|todos|day)(?:\/(.*))?$/;
+const ORG_SCOPED_RE = /^\/v1\/organizations\/([^/]+)\/(meetings|meeting-templates|meeting-prefs|meeting-vocabulary|meeting-questions|meeting-imports|recording-rules|todos|day)(?:\/(.*))?$/;
 
 type CollectionHandler = (ctx: RouteContext) => Promise<Response>;
 type MeetingHandler = (ctx: RouteContext, meetingId: Uuid, rest: string[]) => Promise<Response>;
@@ -115,6 +116,11 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
     // KW-2: a link for the people in the meeting.
     matches: (rest) => rest.length === 1 && rest[0] === "participant-link",
     methods: { POST: (ctx, id) => handleCreateParticipantLink(ctx, id) },
+  },
+  {
+    // KW-3: which of the workspace's rules applies, and its confirmation.
+    matches: (rest) => rest.length === 1 && rest[0] === "recording-check",
+    methods: { GET: (ctx, id) => handleRecordingCheck(ctx, id), POST: (ctx, id) => handleRecordingCheck(ctx, id) },
   },
   {
     // KG-3: `audio/{seq}`; the seq is validated by the handler (422).
@@ -196,6 +202,20 @@ async function routeVocabulary(
   return whose === undefined ? handleGetVocabulary(routeCtx) : handlePutVocabulary(routeCtx, whose);
 }
 
+/** KW-3: `…/recording-rules` (GET, POST) and `…/{id}` (PATCH, DELETE). Never an agent's. */
+async function routeRules(request: Request, env: Env, orgPublicId: string, segments: string[], requestId: string): Promise<Response> {
+  if (segments.length > 1) return notFound(requestId, new URL(request.url).pathname);
+  const allowed = segments.length === 0 ? ["GET", "POST"] : ["PATCH", "DELETE"];
+  if (!allowed.includes(request.method)) return methodNotAllowed(requestId);
+  const actor = resolveActor(request);
+  if (!actor) return errorResponse("unauthenticated", "Authentication required", 401, requestId);
+  const orgId = parseOrgPublicId(orgPublicId);
+  if (!orgId || request.headers.get("x-agent-connection-id")) return notFoundResponse(requestId);
+  const routeCtx: RouteContext = { request, env, requestId, actor, orgId, orgPublicId, waitUntil: () => undefined };
+  if (segments.length === 0) return request.method === "GET" ? handleListRules(routeCtx) : handleCreateRule(routeCtx);
+  return request.method === "PATCH" ? handleUpdateRule(routeCtx, segments[0]!) : handleDeleteRule(routeCtx, segments[0]!);
+}
+
 /**
  * KG-27: `…/todos` (GET, POST) and `…/todos/{id}` (PATCH, DELETE): a member's
  * own to-dos. Never an agent's: through an agent connection it is a 404.
@@ -257,6 +277,7 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
     }
     if (scoped[2] === "meeting-prefs") return await routePrefs(request, env, scoped[1]!, segments, requestId, ctx);
     if (scoped[2] === "meeting-vocabulary") return await routeVocabulary(request, env, scoped[1]!, segments, requestId);
+    if (scoped[2] === "recording-rules") return await routeRules(request, env, scoped[1]!, segments, requestId);
     if (scoped[2] === "todos") return await routeTodos(request, env, scoped[1]!, segments, requestId, ctx);
     if (scoped[2] === "day" || scoped[2] === "meeting-questions" || scoped[2] === "meeting-imports") {
       // KG-28: the member's own day. KG-17: their question across meetings.

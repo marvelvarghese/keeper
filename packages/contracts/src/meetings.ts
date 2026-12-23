@@ -372,6 +372,10 @@ export type EnhanceRunState = (typeof ENHANCE_RUN_STATES)[number];
 export const MEETING_ERROR_CODES = {
   /** 409: someone in the meeting stopped its recording (KW-2). No more of it is taken. */
   RECORDING_STOPPED: "recording_stopped",
+  /** 409: a rule of the workspace does not let this meeting be recorded (KW-3). `details.rule` is a RecordingVerdict. */
+  RECORDING_BLOCKED: "recording_blocked",
+  /** 409: a rule asks for a confirmation before this meeting is recorded, and there is none. `details.rule` as above. */
+  RECORDING_UNCONFIRMED: "recording_unconfirmed",
   /** 503 — no LLM key (`MEETINGS_LLM_API_KEY`) or an unknown provider in this environment. */
   LLM_NOT_CONFIGURED: "llm_not_configured",
   /** 422 — the meeting has no transcript and the page no notes: nothing to write from. */
@@ -606,6 +610,92 @@ export interface StopPublicRecordingResponse {
 /** What meetings-worker answers api-edge, which puts the name in the place of the id. */
 export type InternalRecordingResponse = { state: "recording"; recorderId: string; since: string; heardAt: string } | { state: "stopped" };
 
+// ── What may be recorded (KW-3) ──────────────────────────────
+//
+// An owner or admin says which meetings the workspace's people may record.
+// The server checks when a recording starts and on what arrives; the strictest
+// rule that matches applies. It knows who was invited, not who came, and it
+// cannot stop another app.
+//
+//   GET    …/recording-rules                       owners and admins, as the rest
+//   POST   …/recording-rules
+//   PATCH  …/recording-rules/{id}
+//   DELETE …/recording-rules/{id}
+//   GET    …/meetings/{id}/recording-check         what applies to this meeting now
+//   POST   …/meetings/{id}/recording-check         { ruleId }: the member confirms
+
+/** From the mildest: say something, ask for a confirmation, do not record. */
+export const RECORDING_RULE_ACTIONS = ["warn", "confirm", "block"] as const;
+export type RecordingRuleAction = (typeof RECORDING_RULE_ACTIONS)[number];
+
+/** When a rule applies. */
+export type RecordingRuleWhen =
+  /** Someone invited is neither a member of the workspace nor on a domain it has verified. */
+  | { kind: "outside" }
+  /** Someone invited has an address on one of these domains, or below one. */
+  | { kind: "domain"; domains: string[] }
+  /** The meeting's or its event's title has one of these words or phrases in it. */
+  | { kind: "title"; words: string[] }
+  /** The meeting was not made from a calendar event. */
+  | { kind: "no_event" };
+
+export const RECORDING_RULES_MAX = 50;
+/** Domains or words in one rule. */
+export const RECORDING_RULE_TERMS_MAX = 50;
+export const RECORDING_RULE_WORD_MAX_LENGTH = 80;
+export const RECORDING_RULE_MESSAGE_MAX_LENGTH = 500;
+
+export interface PublicRecordingRule {
+  /** `rul_<32 hex>` */
+  id: string;
+  action: RecordingRuleAction;
+  when: RecordingRuleWhen;
+  /** What the member reads, in the admin's words; null uses the app's. */
+  message: string | null;
+  /** `usr_…`, who made or last changed it. */
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListRecordingRulesResponse {
+  rules: PublicRecordingRule[];
+}
+
+export interface CreateRecordingRuleRequest {
+  action: RecordingRuleAction;
+  when: RecordingRuleWhen;
+  message?: string | null;
+}
+
+/** The fields named change. */
+export type UpdateRecordingRuleRequest = Partial<CreateRecordingRuleRequest>;
+
+export interface RecordingRuleResponse {
+  rule: PublicRecordingRule;
+}
+
+export interface DeleteRecordingRuleResponse {
+  id: string;
+  deleted: true;
+}
+
+/** The rule that applies to a meeting: the strictest that matches. One already confirmed is passed over. */
+export interface RecordingVerdict {
+  ruleId: string;
+  action: RecordingRuleAction;
+  message: string | null;
+}
+
+export interface RecordingCheckResponse {
+  /** Null: record away. */
+  rule: RecordingVerdict | null;
+}
+
+export interface ConfirmRecordingRequest {
+  ruleId: string;
+}
+
 /**
  * KV-6: how long transcripts can be kept, in days from the end of the
  * recording. A member chooses for the meetings they record and an owner or
@@ -674,6 +764,8 @@ export interface GetMeetingPrefsResponse {
     noticeRequired?: boolean;
     /** KW-1: the notice's text for everyone, before a member's own. Absent from older servers. */
     noticeText?: string | null;
+    /** KW-3: it has rules on what may be recorded. Absent from older servers. */
+    hasRecordingRules?: boolean;
     canEdit: boolean;
   };
   /** Only events that were asked for and have a choice. */

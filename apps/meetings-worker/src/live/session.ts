@@ -33,11 +33,12 @@ import {
 import { speakerOf, type AudioActivity, type AudioSource } from "@saas/contracts/meetings-activity";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createLiveTranscriptRepository, createSpeechRepository, type LiveSegmentRow } from "@saas/db/meetings";
+import { createLiveTranscriptRepository, createMeetingsRepository, createSpeechRepository, type LiveSegmentRow } from "@saas/db/meetings";
 import { runFinalPass } from "../final-pass.js";
 import { writeAutoNotes, type AutoNotesMember, type AutoNotesRequest } from "../auto-notes.js";
 import type { Env } from "../env.js";
 import { meetingPublicId } from "../ids.js";
+import { mayRecord, refuses, RULES_CACHED_MS } from "../rules.js";
 import { resolveLiveProvider, type LiveProvider, type StreamSegment, type TranscriberStream } from "../stt/stream.js";
 import type { Transcriber } from "../stt/transcriber.js";
 import { speechOptions } from "../transcription.js";
@@ -148,6 +149,8 @@ export class MeetingSession {
   private loaded = false;
   /** KW-2: someone in the meeting stopped the recording. */
   private halted = false;
+  /** KW-3: when the workspace's rules were last asked about; the route just did, when it is loaded. */
+  private rulesAt: number;
   private meta: Meta | null = null;
   private clock: Clock = { samples: 0, seq: { bucket: -1, next: 0 } };
   private times: SessionTimes | null = null;
@@ -185,6 +188,7 @@ export class MeetingSession {
     private readonly env: Env,
   ) {
     this.rt = env.LIVE_RUNTIME ?? workersRuntime;
+    this.rulesAt = this.rt.now();
   }
 
   // ── Entry points ──
@@ -226,6 +230,24 @@ export class MeetingSession {
     void stream?.finish().catch(() => undefined);
     this.closeAll("participant_stopped");
     await this.endSession();
+  }
+
+  /** KW-3: a rule made while it records ends the session. The route checked when it began. */
+  private async checkRules(): Promise<void> {
+    if (!this.meta || !this.env.PLATFORM_DB) return;
+    const executor = createSqlExecutor(this.env.PLATFORM_DB);
+    try {
+      const meeting = await createMeetingsRepository(executor).getMeetingById(this.meta.orgId as Uuid, this.meta.meetingId as Uuid);
+      if (!meeting.ok) return;
+      const rule = await mayRecord(this.env.PLATFORM_DB, meeting.value, true);
+      if (rule === "unavailable" || !refuses(rule)) return;
+      this.queue.length = 0;
+      this.windower = null;
+      this.closeAll("recording_refused");
+      await this.endSession();
+    } finally {
+      await executor.dispose();
+    }
   }
 
   /** KV-5: remember who stopped the recording, and (`run`) write its notes from the alarm. */
@@ -454,6 +476,11 @@ export class MeetingSession {
   private async audio(bytes: ArrayBuffer, source: AudioSource | null | undefined): Promise<void> {
     if (this.halted) return;
     const now = this.rt.now();
+    if (now - this.rulesAt >= RULES_CACHED_MS) {
+      // Not waited for: frames are taken in the order they came.
+      this.rulesAt = now;
+      void this.checkRules();
+    }
     if (this.times) this.times.lastAudioAt = now;
     this.cancelPartialFlush?.();
     this.cancelPartialFlush = this.rt.setTimer(() => {

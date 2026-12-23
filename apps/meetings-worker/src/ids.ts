@@ -44,6 +44,18 @@ export function parseTodoPublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "todo");
 }
 
+/** KW-3: a recording rule's public id: `rul_<32 hex>`. */
+export function rulePublicId(uuid: string): string {
+  return `rul_${uuidToHex(uuid)}`;
+}
+
+const RULE_PUBLIC_ID_RE = /^rul_[0-9a-f]{32}$/;
+
+export function parseRulePublicId(publicId: string): Uuid | null {
+  if (!RULE_PUBLIC_ID_RE.test(publicId)) return null;
+  return uuidFromPublicId(publicId, "rul");
+}
+
 /** An Enhance run's public id: `enh_<32 hex>`. */
 export function enhanceRunPublicId(uuid: string): string {
   return `enh_${uuidToHex(uuid)}`;

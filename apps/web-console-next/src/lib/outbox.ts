@@ -57,6 +57,7 @@ import {
   type PutDeviceTranscriptRequest,
   type PutDeviceTranscriptResponse,
   type StopMeetingRequest,
+  type RecordingCheckResponse,
   type StopMeetingResponse,
   type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
@@ -106,6 +107,8 @@ export type MeetingOutboxOp =
       activity?: AudioActivity[];
     }
   | { kind: "meeting.stop"; id: string; pageId: string; day?: string; names?: string[] }
+  /** KW-3: what a rule asks before recording, confirmed offline: ahead of the recording. */
+  | { kind: "meeting.confirm"; id: string; pageId: string; ruleId: string }
   | { kind: "meeting.enhance"; id: string; pageId: string; templateId?: string };
 
 export type OutboxOp = PageOutboxOp | MeetingOutboxOp;
@@ -118,6 +121,7 @@ export function isMeetingOp(op: OutboxOp): op is MeetingOutboxOp {
     op.kind === "audio.upload" ||
     op.kind === "transcript.device" ||
     op.kind === "meeting.stop" ||
+    op.kind === "meeting.confirm" ||
     op.kind === "meeting.enhance"
   );
 }
@@ -495,6 +499,8 @@ export interface OutboxMeetingsClient {
     opts: OutboxRequestOptions,
   ): Promise<UploadAudioChunkResponse>;
   stop(orgId: string, meetingId: string, opts: OutboxRequestOptions, body?: StopMeetingRequest): Promise<StopMeetingResponse>;
+  /** KW-3. */
+  confirmRecording(orgId: string, meetingId: string, ruleId: string, opts: OutboxRequestOptions): Promise<RecordingCheckResponse>;
   /** KG-12. */
   putDeviceTranscript(
     orgId: string,
@@ -523,6 +529,7 @@ export type OutboxResult =
   | UploadAudioChunkResponse
   | PutDeviceTranscriptResponse
   | StopMeetingResponse
+  | RecordingCheckResponse
   | EnhanceMeetingResponse;
 
 /** The clients an op may need: pages always; meetings and the audio for KG-10's ops. */
@@ -605,6 +612,8 @@ async function sendMeetingOp(
     case "transcript.device":
       // KG-12: idempotent per chunk on the server as well as by its key.
       return meetings.putDeviceTranscript(orgId, op.id, op.seq, { durationMs: op.durationMs, segments: op.segments, ...(op.activity ? { activity: op.activity } : {}) }, opts);
+    case "meeting.confirm":
+      return meetings.confirmRecording(orgId, op.id, op.ruleId, opts);
     case "meeting.stop":
       return meetings.stop(orgId, op.id, opts, { ...(op.day ? { day: op.day } : {}), ...(op.names ? { names: op.names } : {}) });
     case "meeting.enhance": {
