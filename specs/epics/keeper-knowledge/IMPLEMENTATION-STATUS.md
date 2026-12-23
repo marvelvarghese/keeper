@@ -48,6 +48,74 @@ the code departed from `design.md`.
 - On Home it is under the **next** meeting, not every meeting of the day (KE-6).
 - Your day counts tasks as well as to-dos, since action items go to Tasks (KE-6).
 
+- Only the fields Keeper knows can be shared: name, address or domain, company,
+  role, last met. A column the member added stays private (KE-7).
+- A shared company is made in the teamspace with its name and domain only; a
+  person's company without a domain is not shared, since it could not be found
+  again (KE-7).
+- A meeting in the teamspace updates rows that are there. It does not add
+  people: who is shared is a member's choice (KE-7).
+
+## KE-7 — as built
+
+- Where two values differ, neither is chosen to begin with. The address is
+  always sent and never replaces another; of two last-met days the later stands.
+- *Last met* is not ticked by itself: it says when the member met them.
+- A meeting's page that is closed to some of the teamspace updates nothing there.
+- A teamspace's People that is closed to a member is neither replaced by set-up
+  nor shared to by them.
+- Merging refuses, and says why, when a row has pages inside it, is shared on
+  its own, or is linked to a page the member cannot change.
+- Merging copies the other's notes whole to the end of the page, with their
+  comments and files, unless the page has all of them already. The row in the
+  trash keeps its own. Restoring it undoes what the merge remembered: addresses,
+  shares and mentions. What was copied stays, and tasks, meetings and links that
+  moved are not moved back; the dialog says so.
+- Someone may be writing on either while they are merged. The live room saves
+  first (`POST /internal/rooms/{org}/{page}/save` in sync-worker), and what was
+  copied is held against what is there before and after the other goes to the
+  trash. If it changed, the other comes back and it goes round again, up to four
+  times, then says to try later. A line changed in between is changed in its copy
+  too when this same request made the copy and nobody touched it; else the new
+  wording is added. Merging never takes anything off the page that stays, so
+  after a refused merge a line may be there in two wordings, or although it was
+  taken off the other. Merging the other way round after a refusal doubles notes. A value of either
+  row that changed since the dialog showed it is asked about again.
+- A merge that stopped with the other in the trash, not all of it copied, brings
+  it back when it is asked for again.
+- Reminders come along for whoever set them. An icon or a cover comes along
+  where the row that stays has none.
+- Not carried: the other's version history, its icon or cover where both have
+  one. Of a comment edited in both places after a refused merge, the later edit
+  stands. Restored after a merge, the other has its reminders again, as their copies
+  do: both are sent.
+- A link between the row that goes and a row in the trash stays with them.
+- **Independent review**, four rounds before the merge: no leak in sharing, and
+  the purge is as it was for pages never merged. In merging, five high, sixteen
+  medium and a number of low findings, most of them after an undo or a stop half
+  way. Every high and medium one is fixed, with a test in
+  `tests/pages-worker/src/knowledge-merge.test.ts`. A fifth
+  round, by someone who had not seen the code, found no high one and three
+  medium: what is written on either row during the merge, two rows merged into
+  one at once, and other people's reminders. Checking those fixes, the same
+  reviewer found five more medium: a line being typed was doubled, the last
+  words in the live room, a page made inside the row meanwhile, a value changed
+  while the dialog was open, and a stop with the row in the trash. One of those
+  fixes could take a line off the page that stays (high); it was found in the
+  next check and is gone, with four medium ones; the check after that found one
+  more medium, a line emptied on the page that stays after a refused merge. The
+  last full round found nothing that loses or hides notes, and one medium: a
+  name, company or icon set in the same moment was replaced. All are fixed and
+  tested.
+- A row with more than 200 links of its own may be refused a merge with a row of
+  another company. Nothing is lost.
+- meetings-worker now waits for `db-migrate` on main, as pages-worker does.
+  Left, all low: a
+  member who can edit in a teamspace is told that its People is closed to them
+  (on purpose); links to rows in the trash, above; a link refused late leaves the
+  other row there with some values copied already; and a company restored from
+  the trash may count a person who has moved on.
+
 ## KE-6 — as built
 
 - Points come from the notes of the last three meetings with these people, or

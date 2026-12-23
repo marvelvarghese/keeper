@@ -1,4 +1,4 @@
-import type { KnowledgeResponse, KnowledgeRole, LinkedPagesResponse, RemoveLinkResponse, SetUpKnowledgeRequest, UseDatabaseRequest } from "@saas/contracts/knowledge";
+import type { KnowledgeResponse, KnowledgeRole, LinkedPagesResponse, MergePreviewResponse, MergeRowsRequest, MergeRowsResponse, RemoveLinkResponse, SharePreviewResponse, ShareRowRequest, ShareRowResponse, SetUpKnowledgeRequest, UseDatabaseRequest } from "@saas/contracts/knowledge";
 import type { RequestOptions, Transport } from "./transport.js";
 
 /**
@@ -46,14 +46,38 @@ export class KnowledgeClient {
     return this.transport.request<LinkedPagesResponse>({ method: "GET", path: linkedPath(orgId, rowId) }, opts);
   }
 
+  /** GET …/pages/{row}/share: what sharing a person or company of one's own with a teamspace would do (KE-7). */
+  sharePreview(orgId: string, rowId: string, teamspaceId: string, opts: RequestOptions = {}): Promise<SharePreviewResponse> {
+    return this.transport.request<SharePreviewResponse>({ method: "GET", path: `${rowPath(orgId, rowId)}/share?teamspace=${encodeURIComponent(teamspaceId)}` }, opts);
+  }
+
+  /** POST …/pages/{row}/share: copies the fields named. 409 `choose_values` while two values differ and none was chosen. */
+  share(orgId: string, rowId: string, body: ShareRowRequest, opts: RequestOptions = {}): Promise<ShareRowResponse> {
+    return this.transport.request<ShareRowResponse>({ method: "POST", path: `${rowPath(orgId, rowId)}/share`, body }, opts);
+  }
+
+  /** GET …/pages/{row}/merge/{other}: the values that differ between two rows of one database. */
+  mergePreview(orgId: string, rowId: string, otherId: string, opts: RequestOptions = {}): Promise<MergePreviewResponse> {
+    return this.transport.request<MergePreviewResponse>({ method: "GET", path: `${rowPath(orgId, rowId)}/merge/${encodeURIComponent(otherId)}` }, opts);
+  }
+
+  /** POST …/pages/{row}/merge/{other}: the other's values, notes and links go to the row, and it goes to the trash. */
+  merge(orgId: string, rowId: string, otherId: string, body: MergeRowsRequest = {}, opts: RequestOptions = {}): Promise<MergeRowsResponse> {
+    return this.transport.request<MergeRowsResponse>({ method: "POST", path: `${rowPath(orgId, rowId)}/merge/${encodeURIComponent(otherId)}`, body }, opts);
+  }
+
   /** DELETE …/pages/{row}/linked/{page}: takes the link away for good; the page is not touched. */
   removeLink(orgId: string, rowId: string, pageId: string, opts: RequestOptions = {}): Promise<RemoveLinkResponse> {
     return this.transport.request<RemoveLinkResponse>({ method: "DELETE", path: `${linkedPath(orgId, rowId)}/${encodeURIComponent(pageId)}` }, opts);
   }
 }
 
+function rowPath(orgId: string, rowId: string): string {
+  return `/v1/organizations/${encodeURIComponent(orgId)}/pages/${encodeURIComponent(rowId)}`;
+}
+
 function linkedPath(orgId: string, rowId: string): string {
-  return `/v1/organizations/${encodeURIComponent(orgId)}/pages/${encodeURIComponent(rowId)}/linked`;
+  return `${rowPath(orgId, rowId)}/linked`;
 }
 
 function base(orgId: string): string {

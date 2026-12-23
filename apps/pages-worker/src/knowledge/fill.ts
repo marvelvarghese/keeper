@@ -16,14 +16,14 @@ import { FILL_ATTENDEES_MAX, type FillKnowledgeRequest, type FillKnowledgeRespon
 import type { SqlExecutor, SqlStatement } from "@saas/db/d1";
 import { createDatabasesRepository, fills, relations, type DbProperty } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
-import type { PagesRepository } from "@saas/db/pages";
+import { createSharingRepository, type Page, type PagesRepository } from "@saas/db/pages";
 import { accessTo, atLeast } from "../access.js";
 import type { PageRouteEnv } from "../authz.js";
 import { handleCreateRow, handleUpdateValues } from "../handlers/databases.js";
 import { handleUpdatePage } from "../handlers/pages.js";
 import { relationOf } from "../handlers/relations.js";
 import type { RouteContext } from "../handlers/shared.js";
-import { orgPublicId, pagePublicId, propertyPublicId } from "../ids.js";
+import { orgPublicId, pagePublicId, propertyPublicId, teamspacePublicId } from "../ids.js";
 import { readUsers } from "../inbox-email.js";
 import { companyName, outsiders, type Person } from "./attendees.js";
 import { keyedRowId } from "./removed.js";
@@ -38,6 +38,7 @@ export class FillLater extends Error {}
 
 interface Filling {
   ctx: RouteContext;
+  bindings: PageRouteEnv;
   repo: PagesRepository;
   executor: SqlExecutor;
   meetingId: Uuid;
@@ -48,12 +49,12 @@ interface Filling {
   writes: number;
 }
 
-async function hashOf(value: unknown): Promise<string> {
+export async function hashOf(value: unknown): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value))));
   return [...digest.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function inProcess(ctx: RouteContext, method: string, body: unknown, withRow: readonly SqlStatement[] = []): RouteContext {
+export function inProcess(ctx: RouteContext, method: string, body: unknown, withRow: readonly SqlStatement[] = []): RouteContext {
   return {
     ...ctx,
     request: new Request("https://pages.internal/fill", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -67,7 +68,11 @@ function inProcess(ctx: RouteContext, method: string, body: unknown, withRow: re
 async function findRow(f: Filling, now: RoleNow, keyColumn: DbProperty, keys: readonly string[], derived: Uuid): Promise<Uuid | null | undefined> {
   const { orgId } = f.ctx;
   const known = await fills.rowsByText(f.executor, orgId, now.row.pageId, keyColumn.id, keys);
-  if (known[0]) return known[0].trashed ? null : (known[0].id as Uuid);
+  if (known[0] && !known[0].trashed) return known[0].id as Uuid;
+  // Merged into another row, which has another address (KE-7).
+  const merged = await fills.mergedInto(f.executor, orgId, now.row.pageId, derived);
+  if (merged) return merged.trashed ? null : (merged.id as Uuid);
+  if (known[0]) return null;
   const page = await f.repo.getPage(orgId, derived);
   // Its address was changed by hand, or it is in the trash.
   if (page.ok) return page.value.trashedAt || page.value.databaseId !== now.row.pageId ? null : derived;
@@ -226,6 +231,7 @@ export async function fillMeeting(ctx: RouteContext, bindings: PageRouteEnv, rep
   if (!page.ok || page.value.trashedAt || !atLeast(await accessTo(bindings, actor, orgId, meetingId, requestId), "view")) return { status: "done" };
 
   const { roles } = await readKnowledge(executor, bindings, actor, orgId, requestId);
+  // KE-7: a teamspace's rows are its own; the member's switch says nothing of them.
   const usable = async (r: RoleNow | undefined) =>
     r?.live && r.row.on && (request.past || r.row.since <= request.endedAt) &&
     // Opened to others since: what comes next is not theirs to see until the member says so.
@@ -234,7 +240,8 @@ export async function fillMeeting(ctx: RouteContext, bindings: PageRouteEnv, rep
       : undefined;
   const people = await usable(roles.people);
   const companies = await usable(roles.companies);
-  if (!people && !companies) return { status: "off" };
+  const team = await teamspaceRoles(ctx, bindings, executor, page.value);
+  if (!people && !companies && !team) return { status: "off" };
 
   // Without the member's own address their colleagues would look like strangers.
   const self = (await readUsers(ctx.env, [actor.subjectId], requestId))?.get(actor.subjectId)?.email;
@@ -247,12 +254,54 @@ export async function fillMeeting(ctx: RouteContext, bindings: PageRouteEnv, rep
   if (!inside) return { status: "done" };
   const who = outsiders(request.attendees, own, inside);
 
-  const f: Filling = { ctx, repo, executor, meetingId, day: request.day, endedAt: request.endedAt, linked: await fills.rowsLinkedTo(executor, orgId, meetingId, "meeting"), writes: 0 };
+  const f: Filling = { ctx, bindings, repo, executor, meetingId, day: request.day, endedAt: request.endedAt, linked: await fills.rowsLinkedTo(executor, orgId, meetingId, "meeting"), writes: 0 };
   const employers = new Map<string, Uuid | null>();
   for (const one of who) {
     if (f.writes >= FILL_PER_REQUEST) return { status: "more" };
     if (one.domain && companies && !employers.has(one.domain)) employers.set(one.domain, await company(f, companies, one.domain));
     if (people) await person(f, people, one, (one.domain && employers.get(one.domain)) || null);
   }
-  return { status: "done" };
+  if (team) {
+    const domains = [...new Set(who.map((w) => w.domain).filter((d): d is string => d !== null))];
+    for (const [now, column, keys] of [
+      ...domains.map((d) => [team.companies, "domain", domainForms(d)] as const),
+      ...who.map((w) => [team.people, "email", [w.email]] as const),
+    ]) {
+      if (f.writes >= FILL_PER_REQUEST) return { status: "more" };
+      await metInTeamspace(f, now, column, keys);
+    }
+  }
+  return people || companies ? { status: "done" } : { status: "off" };
+}
+
+/**
+ * KE-7: the People and Companies of the teamspace the meeting's page is in,
+ * when everyone there can open that page: what a shared row says of a meeting
+ * is what its readers could have seen.
+ */
+async function teamspaceRoles(ctx: RouteContext, bindings: PageRouteEnv, executor: SqlExecutor, meeting: Page): Promise<{ people: RoleNow | undefined; companies: RoleNow | undefined } | null> {
+  if (!meeting.teamspaceId) return null;
+  const chain = await createSharingRepository(executor).chain(ctx.orgId, meeting.id as Uuid);
+  if (!chain.ok) throw new FillLater();
+  if (chain.value.restrictedAt) return null;
+  const { roles } = await readKnowledge(executor, bindings, ctx.actor, ctx.orgId, ctx.requestId, teamspacePublicId(meeting.teamspaceId));
+  const on = (r: RoleNow | undefined) => (r?.live && r.row.on ? r : undefined);
+  const [people, companies] = [on(roles.people), on(roles.companies)];
+  return people || companies ? { people, companies } : null;
+}
+
+/** Someone the teamspace knows already was met again. Nobody is added there: that is a member's to do. */
+async function metInTeamspace(f: Filling, now: RoleNow | undefined, column: string, keys: readonly string[]): Promise<void> {
+  const key = now?.columns.get(column);
+  if (!now || !key) return;
+  const { ctx } = f;
+  let id = (await fills.rowsByText(f.executor, ctx.orgId, now.row.pageId, key.id, keys)).find((r) => !r.trashed)?.id ?? null;
+  if (!id) {
+    const merged = await fills.mergedInto(f.executor, ctx.orgId, now.row.pageId, await keyedRowId(now.row.pageId, keys[0]!));
+    id = merged && !merged.trashed ? merged.id : null;
+  }
+  if (!id || f.linked.has(id) || !atLeast(await accessTo(f.bindings, ctx.actor, ctx.orgId, id as Uuid, ctx.requestId), "edit")) return;
+  const lastMet = now.columns.get("lastMet");
+  if (lastMet) await fillRow(f, id as Uuid, new Map<DbProperty, PropertyValue>([[lastMet, { start: f.day }]]), null);
+  await link(f, id as Uuid);
 }
