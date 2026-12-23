@@ -235,7 +235,7 @@ export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options
     const templateId =
       requestedTemplate ??
       meeting.templateId ??
-      (await preferredTemplate(repo, orgId, meeting, actor.subjectId)) ??
+      (await preferredTemplate(bindings.db, repo, orgId, meeting, actor.subjectId)) ??
       DEFAULT_MEETING_TEMPLATE_ID;
     const template = await resolveTemplate(repo, orgId, templateId);
     if (template === "unavailable") return unavailable(requestId);

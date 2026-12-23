@@ -20,6 +20,7 @@ import { canEditPage, canReadPage, createPage, filterReadable, readablePageIds, 
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
 import { openToGuests } from "../workspace-choices.js";
+import { fileInSeries } from "./series.js";
 import { parseMeetingCalendarEvent } from "../calendar-event.js";
 
 /** What the router hands every handler. */
@@ -244,6 +245,8 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
         ? errorResponse("conflict", "The meeting page changed while it was being created; try again", 409, requestId)
         : unavailable(requestId);
     }
+    // KX-5: unless the caller said where.
+    if (typeof parentId !== "string") await fileInSeries(ctx, bindings, inserted.value);
     const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value, actor.subjectId) };
     return successResponse(data, requestId, 201);
   });
@@ -295,6 +298,7 @@ async function attachMeeting(
       by: eventBy(ctx),
     });
     if (inserted.ok) {
+      await fileInSeries(ctx, bindings, inserted.value);
       const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value, actor.subjectId) };
       return successResponse(data, requestId, 201);
     }

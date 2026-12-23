@@ -24,7 +24,7 @@ import {
 } from "@saas/contracts/meetings";
 import type { Uuid } from "@saas/db/ids";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createSpeechRepository, type MeetingsRepository } from "@saas/db/meetings";
+import { createMeetingSeriesRepository, createSpeechRepository, type MeetingsRepository } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseTemplatePublicId, templatePublicId } from "../ids.js";
@@ -32,6 +32,7 @@ import type { EnhanceTemplate } from "../llm/prompt.js";
 import { toPublicMeeting } from "../present.js";
 import { BUILTIN_TEMPLATES, findBuiltinTemplate, isBuiltinTemplateId } from "../templates/builtin.js";
 import { accessibleMeeting } from "./audio.js";
+import { seriesOf } from "./series.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
 
 /** A name and 8000 characters of instructions, escaped as JSON, fit well inside this. */
@@ -293,6 +294,10 @@ export async function handleUpdateMeeting(ctx: RouteContext, meetingId: Uuid): P
       ? await repo.setMeetingTemplate(orgId, meetingId, templateId, new Date())
       : await repo.getMeetingById(orgId, meetingId);
     if (!updated.ok) return updated.error.kind === "not_found" ? notFoundResponse(requestId) : unavailable(requestId);
+    // KX-5: a series that is remembered goes by its last meeting's choice.
+    const series = setsTemplate && actor.subjectId === meeting.createdBy ? seriesOf(meeting) : null;
+    // The meeting has its template: what the series goes by is not worth failing that for.
+    if (series) await createMeetingSeriesRepository(createSqlExecutor(bindings.db)).setTemplate(series, templateId, new Date()).catch(() => undefined);
     const data: UpdateMeetingResponse = { meeting: toPublicMeeting(updated.value, ctx.actor.subjectId) };
     return successResponse(data, requestId);
   });

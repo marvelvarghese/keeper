@@ -301,6 +301,9 @@ const ROUTE_CASES = [
   },
   { name: "edit a template", method: "PATCH", path: `${BASE}/meeting-templates/${TEMPLATE}`, body: JSON.stringify({ name: "Retro 2" }) },
   { name: "delete a template", method: "DELETE", path: `${BASE}/meeting-templates/${TEMPLATE}` },
+  { name: "read a series", method: "GET", path: `${BASE}/meetings/${MEETING}/series` },
+  { name: "remember a series", method: "PUT", path: `${BASE}/meetings/${MEETING}/series`, body: "{}" },
+  { name: "forget a series", method: "DELETE", path: `${BASE}/meetings/${MEETING}/series` },
   { name: "share a meeting", method: "POST", path: `${BASE}/meetings/${MEETING}/share`, body: JSON.stringify({ transcript: false }) },
   // KX-2.
   { name: "read a follow-up", method: "GET", path: `${BASE}/follow-ups?pageId=pg_1` },
