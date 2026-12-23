@@ -38,8 +38,8 @@ const ORG_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/members(?:\/[^/]+)?$/;
 const PROJECT_MEMBERS_RE = /^\/v1\/organizations\/[^/]+\/projects\/[^/]+\/(?:members|groups)(?:\/[^/]+)?$/;
 // Groups (KT-4) are of people, so they go with the members.
 const GROUPS_RE = /^\/v1\/organizations\/[^/]+\/groups(?:\/.+)?$/;
-// Email domains and single sign-on (KT-6) are for letting people in.
-const ORG_SSO_RE = /^\/v1\/organizations\/[^/]+\/(?:domains|sso)(?:\/.+)?$/;
+// Email domains, single sign-on (KT-6) and SCIM (KT-7) are for letting people in.
+const ORG_SSO_RE = /^\/v1\/organizations\/[^/]+\/(?:domains|sso|scim)(?:\/.+)?$/;
 const ORG_INVITATIONS_RE = /^\/v1\/organizations\/[^/]+\/invitations(?:\/[^/]+)?$/;
 const ORG_API_KEYS_RE = /^\/v1\/organizations\/[^/]+\/api-keys(?:\/[^/]+)?$/;
 

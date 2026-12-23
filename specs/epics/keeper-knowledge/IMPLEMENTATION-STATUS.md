@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KE1 — people and companies fill themselves | | |
+| KE1 — people and companies fill themselves | KE-1 on stage and prod; KE-2 in review; KE-3 to do | #189 |
 | KE2 — tasks in one place | | |
 | KE3 — used and shared | | |
 
@@ -22,6 +22,54 @@ the code departed from `design.md`.
 - A database others can open is refused until the member says yes (409
   `database_shared`): what Keeper fills would be shown to them (KE-1).
 
+- Filling is the sweeper's alone, not Stop's, so it follows a recording by up
+  to two minutes (KE-2).
+- **Off in prod.** KE-A says the privacy page must cover this first, and there
+  is no privacy page yet. `KNOWLEDGE_FILL` is `on` in stage and `off` in prod;
+  Home and Settings say nothing of filling where it is off (KE-2).
+- The app now sends the member's address in the calendar and the day the event
+  was on for them: neither can be told from what a meeting kept before (KE-2).
+- `kp_row_page_links` arrives with KE-2, not KE-3: who was at a meeting must be
+  kept when it is read. It has `at`, the meeting's end, to order by.
+- KE-2 has an edge route and app screens its contract did not list, for the
+  member to agree to past meetings.
+
+## KE-2 — as built
+
+- A meeting is read once its recording is over (`ready` or `failed`) and it came
+  from a calendar event. One that ended over a day ago, or before the member had
+  the databases, is a past meeting.
+- pages-worker writes at most six rows a request, and is asked again until done.
+  A failure is tried again after 2, 4, 8… minutes, six times in all.
+- A mark that Keeper made a row outlives the row's purge, so a person removed
+  for good is not added by the next meeting. The mark is an id and a hash.
+- A database that others can open since it was made gets nothing more until the
+  member says yes in Settings.
+- In a workspace of over 2,000 people nobody is added: who is a colleague
+  cannot be told.
+- **Before turning it on in prod:** besides the privacy page, members who made
+  the databases while it was off saw an offer that does not mention meetings.
+  Ask them first, or fill only databases made after the switch.
+- Free mail is a fixed list; `acme.co.uk` is Acme by a short rule, not a list
+  of every ending.
+- Not handled: a company's subdomains are companies of their own.
+
+### Independent review of KE-2
+
+No high-severity finding. Each one fixed has a test.
+
+| Finding | What was done |
+|---|---|
+| Medium: someone removed for good came back if the member had made the row, or had changed the address | A purge leaves the mark for the address the row has then |
+| Medium: a 404 from a failed check, or during a deploy, counted as done and lost the meeting | Tried again like any failure; one given up on is offered with the past meetings |
+| Medium: when the member's own address could not be read, colleagues became strangers | Asked again later |
+| Medium: filling went on after the databases were opened to others | It stops until the member says yes |
+| Low: names of restricted rows were kept in `database.row.updated` events | "A restricted page", for every such event |
+| Low: Settings said Keeper adds people when both databases were off | Said only when one is on |
+| Low: a member's past meetings held up everyone's new ones, and the query read every meeting | New ones first, and an index |
+| Low: past 2,000 members, colleagues counted as outsiders | Nobody is added there |
+| Low: turning the flag on in prod would fill for people who were not told | Listed above, to settle before it is turned on |
+
 ## KE-1 — as built
 
 - Migration `580_pages_knowledge`. Routes, columns and views as in
@@ -30,3 +78,11 @@ the code departed from `design.md`.
   Nothing is filled yet: that is KE-2.
 - A builder cannot restrict a workspace page they made, but does have full
   access to their own *Knowledge* page: it is made restricted to them.
+- **Verified on stage, 2026-12-23**, with throwaway accounts: two set-ups at
+  once made one set; a person linked to a company showed on both; the
+  workspace's owner and someone outside it got a 404 for the page and People, and
+  the owner's search and audit log named none of it; a renamed column was found, a
+  deleted one skipped, a deleted database off and on again when restored; an open
+  database was refused until restricted. In the app: Home's offer, the page and
+  Tasks. **Not checked:** Settings → People and tasks signed in on stage (it was
+  looked at locally with the route mocked), and prod, where nobody can sign in.

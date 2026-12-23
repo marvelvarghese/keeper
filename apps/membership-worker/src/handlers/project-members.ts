@@ -23,11 +23,11 @@ import type {
   SetTeamspaceMemberResponse,
 } from "@saas/contracts/membership";
 import { TEAMSPACE_ROLES, type TeamspaceRole } from "@saas/contracts/membership";
-import { createSqlExecutor, executeBatch, type SqlExecutor } from "@saas/db/d1";
+import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import { EVENT_PARAMS, eventWithAuditStatements, type AppendEventWithAuditInput } from "@saas/db/events";
 import {
   createGroupsRepository, createMembershipRepository, createProjectMembersRepository, higherRole,
-  type RecordChange, type RoleAssignment, type SetProjectMemberMode,
+  type Leaving, type RecordChange, type RecordGroupChange, type RoleAssignment, type SetProjectMemberMode,
 } from "@saas/db/membership";
 import { asUuid, isUuid, type Uuid } from "@saas/db/ids";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -125,44 +125,29 @@ function recording(requestId: string, actor: ActorContext, orgId: Uuid, projectI
 }
 
 /**
- * Someone left the workspace, and with it their teamspaces: an audit entry for
- * each. Removing a person is never held up by the teamspaces they own, so one
- * may be left with no owner. Those are returned and marked in the entry; the
- * workspace's owners and admins can give them one (teamspace.manage).
+ * Someone left the workspace, and with it their teamspaces: an entry for each,
+ * for the batch that takes them out. Removing a person is never held up by the
+ * teamspaces they own, so one may be left with no owner. That is marked in its
+ * entry; the workspace's owners and admins can give it one (teamspace.manage).
  */
-export async function recordTeamspacesLeft(
-  executor: SqlExecutor,
-  requestId: string,
-  actor: ActorContext,
-  orgId: Uuid,
-  subjectId: string,
-  ended: readonly RoleAssignment[],
-): Promise<string[]> {
+export function recordTeamspacesLeft(requestId: string, actor: ActorContext, orgId: Uuid, subjectId: string, was: Leaving): RecordGroupChange[] {
+  if (was.subjectType !== "user") return [];
   const highest = new Map<Uuid, TeamspaceRole>();
-  for (const row of ended) {
-    if (row.scopeKind !== "project" || row.subjectType !== "user" || !row.scopeRef || !isRole(row.role)) continue;
+  for (const row of was.roles) {
+    if (row.scopeKind !== "project" || !row.scopeRef || !isRole(row.role)) continue;
     const projectId = asUuid(row.scopeRef);
     const held = highest.get(projectId);
     if (!held || TEAMSPACE_ROLES.indexOf(row.role) < TEAMSPACE_ROLES.indexOf(held)) highest.set(projectId, row.role);
   }
-  if (highest.size === 0) return [];
-  const owned = [...highest].filter(([, role]) => role === "project_admin").map(([projectId]) => projectId);
-  const orphans = await createProjectMembersRepository(executor).withoutOwner(orgId, owned);
-  if (!orphans.ok) throw new Error("teamspace_owner_lookup_failed");
-  const ownerless = new Set(orphans.value);
-  const statements = [...highest].flatMap(([projectId, previousRole]) =>
-    eventWithAuditStatements(
-      changeEvent(requestId, actor, orgId, projectId, {
-        type: "teamspace.member.removed",
-        payload: { subjectId, previousRole, self: actor.subjectId === subjectId, reason: "left_workspace", ownerless: ownerless.has(projectId) },
-        description: ownerless.has(projectId)
-          ? "The only owner of a teamspace left the workspace; it has no owner"
-          : "A person left a teamspace with the workspace",
-      }),
-    ),
-  );
-  for (let i = 0; i < statements.length; i += 50) await executeBatch(executor, statements.slice(i, i + 50));
-  return [...ownerless].map(projectPublicId);
+  return [...highest].map(([projectId, previousRole]) => {
+    const ownerless = was.ownerless.includes(projectId);
+    const event = changeEvent(requestId, actor, orgId, projectId, {
+      type: "teamspace.member.removed",
+      payload: { subjectId, previousRole, self: actor.subjectId === subjectId, reason: "left_workspace", ownerless },
+      description: ownerless ? "The only owner of a teamspace left the workspace; it has no owner" : "A person left a teamspace with the workspace",
+    });
+    return (only) => eventWithAuditStatements(event, only(EVENT_PARAMS + 1));
+  });
 }
 
 export async function handleListProjectMembers(env: Env, requestId: string, actor: ActorContext, orgParam: string, projectParam: string): Promise<Response> {

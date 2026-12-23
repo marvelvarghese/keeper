@@ -387,8 +387,13 @@ export async function handleRecheckTeamspaces(request: Request, env: Env, reques
   if (!Array.isArray(groupIds) || groupIds.length > 100 || !groupIds.every((id) => typeof id === "string" && /^grp_[0-9a-f]{32}$/.test(id))) {
     return validationError(requestId, { groupIds: ["At most 100 grp_ ids"] });
   }
-  const shared = await createSharingRepository(createSqlExecutor(env.PLATFORM_DB)).pagesUnderGrants(orgId, groupIds as string[], RECHECK_MAX);
-  if (shared.ok) for (const id of shared.value) roomRecheck({ env, requestId, execution }, orgPublicId(asUuid(orgId)), pagePublicId(id));
+  // KT-7: somebody who left the workspace. Being in it opened every page that is not in a closed or private teamspace.
+  const { left } = body;
+  if (left !== undefined && (typeof left !== "string" || !/^usr_[0-9a-f]{32}$/.test(left))) return validationError(requestId, { left: ["Must be a usr_ id"] });
+  const executor = createSqlExecutor(env.PLATFORM_DB);
+  const shared = await createSharingRepository(executor).pagesUnderGrants(orgId, [...(groupIds as string[]), ...(left ? [left] : [])], RECHECK_MAX);
+  const recent = left ? await createTeamspacesRepository(executor).recentPageIds(orgId, RECHECK_MAX) : null;
+  for (const id of new Set([...(shared.ok ? shared.value : []), ...(recent?.ok ? recent.value : [])])) roomRecheck({ env, requestId, execution }, orgPublicId(asUuid(orgId)), pagePublicId(id));
   for (const projectId of projectIds as string[]) await recheckTeamspace({ env, requestId, execution }, env.PLATFORM_DB, asUuid(orgId), projectId, recheckBudget(projectIds.length));
   return successResponse({ ok: true }, requestId);
 }

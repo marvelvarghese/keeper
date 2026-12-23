@@ -106,8 +106,16 @@ export function meetingTitleFor(event: Pick<CalendarEvent, "title">): string {
   return title.length > MEETING_TITLE_MAX_LENGTH ? title.slice(0, MEETING_TITLE_MAX_LENGTH) : title;
 }
 
+/** `YYYY-MM-DD` of an instant, by this device's clock. */
+function localDate(iso: string): string {
+  const at = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
 /** What `POST …/meetings` is told about the event. */
 export function meetingCalendarEvent(event: CalendarEvent): MeetingCalendarEvent {
+  const own = event.attendees.find((a) => a.self && a.email)?.email;
   return {
     provider: event.provider,
     eventId: event.id,
@@ -117,6 +125,9 @@ export function meetingCalendarEvent(event: CalendarEvent): MeetingCalendarEvent
     attendees: event.attendees
       .slice(0, MEETING_CALENDAR_ATTENDEES_MAX)
       .map((a) => ({ name: a.name?.slice(0, 320) ?? null, email: a.email?.slice(0, 320) ?? null })),
+    // KE-2: which of them is the member, and the day it was for them.
+    ...(own ? { ownAddress: own } : {}),
+    day: localDate(event.startsAt),
   };
 }
 

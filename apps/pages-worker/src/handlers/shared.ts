@@ -1,8 +1,8 @@
 import type { PropertyType, PropertyValue } from "@saas/contracts/databases";
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import { PAGE_ERROR_CODES, PAGE_JSON_BODY_MAX_BYTES } from "@saas/contracts/pages";
-import { appendEventAboutPage, isUnnamed, UNNAMED, type EventPlace } from "../unnamed-events.js";
-import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
+import { appendEventAboutPage, isUnnamed, UNNAMED, UNNAMED_RESTRICTED, type EventPlace } from "../unnamed-events.js";
+import { createSqlExecutor, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
 import type { ValueWrite } from "@saas/db/databases";
 import { createEventsRepository } from "@saas/db/events";
 import type { Uuid } from "@saas/db/ids";
@@ -28,6 +28,8 @@ export interface RouteContext {
   origin?: "automation";
   /** KU-4: the id of the row to add, so an automation's retry adds it once. In process only. */
   rowId?: Uuid;
+  /** KE-2: statements that land with the row's own write, or stop it: they run first. In process only. */
+  withRow?: readonly SqlStatement[];
 }
 
 /**
@@ -243,7 +245,7 @@ export async function appendRowUpdated(executor: SqlExecutor, ctx: RouteContext,
       orgId: ctx.orgId,
       subjectKind: "page",
       subjectId: row.id,
-      subjectName: (await isUnnamed(executor, ctx.orgId, { teamspaceId: row.teamspaceId })) ? UNNAMED : row.title || "Untitled",
+      subjectName: (await isUnnamed(executor, ctx.orgId, { teamspaceId: row.teamspaceId })) ? UNNAMED : hidden ? UNNAMED_RESTRICTED : row.title || "Untitled",
       requestId: ctx.requestId,
       payload: {
         pageId: pagePublicId(row.id),
