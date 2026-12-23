@@ -10,6 +10,9 @@ import type {
   ReadableDatabasesResponse,
   ReadablePageContentsResponse,
   ReadablePagesResponse,
+  RestorePageVersionResponse,
+  RowChangesRequest,
+  RowChangesResponse,
   SearchPagesResponse,
 } from "@saas/contracts/pages";
 import type { MyTask, MyTasksResponse, PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
@@ -428,6 +431,37 @@ export function fillTasks(pages: Fetcher, orgPublicId: string, actor: ActorConte
 /** What the member's own databases hold on the people of an invite (KE-6). */
 export function briefSources(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string, body: BriefSourcesRequest): Promise<PagesCallResult<BriefSourcesResponse>> {
   return postKnowledge(pages, orgPublicId, "brief", actor, requestId, body);
+}
+
+// ── What the member applies in the chat (keeper-chat KH-4) ───
+
+/** Sent on these writes instead: a page's history then says they came from the chat. Attribution, not authority, as above. */
+export const CHAT_CALLER = "keeper-chat";
+
+async function asChat<T>(pages: Fetcher, orgPublicId: string, method: "POST" | "DELETE", rest: string, actor: ActorContext, requestId: string, body?: unknown): Promise<PagesCallResult<T>> {
+  try {
+    const headers = actorHeaders(actor, requestId, body !== undefined);
+    headers.set("x-internal-caller", CHAT_CALLER);
+    const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/${rest}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return await readEnvelope<T>(response);
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
+}
+
+export const chatWrites = {
+  blocks: (pages: Fetcher, org: string, pageId: string, body: AppendBlocksRequest, actor: ActorContext, requestId: string) =>
+    asChat<AppendBlocksResponse>(pages, org, "POST", `pages/${encodeURIComponent(pageId)}/blocks`, actor, requestId, body),
+  createPage: (pages: Fetcher, org: string, body: CreatePageRequest, actor: ActorContext, requestId: string) => asChat<CreatePageResponse>(pages, org, "POST", "pages", actor, requestId, body),
+  restore: (pages: Fetcher, org: string, pageId: string, versionId: string, expectedSeq: number, actor: ActorContext, requestId: string) =>
+    asChat<RestorePageVersionResponse>(pages, org, "POST", `pages/${encodeURIComponent(pageId)}/versions/${encodeURIComponent(versionId)}/restore?expectedSeq=${expectedSeq}`, actor, requestId),
+  trash: (pages: Fetcher, org: string, pageId: string, actor: ActorContext, requestId: string) => asChat<unknown>(pages, org, "DELETE", `pages/${encodeURIComponent(pageId)}`, actor, requestId),
+  rows: (pages: Fetcher, org: string, body: RowChangesRequest, actor: ActorContext, requestId: string) => asChat<RowChangesResponse>(pages, org, "POST", "row-changes", actor, requestId, body),
+};
+
+/** The pages directly under a page, as the member sees them. */
+export function childPages(pages: Fetcher, orgPublicId: string, pageId: string, actor: ActorContext, requestId: string) {
+  return getOrPost<{ pages: PublicPage[] }>(pages, orgPublicId, `pages?parent=${encodeURIComponent(pageId)}`, actor, requestId);
 }
 
 async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks" | "brief", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {

@@ -23,7 +23,6 @@ import {
   projectState,
   replaceBlock,
   type MergeErrorCode,
-  type MergeResult,
 } from "../doc/merge.js";
 import { getEditor } from "../doc/editor.js";
 import { executeBatch, type SqlExecutor } from "@saas/db/d1";
@@ -61,6 +60,17 @@ export function docTooLarge(requestId: string): Response {
     requestId,
     { maxBytes: PAGE_DOC_MAX_BYTES },
   );
+}
+
+/** KH-4: the version a write is for, when it names one; false when that is not a version. */
+export function readExpectedSeq(body: Record<string, unknown>): number | undefined | false {
+  const seq = body.expectedSeq;
+  if (seq === undefined || seq === null) return undefined;
+  return typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0 ? seq : false;
+}
+
+export function pageChanged(requestId: string): Response {
+  return errorResponse(PAGE_ERROR_CODES.PAGE_CHANGED, "The page has changed since", 409, requestId);
 }
 
 export function mergeErrorResponse(
@@ -382,14 +392,21 @@ export function readMarkdown(value: unknown): { ok: true; blocks: PageBlockInput
   return wrong ? { ok: false, message: wrong } : { ok: true, blocks };
 }
 
+/** Blocks from a request, or what is wrong with them. */
+export function readBlockTree(value: unknown): { ok: true; blocks: PageBlockInput[] } | { ok: false; message: string } {
+  if (!Array.isArray(value)) return { ok: false, message: "Must be an array of blocks" };
+  const wrong = validateBlockTree(value, 1, { count: 0 });
+  return wrong ? { ok: false, message: wrong } : { ok: true, blocks: value as PageBlockInput[] };
+}
+
 /** Append blocks to a page the caller was already allowed to edit: what every content write does. */
 export async function appendToPage(
   ctx: RouteContext,
   bindings: PageRouteEnv,
   repo: PagesRepository,
   executor: SqlExecutor,
-  input: { pageId: Uuid; blocks: PageBlockInput[]; afterBlockId?: string | undefined; replaceBlockIds?: string[] | undefined },
-): Promise<MergeResult<{ seq: number; blockIds: string[]; versionId: string | null }>> {
+  { expectedSeq, ...input }: { pageId: Uuid; blocks: PageBlockInput[]; afterBlockId?: string | undefined; replaceBlockIds?: string[] | undefined; expectedSeq?: number | undefined },
+): ReturnType<typeof appendBlocks> {
   const { actor, orgId, requestId } = ctx;
   return appendBlocks(
     executor,
@@ -405,6 +422,7 @@ export async function appendToPage(
     },
     {
       repo,
+      ...(expectedSeq === undefined ? {} : { expectedSeq }),
       onApplied: roomBroadcast(ctx),
       syncedReferences: syncedReferenceCheck(bindings, executor, repo, actor, orgId, requestId),
       onReminders: remindersChanged(ctx),
@@ -533,6 +551,8 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
     }
     replaceBlockIds = ids as string[];
   }
+  const expectedSeq = readExpectedSeq(body);
+  if (expectedSeq === false) return validationError(requestId, { expectedSeq: ["Must be a version of the page's document"] });
 
   if (!(await isAllowed(bindings, actor, orgId, "page.update", requestId, pageId))) return denied(requestId);
 
@@ -543,10 +563,15 @@ export async function handleAppendBlocks(ctx: RouteContext, pageId: Uuid): Promi
       blocks: body.blocks as PageBlockInput[],
       afterBlockId,
       replaceBlockIds,
+      expectedSeq,
     });
-    if (!res.ok) return mergeErrorResponse(res.error, requestId);
-    const versionId = res.value.versionId ? versionPublicId(res.value.versionId) : null;
-    return successResponse({ seq: res.value.seq, blockIds: res.value.blockIds, versionId }, requestId, 201);
+    if (!res.ok) return expectedSeq !== undefined && res.error === "conflict" ? pageChanged(requestId) : mergeErrorResponse(res.error, requestId);
+    const version = (id: string | null | undefined) => (id ? versionPublicId(id) : null);
+    return successResponse(
+      { seq: res.value.seq, blockIds: res.value.blockIds, versionId: version(res.value.versionId), beforeVersionId: version(res.value.beforeVersionId) },
+      requestId,
+      201,
+    );
   });
 }
 

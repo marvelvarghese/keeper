@@ -428,7 +428,7 @@ export interface PagesRepository {
    */
   saveDoc(
     input: SaveDocInput,
-  ): Promise<PagesResult<{ seq: number; mentionItems?: Array<{ id: string; userId: string; blockId: string }> }>>;
+  ): Promise<PagesResult<{ seq: number; mentionItems?: Array<{ id: string; userId: string; blockId: string }>; /** With `beforeVersion`: the version that holds that state, this one's or the one there was. */ beforeVersionId?: string | null }>>;
   /**
    * KS-2: live pages of the organization whose full-text row matches `match`
    * (an FTS5 expression the caller built), best first (bm25, title 5:1 over

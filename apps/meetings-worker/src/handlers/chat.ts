@@ -10,6 +10,9 @@ import {
   CHAT_TITLE_MAX_LENGTH,
   parseChatScope,
   type ChatPart,
+  type ChatProposalOutcome,
+  type ChatProposalPart,
+  type ChatProposalResponse,
   type ChatResponse,
   type ChatScope,
   type GetChatResponse,
@@ -25,9 +28,10 @@ import { createChatRepository, createMeetingsRepository, type ChatRepository, ty
 import { isAllowed, notFoundResponse, requireBindings, type MeetingRouteEnv } from "../authz.js";
 import { CONVERSATION_HOST, HISTORY_MESSAGES, historyMessages, type StartRun } from "../chat/conversation.js";
 import { resolveChatModel } from "../chat/model.js";
+import { applyProposal, undoProposal } from "../chat/proposals.js";
 import { parseScript } from "../chat/script.js";
 import { errorResponse, methodNotAllowed, notFound, successResponse, validationError } from "../http.js";
-import { chatMessagePublicId, chatPublicId, parseChatPublicId } from "../ids.js";
+import { chatMessagePublicId, chatPublicId, parseChatMessagePublicId, parseChatPublicId } from "../ids.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { turnedOff } from "../workspace-choices.js";
 import { readJsonObject, unavailable, type RouteContext } from "./meetings.js";
@@ -75,6 +79,8 @@ export async function routeChats(ctx: RouteContext, segments: string[]): Promise
       ? { GET: listChats, POST: createChat }
       : segments.length === 1
         ? { GET: getChat, PATCH: updateChat, DELETE: deleteChat }
+        : segments.length === 6 && action === "messages" && segments[3] === "proposals" && (segments[5] === "apply" || segments[5] === "undo")
+          ? { POST: (chat, chatId) => decide(chat, chatId, segments[2]!, segments[4]!, segments[5] as "apply" | "undo") }
         : segments.length > 2
           ? null
           : action === "messages"
@@ -248,6 +254,7 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
       memberName: names.ok ? (names.value.get(ctx.owner.userId) ?? null) : null,
       day: typeof body.day === "string" ? body.day : now.toISOString().slice(0, 10),
       scope: scope ?? (mine.value.scope as ChatScope),
+      question: text,
       ...(script ? { script } : {}),
     };
     const response = await object.fetch(`${CONVERSATION_HOST}/start`, { method: "POST", body: JSON.stringify(run) });
@@ -264,6 +271,63 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
 function titleOf(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length <= 80 ? line : `${[...line].slice(0, 79).join("").trimEnd()}…`;
+}
+
+const DECIDE_ATTEMPTS = 3;
+
+/**
+ * KH-4: the member applies what an answer proposed, or undoes it. What to write
+ * is read from the answer as it was kept, never from the request.
+ */
+async function decide(ctx: ChatContext, id: Uuid, messagePublic: string, proposalId: string, what: "apply" | "undo"): Promise<Response> {
+  const { env, requestId, owner, chats } = ctx;
+  const messageId = parseChatMessagePublicId(messagePublic);
+  const pages = env.PAGES_WORKER;
+  if (!messageId) return notFoundResponse(requestId);
+  if (!pages) return unavailable(requestId);
+  const answer = (outcome: ChatProposalOutcome, message: ConversationMessage) => successResponse({ outcome, message: toPublicMessage(message) } satisfies ChatProposalResponse, requestId);
+  const find = (message: ConversationMessage) => (message.parts as ChatPart[]).find((part): part is ChatProposalPart => part.type === "proposal" && part.id === proposalId);
+
+  const read = await chats.message(owner, id, messageId);
+  if (!read.ok) return failure(ctx, read.error);
+  const part = find(read.value);
+  // An answer being written has none kept yet.
+  if (!part) return notFoundResponse(requestId);
+  if (part.state === (what === "apply" ? "applied" : "undone")) return answer("done", read.value);
+  if (part.state !== (what === "apply" ? "open" : "applied")) return answer("gone", read.value);
+
+  const run = what === "apply" ? applyProposal : undoProposal;
+  const result = await run(
+    {
+      pages,
+      orgPublicId: ctx.orgPublicId,
+      actor: ctx.actor,
+      requestId,
+      names: async (ids) => {
+        const names = await chats.memberNames(ctx.orgId, ids);
+        return names.ok ? names.value : new Map<string, string>();
+      },
+    },
+    part,
+  );
+  if (!result) return unavailable(requestId);
+  // Another proposal of this answer, or this one in another tab, may be decided at the same time.
+  let message = read.value;
+  for (let attempt = 0; attempt < DECIDE_ATTEMPTS; attempt += 1) {
+    const now = find(message);
+    if (!now) return notFoundResponse(requestId);
+    const over = now.state !== part.state;
+    // Decided meanwhile. Only the one that wrote knows how to undo it.
+    if (over && !(now.state === result.part.state && result.part.undo && !now.undo)) return answer(now.state === result.part.state ? "done" : result.outcome, message);
+    const parts = (message.parts as ChatPart[]).map((p) => (p === now ? result.part : p));
+    if (JSON.stringify(parts) === JSON.stringify(message.parts)) return answer(result.outcome, message);
+    const saved = await chats.swapParts(owner, message, message.parts, parts);
+    if (saved.ok && saved.value) return answer(result.outcome, { ...message, parts });
+    const again = await chats.message(owner, id, messageId);
+    if (!again.ok) return failure(ctx, again.error);
+    message = again.value;
+  }
+  return unavailable(requestId);
 }
 
 async function stopChat(ctx: ChatContext, id: Uuid): Promise<Response> {

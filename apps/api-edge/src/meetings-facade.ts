@@ -73,6 +73,8 @@ const ORG_MEETING_LIVE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/live$`);
 const ORG_CHATS_RE = new RegExp(`^${ORG}\\/chats$`);
 const ORG_CHAT_ID_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+$`);
 const ORG_CHAT_MESSAGES_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/messages$`);
+// KH-4: the member applies what an answer proposed, or undoes it.
+const ORG_CHAT_PROPOSAL_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/messages\\/[^/]+\\/proposals\\/[^/]+\\/(?:apply|undo)$`);
 const ORG_CHAT_STOP_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/stop$`);
 const ORG_CHAT_LIVE_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/live$`);
 
@@ -110,6 +112,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_CHATS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_CHAT_ID_RE, methods: new Set(["GET", "PATCH", "DELETE"]) },
   { pattern: ORG_CHAT_MESSAGES_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_CHAT_PROPOSAL_RE, methods: new Set(["POST"]) },
   { pattern: ORG_CHAT_STOP_RE, methods: new Set(["POST"]) },
   { pattern: ORG_CHAT_LIVE_RE, methods: new Set(["GET"]) },
 ];

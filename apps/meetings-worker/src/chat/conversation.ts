@@ -28,13 +28,17 @@ import {
   CHAT_MAX_STEPS,
   type ChatLiveServerMessage,
   type ChatPart,
+  type ChatProposalPart,
   type ChatRunError,
   type ChatScope,
   type ChatScript,
   type ChatToolPart,
   type ChatTraceStep,
+  type ProposedBlock,
   type PublicChatMessage,
 } from "@saas/contracts/chat";
+import type { MarkdownBlock } from "@saas/blocks/markdown";
+import { renderSafeMarkdown } from "@saas/blocks/markdown-guard";
 import { MEETING_LLM_TOKENS_METRIC } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
@@ -48,7 +52,7 @@ import { ChatModelError, resolveChatModel, type ChatModel, type ChatModelMessage
 import { CHAT_SYSTEM, chatContext } from "./prompt.js";
 import { createScriptedModel } from "./script.js";
 import { finishParts, Sources, withoutCitations, type Source } from "./sources.js";
-import { asData, line } from "./tool.js";
+import { asData, line, plain } from "./tool.js";
 import { CHAT_TOOLS, runTool, shownLabel, toolLabel, toolRequests } from "./tools.js";
 
 /** The host of the worker's calls to the object. */
@@ -62,6 +66,8 @@ export const CHOICES_EVERY_MS = 10_000;
 /** Earlier messages the model is given: the latest, up to this many and this much. */
 export const HISTORY_MESSAGES = 20;
 export const HISTORY_CHARS = 60_000;
+/** Of what an answer proposed, the most the next one is told. */
+const PROPOSALS_CHARS = 8_000;
 /** What a scripted run's trace keeps of each result. */
 const TRACE_OUTPUT_MAX = 6_000;
 
@@ -81,6 +87,8 @@ export interface StartRun {
   /** The member's day, YYYY-MM-DD. */
   day: string;
   scope: ChatScope;
+  /** What the member asked, as they wrote it (KH-4). */
+  question: string;
   script?: ChatScript;
 }
 
@@ -102,6 +110,26 @@ type Barred = "chat" | "transcript";
 
 const messageKey = (index: number): string => `message:${String(index).padStart(4, "0")}`;
 
+/** A proposal and what became of it, so that "make it shorter" can be asked. */
+function proposalLine({ change, state }: ChatProposalPart): string {
+  const became = state === "applied" ? "The member applied it" : state === "undone" ? "The member applied it, then undid it" : "Not applied";
+  const words = (blocks: readonly ProposedBlock[]): string => plain(renderSafeMarkdown(blocks as MarkdownBlock[], { includeBlockIds: false }));
+  switch (change.kind) {
+    case "append":
+      return `${became}. An addition to ${line(change.title || "Untitled")}, ${change.pageId}:\n${words(change.blocks)}`;
+    case "replace_blocks":
+      return `${became}. In ${line(change.title || "Untitled")}, ${change.pageId}, in place of blocks ${change.blockIds.map((id) => line(id)).join(", ")}:\n${words(change.blocks)}`;
+    case "create_page":
+      return `${became}. A new page ${line(change.title)}, ${change.pageId}:\n${words(change.blocks)}`;
+    case "add_rows":
+    case "update_rows": {
+      const name = new Map(change.columns.map((c) => [c.id, c.name]));
+      const rows = change.rows.map((row) => `${line(row.title || "Untitled")}, ${row.id}: ${Object.entries("shown" in row ? row.shown : row.shownTo).map(([id, value]) => `${line(name.get(id) ?? id)} = ${line(value)}`).join("; ")}`);
+      return `${became}. ${change.kind === "add_rows" ? "New rows" : "Changes to rows"} in ${line(change.title || "Untitled")}, ${change.databaseId}:\n${rows.join("\n")}`;
+    }
+  }
+}
+
 /**
  * The conversation so far as the model reads it: text only, whole messages, the
  * oldest left out first. What an answer cited goes before the next question,
@@ -121,10 +149,16 @@ export function historyMessages(messages: readonly ConversationMessage[]): ChatM
     room -= text.length;
     if (message.role === "assistant") {
       out.unshift({ role: "assistant", content: withoutCitations(text) || "…" });
+      const offered = (message.parts as ChatPart[]).flatMap((part) => (part.type === "proposal" ? [proposalLine(part)] : [])).join("\n").slice(0, PROPOSALS_CHARS);
+      room -= offered.length;
       const cited = (message.parts as ChatPart[]).flatMap((part) => (part.type === "source" ? [`${line(part.title || "Untitled")} — ${part.kind}, ${part.pageId}${part.meetingId ? `, ${part.meetingId}` : ""}`] : []));
       const next = out[1];
-      if (cited.length > 0 && next?.role === "user") {
-        out[1] = { role: "user", content: `${asData({ kind: "cited in your last answer" }, [...new Set(cited)].join("\n"))}\n\n${String(next.content)}` };
+      if (next?.role === "user" && (cited.length > 0 || offered)) {
+        const before = [
+          ...(cited.length > 0 ? [asData({ kind: "cited in your last answer" }, [...new Set(cited)].join("\n"))] : []),
+          ...(offered ? [asData({ kind: "proposed in your last answer" }, offered)] : []),
+        ];
+        out[1] = { role: "user", content: `${before.join("\n")}\n\n${String(next.content)}` };
       }
     } else out.unshift({ role: "user", content: text });
   }
@@ -353,11 +387,13 @@ export class Conversation {
 
     const counted = countingFetcher(pages);
     const sources = new Sources(structuredClone(run.sources));
+    const made = run.parts.filter((part): part is ChatProposalPart => part.type === "proposal");
+    const proposals = [...made];
     const results = await Promise.all(
       calls.map(async (call, i) => {
         if (i >= allowed) return { ok: false, content: "Too much at once. Ask for this one again." };
         const result = await runTool(
-          { pages: counted.fetcher, db, orgId: run.orgId, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId, scope: run.scope, sources },
+          { pages: counted.fetcher, db, orgId: run.orgId, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId, scope: run.scope, sources, question: run.question, proposals },
           call.name,
           call.input,
         );
@@ -368,6 +404,8 @@ export class Conversation {
     );
     if (this.run !== run) return;
     if (this.stopping) return this.finish("stopped", null);
+    // KH-4: shown with the answer; the member applies them once it is over.
+    if (proposals.length > made.length) this.show([...this.parts, ...proposals.slice(made.length)]);
 
     // The step is over: what the next one needs is stored in one write.
     const next: Run = {

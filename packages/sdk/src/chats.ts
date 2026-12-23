@@ -1,4 +1,5 @@
 import type {
+  ChatProposalResponse,
   ChatResponse,
   CreateChatRequest,
   GetChatResponse,
@@ -47,6 +48,21 @@ export class ChatsClient {
 
   send(orgId: string, chatId: string, input: SendChatMessageRequest, options: RequestOptions = {}): Promise<SendChatMessageResponse> {
     return this.transport.request<SendChatMessageResponse>({ method: "POST", path: this.path(orgId, chatId, "messages"), body: input }, options);
+  }
+
+  /** Writes what an answer proposed (KH-4), as the member; or finds that it has changed since, and writes nothing. */
+  apply(orgId: string, chatId: string, messageId: string, proposalId: string, options: RequestOptions = {}): Promise<ChatProposalResponse> {
+    return this.decide(orgId, chatId, messageId, proposalId, "apply", options);
+  }
+
+  /** Takes back what {@link ChatsClient.apply} wrote, while nobody has changed it since. */
+  undo(orgId: string, chatId: string, messageId: string, proposalId: string, options: RequestOptions = {}): Promise<ChatProposalResponse> {
+    return this.decide(orgId, chatId, messageId, proposalId, "undo", options);
+  }
+
+  private decide(orgId: string, chatId: string, messageId: string, proposalId: string, what: "apply" | "undo", options: RequestOptions): Promise<ChatProposalResponse> {
+    const path = this.path(orgId, chatId, `messages/${encodeURIComponent(messageId)}/proposals/${encodeURIComponent(proposalId)}/${what}`);
+    return this.transport.request<ChatProposalResponse>({ method: "POST", path }, options);
   }
 
   stop(orgId: string, chatId: string, options: RequestOptions = {}): Promise<StopChatResponse> {

@@ -108,6 +108,8 @@ export interface MergedDoc {
    * connection or an internal caller); null otherwise or when nothing changed.
    */
   versionId: string | null;
+  /** The version kept of the document just before, with such a one; null when there was no document. */
+  beforeVersionId?: string | null;
 }
 
 export interface MergeOptions {
@@ -516,7 +518,7 @@ export async function mergeUpdate(
           // An email is never a reason for a stored merge to fail.
         }
       }
-      return { ok: true, value: { seq: saved.value.seq, update: diff, versionId } };
+      return { ok: true, value: { seq: saved.value.seq, update: diff, versionId, beforeVersionId: saved.value.beforeVersionId ?? null } };
     }
     if (saved.error.kind === "too_large") return { ok: false, error: "doc_too_large" };
     if (saved.error.kind !== "conflict") return { ok: false, error: "internal" };
@@ -994,10 +996,11 @@ export async function appendBlocks(
     actor: MergeActor;
   },
   options: MergeOptions = {},
-): Promise<MergeResult<{ seq: number; blockIds: string[]; versionId: string | null }>> {
+): Promise<MergeResult<{ seq: number; blockIds: string[]; versionId: string | null; beforeVersionId?: string | null }>> {
   let loaded = await loadDoc(db, input, options);
   if (!loaded.ok) return loaded;
   if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+  if (options.expectedSeq !== undefined && loaded.value.seq !== options.expectedSeq) return { ok: false, error: "conflict" };
   if (input.blocks.length === 0) {
     return { ok: true, value: { seq: loaded.value.seq, blockIds: [], versionId: null } };
   }
@@ -1016,6 +1019,11 @@ export async function appendBlocks(
     loaded = await loadDoc(db, input, options);
     if (!loaded.ok) return loaded;
     if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+    // Written for a page with no document yet: the seed is all it has now.
+    if (options.expectedSeq !== undefined) {
+      if (loaded.value.seq !== 1) return { ok: false, error: "conflict" };
+      options = { ...options, expectedSeq: 1 };
+    }
   }
 
   let editor: DocEditor;
@@ -1096,7 +1104,7 @@ export async function appendBlocks(
     options,
   );
   if (!merged.ok) return merged;
-  return { ok: true, value: { seq: merged.value.seq, blockIds, versionId: merged.value.versionId } };
+  return { ok: true, value: { seq: merged.value.seq, blockIds, versionId: merged.value.versionId, beforeVersionId: merged.value.beforeVersionId ?? null } };
 }
 
 /**
@@ -1286,6 +1294,7 @@ export async function restoreVersion(
     const loaded = await loadDoc(db, input, options);
     if (!loaded.ok) return loaded;
     if (loaded.value.trashed) return { ok: false, error: "page_in_trash" };
+    if (options.expectedSeq !== undefined && loaded.value.seq !== options.expectedSeq) return { ok: false, error: "conflict" };
     const current = new Y.Doc();
     Y.applyUpdate(current, loaded.value.state);
     const baseline = Y.encodeStateVector(current);

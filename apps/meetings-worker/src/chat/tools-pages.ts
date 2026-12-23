@@ -47,10 +47,10 @@ export const readPageTool: Tool = {
   definition: {
     name: "read_page",
     description:
-      "Read one page as Markdown by its id (pg_…), from a search or a link. A long page comes in parts: ask for the next with `part`. A database's rows are read with query_database, and what was said in a meeting with read_transcript; the meeting's page holds its notes.",
+      "Read one page as Markdown by its id (pg_…), from a search or a link. With block_ids each block has its id before it, <!-- id:… -->, for propose_replace. A long page comes in parts: ask for the next with `part`. A database's rows are read with query_database, and what was said in a meeting with read_transcript; the meeting's page holds its notes.",
     input_schema: {
       type: "object",
-      properties: { page_id: { type: "string" }, part: { type: "integer", description: "1, the default, is the start" } },
+      properties: { page_id: { type: "string" }, part: { type: "integer", description: "1, the default, is the start" }, block_ids: { type: "boolean" } },
       required: ["page_id"],
       additionalProperties: false,
     },
@@ -66,7 +66,7 @@ export const readPageTool: Tool = {
     const page = read.value;
     let markdown: string;
     try {
-      markdown = plain(renderSafeMarkdown(page.blocks as MarkdownBlock[], { includeBlockIds: false }));
+      markdown = plain(renderSafeMarkdown(page.blocks as MarkdownBlock[], { includeBlockIds: input.block_ids === true }));
     } catch {
       return FAILED;
     }
