@@ -76,19 +76,46 @@ export const WORKSPACE_SECTION = "Workspace";
 
 /**
  * Where "Move to" can put a page: the top of each section the member can write
- * in, but the one it is at the top of already. Empty when there is nowhere
- * else, and the menu then does not offer it.
+ * in, but the one it is at the top of already. Empty when there is no other;
+ * the dialog still has "Under a page…" (KG-33).
  */
-export function moveTargets(page: Pick<PublicPage, "parentId" | "teamspaceId" | "kind">, all: readonly PublicTeamspace[] | undefined): MoveTarget[] {
+export function moveTargets(
+  page: Pick<PublicPage, "parentId" | "teamspaceId" | "kind">,
+  all: readonly PublicTeamspace[] | undefined,
+  /** KG-33: the workspace's own top is Meetings for one, and the way back out of a page. */
+  { meeting = false }: { meeting?: boolean } = {},
+): MoveTarget[] {
   if (page.kind === "row") return [];
   const here = page.teamspaceId ?? null;
   const writable = sidebarTeamspaces(all).filter((t) => t.level === "edit" || t.level === "full");
-  if (writable.length === 0 && here === null) return [];
+  if (writable.length === 0 && here === null && !meeting) return [];
   const targets: MoveTarget[] = [
     ...writable.map((t) => ({ teamspaceId: t.id, label: t.name, icon: t.icon })),
-    { teamspaceId: null, label: WORKSPACE_SECTION, icon: null },
+    { teamspaceId: null, label: meeting ? "Meetings" : WORKSPACE_SECTION, icon: null },
   ];
   return targets.filter((t) => page.parentId !== null || t.teamspaceId !== here);
+}
+
+/** KG-33: may the member move pages at all: they write in the workspace, or in a teamspace. */
+export function canMovePages(role: string | null | undefined, all: readonly PublicTeamspace[] | undefined): boolean {
+  return role !== "viewer" || sidebarTeamspaces(all).some((t) => t.level === "edit" || t.level === "full");
+}
+
+/** KG-33: of `pages`, those `page` can be put under: each once, not itself, what is inside it, where it is, or a place the member only reads. */
+export function pagesToMoveUnder(
+  page: Pick<PublicPage, "id" | "parentId">,
+  pages: readonly PublicPage[],
+  all: readonly PublicTeamspace[] | undefined,
+  isInside: (id: string) => boolean,
+): PublicPage[] {
+  const readOnly = new Set((all ?? []).filter((t) => t.level === "view" || t.level === "none" || t.archivedAt !== null).map((t) => t.id));
+  const seen = new Set<string>();
+  return pages.filter((p) => {
+    if (seen.has(p.id) || p.kind !== "page" || p.trashedAt || p.id === page.id || p.id === page.parentId) return false;
+    if ((p.teamspaceId && readOnly.has(p.teamspaceId)) || isInside(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  });
 }
 
 /** Can the member add a page at the top of the teamspace? */

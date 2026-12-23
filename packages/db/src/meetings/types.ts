@@ -194,6 +194,14 @@ export interface MeetingRef extends Pick<Meeting, "id" | "pageId" | "createdAt">
   parentPageId: string | null;
 }
 
+/** KG-33: where a page is, and what its row in the sidebar shows. */
+export interface PagePlace {
+  parentId: string | null;
+  teamspaceId: string | null;
+  icon: string | null;
+  hasChildren: boolean;
+}
+
 export interface MeetingsPage {
   items: Meeting[];
   nextCursor: MeetingTimeCursor | null;
@@ -462,6 +470,8 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   listMeetingsByIds(orgId: Uuid, ids: readonly string[]): Promise<MeetingsResult<Meeting[]>>;
   /** KG-32: the titles of these pages by id, without those in the trash. Ask only for pages the caller may open. */
   getPageTitles(orgId: Uuid, pageIds: readonly string[]): Promise<MeetingsResult<Map<string, string>>>;
+  /** KG-33: where these pages are, by id. Ask only for pages the caller may open. */
+  getPagePlaces(orgId: Uuid, pageIds: readonly string[]): Promise<MeetingsResult<Map<string, PagePlace>>>;
 
   // ── Settings (KG-25) ──
   /** The member's settings; the defaults when they have changed none. */

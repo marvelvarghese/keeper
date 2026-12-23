@@ -7,6 +7,8 @@ spec:
   affects:
     - "default/keeper/pages-worker"
     - "default/keeper/pages-worker-tests"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
     - "default/keeper/db"
     - "default/keeper/contracts"
     - "default/keeper/sdk"

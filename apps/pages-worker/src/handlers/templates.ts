@@ -200,7 +200,7 @@ interface IdMaps {
 
 /** Who a page is for. */
 interface Audience {
-  /** The restricted page, or the teamspace, that says so. */
+  /** The restricted page, or the teamspace, that says so; "workspace" when it is for everyone in it. */
   at: string;
   /** Whom the pages below that were shared with. */
   below: ReadonlySet<string>;
@@ -212,10 +212,10 @@ interface Audience {
 
 /**
  * KR-15: who a page is for: `at` is the nearest restricted page of its chain
- * (itself included), or the teamspace when that is not open to everyone. Null
- * is the whole workspace, as when a page is shared with everyone in it.
+ * (itself included), or the teamspace when that is not open to everyone. A
+ * restricted page shared with everyone in the workspace is for the workspace.
  */
-async function audienceOf(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Promise<Audience | null> {
+async function audienceOf(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Promise<Audience> {
   const { rows } = await executor.execute<Record<string, unknown>>(
     `WITH RECURSIVE chain(page_id, parent_id, teamspace_id, kind, depth) AS (
        SELECT id, parent_id, teamspace_id, kind, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
@@ -236,14 +236,13 @@ async function audienceOf(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Pro
   const chain = nearest === -1 ? rows : rows.slice(0, nearest + 1);
   // A chain cut short has not shown who its top is for: the page stands alone.
   if (nearest === -1 && (rows.length === 0 || rows[rows.length - 1]!.parent_id != null)) return { at: `page:${pageId}`, below: new Set(), there: new Set(), web: false };
-  if (chain.some((row) => principals(row).includes("workspace"))) return null;
+  const everyone = chain.some((row) => principals(row).includes("workspace"));
   const section = rows.find((r) => r.teamspace_id != null && r.access !== "open");
-  if (nearest === -1 && !section) return null;
   const shared = (of: typeof rows) => new Set(of.flatMap(principals));
   // A published page shows the pages under it, not what is in a database.
   const pages = chain.findIndex((row) => row.kind !== "page");
   return {
-    at: nearest === -1 ? `teamspace:${String(section!.teamspace_id)}` : `page:${String(rows[nearest]!.page_id)}`,
+    at: everyone || (nearest === -1 && !section) ? "workspace" : nearest === -1 ? `teamspace:${String(section!.teamspace_id)}` : `page:${String(rows[nearest]!.page_id)}`,
     below: shared(nearest === -1 ? chain : chain.slice(0, -1)),
     there: shared(nearest === -1 ? [] : chain.slice(-1)),
     web: pages === 0 ? null : (pages === -1 ? chain : chain.slice(0, pages)).some((row) => Number(row.link) === 1),
@@ -251,12 +250,26 @@ async function audienceOf(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Pro
 }
 
 /** Whether a copy at the top of the workspace, or under `parent`, is for others than `source` is. */
-async function isForOthers(executor: SqlExecutor, orgId: Uuid, source: Audience | null, parent: Uuid | null): Promise<boolean> {
-  if (source === null) return false;
+async function isForOthers(executor: SqlExecutor, orgId: Uuid, source: Audience, parent: Uuid | null): Promise<boolean> {
+  // An open template goes where the person copying puts it.
+  if (source.at === "workspace") return false;
   const target = parent === null ? null : await audienceOf(executor, orgId, parent);
-  return (
-    target === null || target.at !== source.at || (target.web === true && source.web === false) || [...target.below].some((who) => !source.below.has(who) && !source.there.has(who))
-  );
+  return target === null || target.at !== source.at || (target.web === true && source.web === false) || addsTo(target.below, source);
+}
+
+function addsTo(people: Iterable<string>, source: Audience): boolean {
+  return [...people].some((who) => !source.below.has(who) && !source.there.has(who));
+}
+
+/**
+ * KR-22: whether a file of a page for `source` may be kept on one for
+ * `target`: nobody can open the second who cannot open the first.
+ */
+function fileMayGo(source: Audience, target: Audience): boolean {
+  if (target.web === true && source.web !== true) return false;
+  if (source.at !== "workspace") return target.at === source.at && !addsTo(target.below, source);
+  // Everyone in the workspace opens the first; a guest is not one of them.
+  return !addsTo([...target.below, ...target.there].filter((who) => who.startsWith("email:")), source);
 }
 
 /** Those of the pages with a restriction of their own. */
@@ -436,15 +449,15 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
         if (moved || (now.has(row.id) && !closed.has(row.id)) || !atLeast(readable.get(row.id) ?? "none", "view")) throw new Error("changed meanwhile");
       }
       const fileRefs = collectFileRefs(kept, originals, documents, values);
-      await copyFiles(bindings, ctx, repo, files, fileRefs, keptIds, maps, actorId);
+      await copyFiles(bindings, ctx, repo, executor, files, fileRefs, keptIds, maps, actorId);
 
       // 4. Covers (a file cover names its copy).
       for (const row of kept) {
         const cover = originals.get(row.id)!.cover;
         if (!cover) continue;
         const coverFile = cover.startsWith("file_") ? parseFilePublicId(cover) : null;
-        const next = coverFile ? (maps.files.has(coverFile) ? filePublicId(maps.files.get(coverFile)!) : null) : cover;
-        if (next === null) continue;
+        // As everywhere it is shown: a file that is not copied is still named.
+        const next = coverFile && maps.files.has(coverFile) ? filePublicId(maps.files.get(coverFile)!) : cover;
         const updated = await repo.updatePage(orgId, maps.pages.get(row.id)! as Uuid, { cover: next, actor: actorId, updatedAt: new Date() });
         if (!updated.ok) throw new Error("cover");
       }
@@ -775,12 +788,15 @@ class TooManyFiles extends Error {}
  * Copies each file a copied page shows: the R2 object under a new key and its
  * kp_files row, owned by the copy of the page that owns it (or the first copy
  * that shows it). A file of a page the caller cannot open, or one already
- * deleted, is not copied: the reference stays as it was.
+ * deleted, is not copied: the reference stays as it was. So does one of a page
+ * outside the template that is for other people than the copy (KR-22): those
+ * who can open that page still see the file.
  */
 async function copyFiles(
   bindings: PageRouteEnv,
   ctx: RouteContext,
   repo: PagesRepository,
+  executor: SqlExecutor,
   store: FileStore,
   refs: Map<string, string[]>,
   keptIds: Set<string>,
@@ -796,13 +812,35 @@ async function copyFiles(
   // open — and, for an agent confined to a root, inside it, as the files
   // route would require before handing it over.
   const eligible: string[] = [];
+  const homes = new Map<string, Uuid>();
+  const audiences = new Map<string, Audience>();
+  const audience = async (pageId: string): Promise<Audience> => {
+    const known = audiences.get(pageId) ?? (await audienceOf(executor, ctx.orgId, pageId as Uuid));
+    audiences.set(pageId, known);
+    return known;
+  };
+  const top = maps.pages.get([...keptIds][0]!)!;
   let bytes = 0;
   for (const fileId of refs.keys()) {
     const file = found.get(fileId)!;
     if (!file.ok || file.value.deletedAt) continue;
-    if (!keptIds.has(file.value.pageId)) {
+    if (keptIds.has(file.value.pageId)) homes.set(fileId, maps.pages.get(file.value.pageId)! as Uuid);
+    else {
       if (!atLeast(levels.get(file.value.pageId) ?? "none", "view")) continue;
       if (ctx.actor.agent?.rootPageId && !(await isPageAllowedForAgent(repo, ctx.orgId, ctx.actor, file.value.pageId as Uuid))) continue;
+      // One copy of the file serves every page that shows it: it goes on one
+      // that is for the same people as the whole copy, when there is one.
+      const shownOn = refs.get(fileId)!.map((id) => maps.pages.get(id)! as Uuid);
+      const { at } = await audience(top);
+      const open: Uuid[] = [];
+      for (const id of shownOn) if ((await audience(id)).at === at) open.push(id);
+      const source = await audience(file.value.pageId);
+      for (const id of open.length > 0 ? open : shownOn) {
+        if (!fileMayGo(source, await audience(id))) continue;
+        homes.set(fileId, id);
+        break;
+      }
+      if (!homes.has(fileId)) continue;
     }
     eligible.push(fileId);
     bytes += file.value.size;
@@ -813,7 +851,6 @@ async function copyFiles(
     );
   }
   for (const fileId of eligible) {
-    const pages = refs.get(fileId)!;
     const file = found.get(fileId)!;
     if (!file.ok) continue;
     const object = await store.get(file.value.r2Key);
@@ -821,7 +858,7 @@ async function copyFiles(
     const id = crypto.randomUUID() as Uuid;
     const r2Key = `files/${ctx.orgId}/${id}`;
     await store.put(r2Key, object.body, object.size, file.value.mime);
-    const owner = maps.pages.get(keptIds.has(file.value.pageId) ? file.value.pageId : pages[0]!)! as Uuid;
+    const owner = homes.get(fileId)!;
     const created = await repo.createFile({
       id,
       orgId: ctx.orgId,

@@ -6,6 +6,7 @@ import { createProjectsRepository } from "@saas/db/projects";
 import { createSqlExecutor } from "@saas/db/d1";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
+import { privateTeamspacesOf } from "../teamspaces.js";
 import { errorResponse, validationError, withTimings } from "../http.js";
 import { toPublicProject } from "./create-project.js";
 import { parsePageParams, encodeCursor } from "../pagination.js";
@@ -48,45 +49,39 @@ export async function handleListProjects(
   try {
     const repo = deps?.projectsRepo ?? createProjectsRepository(executor);
 
-    // PERF4 (task 0133): the authorization-context fetch (membership-worker) and
-    // the resource read are independent — the read does not depend on the authz
-    // result for WHAT to read, only on WHETHER to return it. Run them
-    // concurrently, then apply the policy decision and discard the read on deny.
-    const [contextResult, result] = await Promise.all([
-      timings.measure("authctx", () =>
-        fetchAuthorizationContext(
-          env.MEMBERSHIP_WORKER!,
-          actor.subjectId,
-          actor.subjectType,
-          orgId,
-          requestId,
-        ),
-      ),
-      timings.measure("db", () => repo.listProjectsPaged(orgId, { limit, cursor: dbCursor })),
-    ]);
+    // KR-20: which private teamspaces are listed depends on who asks, so the
+    // read comes after the context and the policy.
+    const contextResult = await timings.measure("authctx", () =>
+      fetchAuthorizationContext(env.MEMBERSHIP_WORKER!, actor.subjectId, actor.subjectType, orgId, requestId),
+    );
 
     if (!contextResult.ok) {
       endTotal();
       return withTimings(errorResponse("not_found", "Not found", 404, requestId), requestId, "projects.list", timings);
     }
 
-    const policyResult = await timings.measure("policy", () =>
-      authorizeViaPolicy(
-        env.POLICY_WORKER!,
-        actor.subjectId,
-        actor.subjectType,
-        "project.list",
-        { kind: "organization", orgId },
-        contextResult.memberships,
-        requestId,
-      ),
+    const [policyResult, own] = await timings.measure("policy", () =>
+      Promise.all([
+        authorizeViaPolicy(
+          env.POLICY_WORKER!,
+          actor.subjectId,
+          actor.subjectType,
+          "project.list",
+          { kind: "organization", orgId },
+          contextResult.memberships,
+          requestId,
+        ),
+        privateTeamspacesOf(env.POLICY_WORKER!, actor, orgId, contextResult.memberships, requestId),
+      ]),
     );
     if (!policyResult.allow) {
-      // Deny-by-default: never return the speculatively-read data.
       endTotal();
       return withTimings(errorResponse("not_found", "Not found", 404, requestId), requestId, "projects.list", timings);
     }
 
+    const result = await timings.measure("db", () =>
+      repo.listProjectsPaged(orgId, { limit, cursor: dbCursor, ...(own === "all" ? {} : { privateIn: own }) }),
+    );
     if (!result.ok) {
       endTotal();
       return withTimings(errorResponse("internal_error", "Service unavailable", 503, requestId), requestId, "projects.list", timings);

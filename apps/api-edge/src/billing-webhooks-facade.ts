@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { errorResponse } from "./http";
+import { enforceRateLimit } from "./rate-limit";
 
 /**
  * Public, unauthenticated inbound billing-provider webhook receiver (BP2).
@@ -38,6 +39,8 @@ export async function handleBillingWebhookRoute(
   if (request.method !== "POST") {
     return errorResponse("method_not_allowed", "Method not allowed", 405, requestId);
   }
+  const rl = await enforceRateLimit(request, requestId, env, "billing_webhook");
+  if (rl.kind === "denied") return rl.response;
   if (!env.BILLING_WORKER) {
     return errorResponse("service_unavailable", "Billing service unavailable", 503, requestId);
   }
