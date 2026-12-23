@@ -81,6 +81,8 @@ export interface CalendarAccountsRepository {
   ): Promise<IntegrationsResult<CalendarAccount>>;
   /** How many other active connections use the same provider account (for revocation). */
   countOtherActiveForAccount(id: string, provider: CalendarProvider, accountEmail: string): Promise<IntegrationsResult<number>>;
+  /** KX-3: active connections of this member, or of this address, whoever's. */
+  countActiveOf(provider: CalendarProvider, subjectId: string, accountEmail: string | null): Promise<IntegrationsResult<number>>;
   activate(id: string, input: ActivateCalendarAccountInput): Promise<IntegrationsResult<CalendarAccount>>;
   /**
    * Keep what a refresh answered, only while the row still holds the refresh
@@ -249,6 +251,15 @@ function accountsRepository(executor: SqlExecutor, table: "integrations_calendar
         return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
       } catch {
         return failure("Failed to count calendar connections");
+      }
+    },
+
+    async countActiveOf(provider, subjectId, accountEmail) {
+      try {
+        const result = await executor.execute<Row>(`SELECT COUNT(*) AS n FROM ${table} WHERE provider = $1 AND status = 'active' AND (subject_id = $2 OR account_email = $3)`, [provider, subjectId, accountEmail]);
+        return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
+      } catch {
+        return failure("Failed to count connections");
       }
     },
 

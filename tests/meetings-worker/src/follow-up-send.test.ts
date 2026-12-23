@@ -125,6 +125,9 @@ describe("what came of it", () => {
     expect(sends).toHaveLength(1);
     expect((await settle(d, "yes")).status).toBe(422);
     expect((await settle(d, true, VIEWER)).status).toBe(404);
+    world.pages.unreadable.add(d.pageId);
+    expect((await settle(d, false)).status).toBe(404);
+    world.pages.unreadable.delete(d.pageId);
     const told = (await settle(d, true)).body.data as SendFollowUpResponse;
     expect(told).toMatchObject({ draft: null, sent: { id: d.id } });
     expect((await settle(d, false)).status).toBe(409);

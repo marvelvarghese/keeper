@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
-import { addPeople, mailtoLink, readAddresses, signature, stillToSuggest } from "@/lib/meetings/follow-up";
+import { addPeople, mailtoLink, readAddresses, signature, stillToSuggest, withState } from "@/lib/meetings/follow-up";
 import { cantSendYet } from "@/lib/mail";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
@@ -29,8 +29,6 @@ import { useMailAccounts } from "./use-mail";
 
 const SAVE_MS = 800;
 
-/** An answer from before KX-3 says nothing of sending. */
-const withStates = (r: GetFollowUpResponse): GetFollowUpResponse => ({ ...r, sent: r.sent ?? [], draft: r.draft && { ...r.draft, state: r.draft.state ?? "draft" } });
 
 function codeOf(err: unknown): string | undefined {
   return (err as { code?: string } | null)?.code;
@@ -53,7 +51,10 @@ function FollowUp({ page, onClose }: { page: PublicPage; onClose: () => void }) 
   const qc = useQueryClient();
   const orgId = workspace.id;
   const key = qk.followUp(orgId, page.id);
-  const q = useQuery<GetFollowUpResponse>({ queryKey: key, queryFn: async () => withStates(await client.followUps.get(orgId, page.id)), staleTime: 0, gcTime: 0, retry: 1, refetchOnWindowFocus: false, refetchOnReconnect: false });
+  const q = useQuery<GetFollowUpResponse>({ queryKey: key, queryFn: async () => {
+    const got = await client.followUps.get(orgId, page.id);
+    return { ...got, sent: got.sent ?? [], draft: got.draft && withState(got.draft) };
+  }, staleTime: 0, gcTime: 0, retry: 1, refetchOnWindowFocus: false, refetchOnReconnect: false });
   const [writing, setWriting] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
 
@@ -64,7 +65,7 @@ function FollowUp({ page, onClose }: { page: PublicPage; onClose: () => void }) 
       try {
         const name = signature(user?.displayName);
         const { draft } = await client.followUps.create(orgId, { pageId: page.id, ...(name ? { name } : {}), ...(plain ? { plain } : {}) });
-        qc.setQueryData<GetFollowUpResponse>(key, (was) => ({ suggestions: was?.suggestions ?? [], sent: was?.sent ?? [], draft: { ...draft, state: draft.state ?? "draft" } }));
+        qc.setQueryData<GetFollowUpResponse>(key, (was) => ({ suggestions: was?.suggestions ?? [], sent: was?.sent ?? [], draft: withState(draft) }));
       } catch (err) {
         setProblem(codeOf(err) ?? "failed");
       } finally {
@@ -81,7 +82,8 @@ function FollowUp({ page, onClose }: { page: PublicPage; onClose: () => void }) 
   const readAgain = React.useCallback(() => void refetch(), [refetch]);
   // Sending found it otherwise than shown, or its answer was lost: what is there now, from the start, and why.
   const [turned, setTurned] = React.useState<{ round: number; note: string | null }>({ round: 0, note: null });
-  const lost = async (note: string) => {
+  const lost = async (note: string, afterMs = 0) => {
+    if (afterMs > 0) await new Promise((r) => setTimeout(r, afterMs));
     await refetch();
     setTurned(({ round }) => ({ round: round + 1, note }));
   };
@@ -159,7 +161,7 @@ function Trouble({ text, children }: { text: string; children?: React.ReactNode 
   );
 }
 
-function Editor({ page, draft, note, suggestions, sent, onSent, onLost, onAgain, onClose }: { page: PublicPage; draft: FollowUpDraft; note: string | null; suggestions: readonly FollowUpSuggestion[]; sent: readonly SentFollowUp[]; onSent: (result: SendFollowUpResponse) => void; onLost: (note: string) => Promise<void>; onAgain: () => void; onClose: () => void }) {
+function Editor({ page, draft, note, suggestions, sent, onSent, onLost, onAgain, onClose }: { page: PublicPage; draft: FollowUpDraft; note: string | null; suggestions: readonly FollowUpSuggestion[]; sent: readonly SentFollowUp[]; onSent: (result: SendFollowUpResponse) => void; onLost: (note: string, afterMs?: number) => Promise<void>; onAgain: () => void; onClose: () => void }) {
   const { workspace } = useFrame();
   const { client } = useSession();
   const { toast } = useToast();
@@ -189,7 +191,7 @@ function Editor({ page, draft, note, suggestions, sent, onSent, onLost, onAgain,
       try {
         const { draft: saved } = await client.followUps.update(orgId, draft.id, change);
         // Shown again if writing another one fails.
-        qc.setQueryData<GetFollowUpResponse>(qk.followUp(orgId, page.id), (was) => (was?.draft?.id === saved.id ? { ...was, draft: saved } : was));
+        qc.setQueryData<GetFollowUpResponse>(qk.followUp(orgId, page.id), (was) => (was?.draft?.id === saved.id ? { ...was, draft: withState(saved) } : was));
         setUnsaved(false);
         return true;
       } catch {

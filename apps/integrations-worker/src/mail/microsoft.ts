@@ -30,7 +30,8 @@ export function microsoftMail(client: OAuthClient): MailProvider {
         GRAPH_SEND_URL,
         accessToken,
         {
-          message: { subject: mail.subject, body: { contentType: "Text", content: mail.body }, toRecipients: mail.to.map((address) => ({ emailAddress: { address } })) },
+          // Named, so that Graph refuses rather than sends from another address than the member was shown.
+          message: { from: { emailAddress: { address: mail.from } }, subject: mail.subject, body: { contentType: "Text", content: mail.body }, toRecipients: mail.to.map((address) => ({ emailAddress: { address } })) },
           saveToSentItems: true,
         },
         (_status, reason) => (LIMITS.has(reason) ? "limit" : FORBIDDEN.has(reason) ? "forbidden" : "refused"),

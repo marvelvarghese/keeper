@@ -17,6 +17,8 @@ function base64(bytes: Uint8Array): string {
 
 /** RFC 2047: in base64 whatever it is, so that nothing in it can end the header. */
 function encodedSubject(subject: string): string {
+  // An encoded word may not be empty.
+  if (subject === "") return "";
   const encoder = new TextEncoder();
   const words: string[] = [];
   let bytes: number[] = [];

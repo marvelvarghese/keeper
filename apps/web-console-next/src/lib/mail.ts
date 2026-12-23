@@ -1,7 +1,7 @@
 /** KX-3: a follow-up sent from the member's own Gmail or Outlook. The words, without React. */
 
 import type { FollowUpDraft } from "@saas/contracts/follow-ups";
-import type { MailNotSentReason, MailProviderId } from "@saas/contracts/mail";
+import { isPlainAddress, type MailNotSentReason, type MailProviderId } from "@saas/contracts/mail";
 
 export const MAIL_NAMES: Record<MailProviderId, string> = { google: "Gmail", microsoft: "Outlook" };
 const COMPANY: Record<MailProviderId, string> = { google: "Google", microsoft: "Microsoft" };
@@ -50,6 +50,8 @@ export function peopleLine(to: readonly string[]): string {
 /** What stands in the way of sending it, or null. */
 export function cantSendYet(d: Pick<FollowUpDraft, "to" | "body">): string | null {
   if (d.to.length === 0) return "Put in who to send it to first.";
+  const odd = d.to.find((a) => !isPlainAddress(a));
+  if (odd) return `Keeper can't send to ${odd}: it has letters other than plain ones. Take it out, or open it in your mail app.`;
   if (!d.body.trim()) return "There is no message yet.";
   return null;
 }

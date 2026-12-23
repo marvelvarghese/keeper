@@ -156,6 +156,28 @@ describe("disconnecting", () => {
     expect([rows(), asked]).toEqual([[], []]);
   });
 
+  test.each([["its title", "'Ada''s work'"], ["nothing", "NULL"]])("a calendar known by %s is still the member's, and neither ends the other", async (_name, address) => {
+    e = { ...e, GOOGLE_MAIL_CLIENT_ID: "client-other.apps.googleusercontent.com" }; // the calendar's project, by its number
+    const calendar = () => db.exec(`INSERT INTO integrations_calendar_accounts (id, org_id, subject_id, provider, status, account_email, refresh_token_ciphertext) VALUES ('c1', '${ORG}', '${ADA}', 'google', 'active', ${address}, 'x')`);
+    await connect();
+    calendar();
+    await call(e, "DELETE", `/v1/organizations/${ORG_PUBLIC}/integrations/calendar/google`);
+    calendar();
+    expect(await disconnect()).toEqual({ disconnected: true, revoked: false });
+    expect(asked).toEqual([]);
+  });
+
+  test("another account in its place ends the old one's permission; the same one again does not", async () => {
+    await connect();
+    const again = async () => expect((await complete((await begin()).state)).status).toBe(200);
+    await again();
+    expect(asked.map((a) => a.url)).toEqual([TOKEN]);
+    answers[TOKEN] = () => tokens({ refresh_token: "rt-2", id_token: idToken({ email: "new@gmail.example" }) });
+    await again();
+    expect(asked.filter((a) => a.url === REVOKE).map((a) => a.body)).toEqual(["token=rt-1"]);
+    expect(rows()).toMatchObject([{ status: "active", account_email: "new@gmail.example" }]);
+  });
+
   test("where the calendar uses the same client and account, neither ends the other", async () => {
     e = { ...e, GOOGLE_MAIL_CLIENT_ID: e.GOOGLE_CALENDAR_CLIENT_ID! };
     await connect();
@@ -190,7 +212,7 @@ describe("sending", () => {
     await connect("microsoft");
     expect(await send(mail({ provider: "microsoft", from: "ada@outlook.example" }))).toEqual({ outcome: "sent" });
     expect(JSON.parse(asked[0]!.body)).toEqual({
-      message: { subject: "Tack för idag ✓", body: { contentType: "Text", content: mail().body }, toRecipients: [{ emailAddress: { address: "gina@x.example" } }, { emailAddress: { address: "tom@x.example" } }] },
+      message: { from: { emailAddress: { address: "ada@outlook.example" } }, subject: "Tack för idag ✓", body: { contentType: "Text", content: mail().body }, toRecipients: [{ emailAddress: { address: "gina@x.example" } }, { emailAddress: { address: "tom@x.example" } }] },
       saveToSentItems: true,
     });
   });
@@ -199,6 +221,7 @@ describe("sending", () => {
     const mime = mimeMessage({ from: "a@b.example", to: ["c@d.example"], subject: `x\r\nBcc: evil@x.example ${"å".repeat(100)}`, body: "x" });
     const head = mime.split("\r\n\r\n")[0]!;
     expect(head).not.toMatch(/Bcc|evil/);
+    expect(mimeMessage({ from: "a@b.example", to: ["c@d.example"], subject: "", body: "x" })).toContain("\r\nSubject: \r\n");
     for (const line of head.split("\r\n")) expect(line.length).toBeLessThanOrEqual(78 + "Subject: ".length);
   });
 

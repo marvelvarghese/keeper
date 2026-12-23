@@ -61,3 +61,8 @@ the code departed from `design.md`.
   is a draft again. The design leaves open how it ends.
 - **KX-3 also touches db and db-migrate**, which its contract does not list, and
   gives meetings-worker a binding to integrations-worker.
+- **KX-3: reviewed independently**; its seven findings are fixed, each with a test
+  where one can show it. Left for when a client exists: how Google's revoking and
+  Outlook's named sender behave for real (integrations-worker's runbook).
+- **KX-2 does not read About me** (KE-8): it was turned on for Enhance and the
+  chat, it is private, and a follow-up goes to other people.

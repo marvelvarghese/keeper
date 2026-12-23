@@ -276,6 +276,21 @@ export async function handleConnectCalendar(
  */
 const REVOKE: Partial<Record<CalendarProviderId, typeof revokeGoogleToken>> = { google: revokeGoogleToken };
 
+/**
+ * KX-3: whether Google's permission may still serve the member's other kind of
+ * connection (`other`: mail for the calendar, the calendar for mail). Google
+ * ends all that was allowed to a project at once, and a client's id begins with
+ * its project's number. A calendar's "address" can be its title, or missing, so
+ * any connection of the same member counts; and what could not be counted does.
+ */
+export async function otherConnectionLives(env: Env, other: CalendarAccountsRepository, subjectId: string, address: string | null): Promise<boolean> {
+  const project = (id: string | undefined) => id?.trim().split("-")[0] || null;
+  const [calendar, mail] = [project(env.GOOGLE_CALENDAR_CLIENT_ID), project(env.GOOGLE_MAIL_CLIENT_ID)];
+  if (calendar && mail && calendar !== mail) return false;
+  const active = await other.countActiveOf("google", subjectId, address);
+  return !active.ok || active.value > 0;
+}
+
 export async function handleDisconnectCalendar(
   env: Env,
   requestId: string,
@@ -306,12 +321,9 @@ export async function handleDisconnectCalendar(
     revoke && found.ok && found.value.accountEmail
       ? await repo.countOtherActiveForAccount(found.value.id, provider, found.value.accountEmail)
       : null;
-  // KX-3: nor while it still serves the member's mail, where both use one client.
-  const mails =
-    revoke && found.ok && found.value.accountEmail && env.GOOGLE_MAIL_CLIENT_ID?.trim() && env.GOOGLE_MAIL_CLIENT_ID.trim() === env.GOOGLE_CALENDAR_CLIENT_ID?.trim()
-      ? await createMailAccountsRepository(executor).countOtherActiveForAccount("", provider, found.value.accountEmail)
-      : null;
-  if (revoke && found.ok && !(shared?.ok && shared.value > 0) && !(mails?.ok && mails.value > 0)) {
+  // KX-3: nor while it may still serve the member's mail.
+  const mails = revoke && found.ok && (await otherConnectionLives(env, createMailAccountsRepository(executor), actor.subjectId, found.value.accountEmail));
+  if (revoke && found.ok && !(shared?.ok && shared.value > 0) && !mails) {
     const crypto = await createEncryptionAdapter(env.SECRET_ENCRYPTION_KEY);
     const token = crypto ? await open(crypto, found.value.refreshTokenCiphertext) : null;
     if (token) await revoke(deps?.fetchImpl ?? ((i, init) => fetch(i, init)), token);

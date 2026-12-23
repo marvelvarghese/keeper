@@ -32,7 +32,7 @@ import {
   type PublicMailAccount,
   type SendMailResponse,
 } from "@saas/contracts/mail";
-import { createSqlExecutor } from "@saas/db/d1";
+import { createSqlExecutor, type SqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createCalendarAccountsRepository, createMailAccountsRepository, type CalendarAccount } from "@saas/db/integrations";
 import { revokeGoogleToken } from "../calendar/google.js";
@@ -54,6 +54,7 @@ import {
   CODE_VERIFIER_RE,
   logTokenFailure,
   open,
+  otherConnectionLives,
   readJson,
   redirectTo,
   requireMember,
@@ -76,8 +77,8 @@ export function mailCallbackProvider(pathname: string): MailProviderId | null {
 
 function clientIds(env: Env, provider: MailProviderId) {
   return provider === "google"
-    ? { id: env.GOOGLE_MAIL_CLIENT_ID?.trim(), secret: env.GOOGLE_MAIL_CLIENT_SECRET, calendar: env.GOOGLE_CALENDAR_CLIENT_ID?.trim() }
-    : { id: env.MICROSOFT_MAIL_CLIENT_ID?.trim(), secret: env.MICROSOFT_MAIL_CLIENT_SECRET, calendar: env.MICROSOFT_CALENDAR_CLIENT_ID?.trim() };
+    ? { id: env.GOOGLE_MAIL_CLIENT_ID?.trim(), secret: env.GOOGLE_MAIL_CLIENT_SECRET }
+    : { id: env.MICROSOFT_MAIL_CLIENT_ID?.trim(), secret: env.MICROSOFT_MAIL_CLIENT_SECRET };
 }
 
 /** The provider with this deployment's mail client, or null while that is not set up. */
@@ -207,10 +208,26 @@ export async function handleCompleteMail(request: Request, env: Env, requestId: 
       accessTokenCiphertext: await seal(ready.crypto, exchanged.tokens.accessToken),
       accessExpiresAt: exchanged.tokens.expiresAt,
     });
+    // Another account in its place: this was the last copy of the old one's token, which can send.
+    if (activated.ok && provider === "google" && account.status === "active" && account.accountEmail !== address) {
+      await revokeGoogle(env, deps?.executor ?? createSqlExecutor(env.PLATFORM_DB!), actor.subjectId, account, deps);
+    }
     return activated.ok ? successResponse({ account: toPublic(activated.value) } satisfies CompleteMailResponse, requestId) : unavailable(requestId);
   } finally {
     await ready.done();
   }
+}
+
+/** Ends the permission at Google, unless another connection may live by it. */
+async function revokeGoogle(env: Env, executor: SqlExecutor, subjectId: string, account: CalendarAccount, deps: CalendarDeps | undefined): Promise<boolean> {
+  if (await otherConnectionLives(env, createCalendarAccountsRepository(executor), subjectId, account.accountEmail)) return false;
+  if (account.accountEmail) {
+    const others = await createMailAccountsRepository(executor).countOtherActiveForAccount(account.id, "google", account.accountEmail);
+    if (!others.ok || others.value > 0) return false;
+  }
+  const crypto = await createEncryptionAdapter(env.SECRET_ENCRYPTION_KEY);
+  const token = crypto ? await open(crypto, account.refreshTokenCiphertext) : null;
+  return token ? revokeGoogleToken(withTimeout(deps?.fetchImpl ?? ((i, init) => fetch(i, init)), TOKEN_TIMEOUT_MS), token) : false;
 }
 
 export async function handleDisconnectMail(env: Env, requestId: string, actor: ActorContext, orgId: Uuid, provider: string, deps?: CalendarDeps): Promise<Response> {
@@ -224,21 +241,7 @@ export async function handleDisconnectMail(env: Env, requestId: string, actor: A
 
   let revoked = false;
   if (provider === "google" && found.ok) {
-    // Google ends all that was allowed to the client for this account, so not
-    // while another connection lives by it.
-    const { id, calendar } = clientIds(env, provider);
-    const address = found.value.accountEmail;
-    const others = address
-      ? [
-          await repo.countOtherActiveForAccount(found.value.id, provider, address),
-          ...(id && id === calendar ? [await createCalendarAccountsRepository(executor).countOtherActiveForAccount("", provider, address)] : []),
-        ]
-      : [];
-    if (!others.some((n) => n.ok && n.value > 0)) {
-      const crypto = await createEncryptionAdapter(env.SECRET_ENCRYPTION_KEY);
-      const token = crypto ? await open(crypto, found.value.refreshTokenCiphertext) : null;
-      if (token) revoked = await revokeGoogleToken(withTimeout(deps?.fetchImpl ?? ((i, init) => fetch(i, init)), TOKEN_TIMEOUT_MS), token);
-    }
+    revoked = await revokeGoogle(env, executor, actor.subjectId, found.value, deps);
   }
   const removed = await repo.remove(orgId, actor.subjectId, provider);
   return removed.ok ? successResponse({ disconnected: removed.value.deleted, revoked } satisfies DisconnectMailResponse, requestId) : unavailable(requestId);

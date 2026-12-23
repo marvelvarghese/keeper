@@ -84,7 +84,7 @@ export async function routeFollowUps(ctx: RouteContext, segments: readonly strin
     if (request.method === "POST" && !step) return write(ctx, bindings, repo, drafts);
     const id = parseFollowUpPublicId(segments[0]!);
     if (!id) return notFoundResponse(requestId);
-    if (step) return step === "send" ? send(ctx, bindings, drafts, id) : settle(ctx, drafts, id);
+    if (step) return step === "send" ? send(ctx, bindings, drafts, id) : settle(ctx, bindings, drafts, id);
     return request.method === "PATCH" ? change(ctx, bindings, drafts, id) : remove(ctx, drafts, id);
   });
 }
@@ -282,12 +282,14 @@ async function send(ctx: RouteContext, bindings: MeetingRouteEnv, drafts: Follow
 const notSent = (ctx: RouteContext, reason: MailNotSentReason) => errorResponse(FOLLOW_UP_ERROR_CODES.FOLLOW_UP_NOT_SENT, "The follow-up was not sent", 409, ctx.requestId, { reason });
 
 /** The member looked in their Sent. */
-async function settle(ctx: RouteContext, drafts: FollowUpsRepository, id: Uuid): Promise<Response> {
+async function settle(ctx: RouteContext, bindings: MeetingRouteEnv, drafts: FollowUpsRepository, id: Uuid): Promise<Response> {
   const body = await readJsonObject(ctx.request, ctx.requestId, 1024);
   if (body instanceof Response) return body;
   if (typeof body.sent !== "boolean") return validationError(ctx.requestId, { sent: ["Must be a boolean"] });
   const owner = { orgId: ctx.orgId, userId: ctx.actor.subjectId };
   const now = new Date();
+  const found = await drafts.get(owner, id, now);
+  if (!found || !(await canReadPage(bindings.pages, ctx.orgPublicId, pagePublicId(found.pageId), ctx.actor, ctx.requestId))) return notFoundResponse(ctx.requestId);
   const settled = await drafts.settle(owner, id, body.sent, now);
   if (!settled) {
     const is = await drafts.get(owner, id, now);

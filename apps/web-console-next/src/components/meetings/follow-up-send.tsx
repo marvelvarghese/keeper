@@ -16,7 +16,7 @@ import { MAIL_NAMES, needsConnecting, notSentText, peopleLine } from "@/lib/mail
 import { useSession } from "@/lib/session";
 import { connectedMail, useConnectMail, useMailAccounts } from "./use-mail";
 
-export function SendPanel({ draft, onDone, onLost, onBack }: { draft: FollowUpDraft; onDone: (result: SendFollowUpResponse) => void; /** What came of it has to be read again. */ onLost: (note: string) => Promise<void>; onBack: () => void }) {
+export function SendPanel({ draft, onDone, onLost, onBack }: { draft: FollowUpDraft; onDone: (result: SendFollowUpResponse) => void; /** What came of it has to be read again. */ onLost: (note: string, afterMs?: number) => Promise<void>; onBack: () => void }) {
   const { workspace } = useFrame();
   const { client } = useSession();
   const orgId = workspace.id;
@@ -40,13 +40,15 @@ export function SendPanel({ draft, onDone, onLost, onBack }: { draft: FollowUpDr
     try {
       onDone(await client.followUps.send(orgId, draft.id, { provider: from.provider, from: from.address, updatedAt: draft.updatedAt }));
     } catch (err) {
-      const { code, details } = err as { code?: string; details?: { reason?: string } };
+      const { code, details } = err as { code?: string; details?: { reason?: string; fields?: Record<string, string[]> } };
       if (code === FOLLOW_UP_ERROR_CODES.FOLLOW_UP_NOT_SENT) {
         setProblem({ text: notSentText(details?.reason, from.provider), connect: needsConnecting(details?.reason) ? from.provider : null });
         if (details?.reason === "account_changed") void mail.refetch();
       } else if (code === "rate_limited") setProblem({ text: "Not sent: that was a lot at once. Try again in a minute.", connect: null });
       else if (code === FOLLOW_UP_ERROR_CODES.FOLLOW_UP_NOT_AS_SHOWN) await onLost("Not sent: it was changed somewhere else. Check it, and send it again.");
-      else await onLost("Keeper lost the connection, and this wasn't sent. Try again.");
+      else if (code === "validation_failed") setProblem({ text: `Not sent: ${Object.values(details?.fields ?? {})[0]?.[0] ?? "something in it can't be sent"}. Go back and change it.`, connect: null });
+      // No answer is not a no: it may be on its way. Read after a moment, and claim nothing.
+      else await onLost("Keeper lost the connection as it sent. Look in your mail's Sent folder before you send this again.", 3_000);
     } finally {
       pressed.current = false;
       setSending(false);

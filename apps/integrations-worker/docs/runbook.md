@@ -198,10 +198,16 @@ route to it.
    `orun secrets set <KEY> --org <workspace> --env <env>`.
 
 **One client or two.** It may be the calendar's client. But Google ends all an
-account allowed a client at once, so where one account serves both, disconnecting
-the one deletes Keeper's tokens and leaves the permission at Google, which the
-app then says. Microsoft's tokens carry whatever the account ever allowed the
+account allowed a project's clients at once, so while a member has both,
+disconnecting the one deletes Keeper's tokens and leaves the permission at
+Google, which the app then says. The code takes two client ids that begin with
+the same project number for the same project. Microsoft's tokens carry whatever the account ever allowed the
 registration. A client of its own, in a project of its own, has neither trouble.
+
+**Before Outlook is turned on**, try it with a real tenant: the address shown is
+the name the member signs in with, and the message names it as its sender, so
+that Graph should refuse it where the mailbox has another one. That is not
+checked against Microsoft.
 
 **When a send is `unknown`**, the provider did not answer, and Keeper does not
 try again. The member looks in their Sent and says. Nothing of a message, nor
