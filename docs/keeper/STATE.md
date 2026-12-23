@@ -83,6 +83,7 @@ with throwaway `…@example.com` addresses.
 | Automatic notes from the meeting's Durable Object, on by default, and images in Enhance; dormant without `MEETINGS_LLM_API_KEY` (not set on stage on 2026-12-22, so never seen there) | meetings-worker `src/auto-notes.ts`, `src/enhance/images.ts` | KV-5 |
 | Transcript retention, a member's and a workspace's, never by default; a transcript made elsewhere as a meeting (`POST …/meeting-imports`) | meetings-worker `src/sweeper.ts`, `src/import/`, `packages/db/src/meetings/transcripts.ts` | KV-6, KV-7 |
 | Speakers of a one-source recording told apart after Stop by one Nova-3 request; its audio is kept until then, 24 hours at most (`MEETINGS_SPEAKER_PASS`) | meetings-worker `src/final-pass.ts`, `src/audio/webm.ts`, `packages/db/src/meetings/final-pass.ts` | KV-8 |
+| The web clipper: a browser extension (Chrome, Firefox) that saves an article or a selection as a page, signed in with a delegated session (`POST /v1/auth/sessions/delegate`, 90 days, may only list workspaces and pages and create a page: `isDelegatedRoute`) made on `/clipper/connect`; Settings → My account → Connected apps lists and revokes them; loaded unpacked until it is in the stores | `apps/web-clipper`, identity-worker `src/handlers/delegated-sessions.ts`, api-edge `src/resolve-actor.ts`, `packages/contracts/src/clipper.ts`, migration `700_identity_delegated_sessions` | KU-8 (in review) |
 
 Not built yet, by epic: MCP (`keeper-mcp`); live cursors, history UI,
 comments, inbox (`keeper-collab`); databases (`keeper-databases`); sharing,

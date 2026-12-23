@@ -127,4 +127,4 @@ spec:
     surface: identity
     runtime: cloudflare
 # ci: re-trigger deploy (batch B — membership-dependents, 20260622T140838Z)
-# orun: redeploy KT-6 20261225T120000Z
+# orun: redeploy KU-8 20261226T090000Z

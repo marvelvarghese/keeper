@@ -70,6 +70,7 @@ function mapSession(row: Record<string, unknown>): Session {
     revokedAt: row.revoked_at ? new Date(row.revoked_at as string) : null,
     createdAt: new Date(row.created_at as string),
     lastSeenAt: new Date(row.last_seen_at as string),
+    label: (row.label as string | null | undefined) ?? null,
   };
 }
 
@@ -325,11 +326,11 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
     async createSession(input: CreateSessionInput): Promise<IdentityResult<Session>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `INSERT INTO identity_sessions (id, user_id, token_hash, expires_at, created_at, last_seen_at)
-           VALUES ($1, $2, $3, $4, $5, $5)
+          `INSERT INTO identity_sessions (id, user_id, token_hash, expires_at, created_at, last_seen_at, label)
+           VALUES ($1, $2, $3, $4, $5, $5, $6)
            ON CONFLICT (id) DO NOTHING
            RETURNING *`,
-          [input.id, input.userId, input.tokenHash, input.expiresAt.toISOString(), input.createdAt.toISOString()],
+          [input.id, input.userId, input.tokenHash, input.expiresAt.toISOString(), input.createdAt.toISOString(), input.label ?? null],
         );
         if (result.rowCount === 0) {
           return { ok: false, error: { kind: "conflict", entity: "session" } };
@@ -346,7 +347,7 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
     async getSessionByTokenHash(tokenHash: string): Promise<IdentityResult<Session>> {
       try {
         const result = await executor.execute<Record<string, unknown>>(
-          `SELECT id, user_id, expires_at, revoked_at, created_at, last_seen_at FROM identity_sessions WHERE token_hash = $1 AND revoked_at IS NULL`,
+          `SELECT id, user_id, expires_at, revoked_at, created_at, last_seen_at, label FROM identity_sessions WHERE token_hash = $1 AND revoked_at IS NULL`,
           [tokenHash],
         );
         if (result.rowCount === 0) {
@@ -379,6 +380,7 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
              s.revoked_at AS session_revoked_at,
              s.created_at AS session_created_at,
              s.last_seen_at AS session_last_seen_at,
+             s.label AS session_label,
              u.*
            FROM identity_sessions s
            JOIN identity_users u ON u.id = s.user_id
@@ -396,6 +398,7 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
           revoked_at: row.session_revoked_at,
           created_at: row.session_created_at,
           last_seen_at: row.session_last_seen_at,
+          label: row.session_label,
         });
         if (session.expiresAt < new Date()) {
           return { ok: false, error: { kind: "expired" } };
@@ -421,6 +424,44 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
         return { ok: true, value: mapSession(result.rows[0]!) };
       } catch {
         return safeError("Failed to revoke session");
+      }
+    },
+
+    async listDelegatedSessions(userId: string, at: Date): Promise<IdentityResult<Session[]>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `SELECT id, user_id, expires_at, revoked_at, created_at, last_seen_at, label FROM identity_sessions
+           WHERE user_id = $1 AND label IS NOT NULL AND revoked_at IS NULL AND expires_at > $2
+           ORDER BY created_at DESC, id DESC LIMIT 100`,
+          [userId, at.toISOString()],
+        );
+        return { ok: true, value: result.rows.map(mapSession) };
+      } catch {
+        return safeError("Failed to list sessions");
+      }
+    },
+
+    async revokeDelegatedSession(userId: string, id: string, at: Date): Promise<IdentityResult<Session>> {
+      try {
+        const result = await executor.execute<Record<string, unknown>>(
+          `UPDATE identity_sessions SET revoked_at = $3
+           WHERE id = $1 AND user_id = $2 AND label IS NOT NULL AND revoked_at IS NULL
+           RETURNING *`,
+          [id, userId, at.toISOString()],
+        );
+        if (result.rowCount === 0) return { ok: false, error: { kind: "not_found" } };
+        return { ok: true, value: mapSession(result.rows[0]!) };
+      } catch {
+        return safeError("Failed to revoke session");
+      }
+    },
+
+    async touchSession(id: string, at: Date): Promise<IdentityResult<void>> {
+      try {
+        await executor.execute(`UPDATE identity_sessions SET last_seen_at = $2 WHERE id = $1`, [id, at.toISOString()]);
+        return { ok: true, value: undefined };
+      } catch {
+        return safeError("Failed to update session");
       }
     },
 

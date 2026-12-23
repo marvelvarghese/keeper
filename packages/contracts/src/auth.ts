@@ -55,6 +55,47 @@ export interface SessionResponse {
   user: AuthUser;
 }
 
+// KU-8: a session a signed-in person makes for an app of theirs, such as the
+// web clipper. It is labelled, lasts 90 days, is listed and revoked under
+// Connected apps, and may do only what `isDelegatedRoute` says.
+
+export const DELEGATED_LABEL_MAX = 60;
+export const DELEGATED_SESSION_DAYS = 90;
+
+export interface DelegateSessionRequest {
+  label: string;
+}
+
+/** The token is in this answer only. */
+export interface DelegateSessionResponse {
+  token: string;
+  session: PublicDelegatedSession;
+}
+
+export interface PublicDelegatedSession {
+  /** `ses_<hex>`. */
+  id: string;
+  label: string;
+  createdAt: string;
+  lastUsedAt: string;
+  expiresAt: string;
+}
+
+export interface DelegatedSessionsResponse {
+  sessions: PublicDelegatedSession[];
+}
+
+/**
+ * What a delegated session may ask the API for: the person's workspaces, the
+ * titles of pages to save under, and to make a page. Nothing else, so a token
+ * taken from a browser extension reads no page, changes none, and can make no
+ * key or agent that would outlive it.
+ */
+export function isDelegatedRoute(method: string, pathname: string): boolean {
+  if (method === "GET" && pathname === "/v1/organizations") return true;
+  return (method === "GET" || method === "POST") && /^\/v1\/organizations\/[^/]+\/pages$/.test(pathname);
+}
+
 export interface LogoutResponse {
   success: true;
 }
@@ -80,6 +121,8 @@ export interface BearerResolutionResponse {
     id: string;
     expiresAt: string;
     createdAt: string;
+    /** KU-8: only for a delegated session. */
+    delegated?: true;
   };
   user?: AuthUser;
 }

@@ -1,4 +1,5 @@
-import type { IdentityRepository, IdentityResult, User } from "@saas/db/identity";
+import type { IdentityRepository, IdentityResult, Session, User } from "@saas/db/identity";
+import { DELEGATED_SESSION_DAYS } from "@saas/contracts/auth";
 import { hashSha256 } from "../crypto.js";
 import {
   generateUserId,
@@ -15,6 +16,7 @@ import {
   challengePublicId,
   parseChallengePublicId,
   parseUserPublicId,
+  parseSessionPublicId,
 } from "../ids.js";
 
 export interface RequestContext {
@@ -33,6 +35,12 @@ export interface AuthServiceDeps {
    * throws, nobody is signed in.
    */
   permit?: (email: string) => Promise<boolean>;
+  /**
+   * KU-8: whether the account with this email must sign in through a provider.
+   * A session it makes for an app then lasts no longer than its own sign-in,
+   * so that the provider is asked as often as without one.
+   */
+  ssoRequired?: (email: string) => Promise<boolean>;
 }
 
 export interface StartLoginResult {
@@ -83,8 +91,9 @@ export interface LoginWithOAuthError {
 }
 
 export interface GetSessionResult {
-  session: { id: string; expiresAt: Date; createdAt: Date };
+  session: { id: string; expiresAt: Date; createdAt: Date; label: string | null };
   user: { id: string; email: string; displayName: string | null; lastOrgSlug: string | null };
+  lastSeenAt: Date;
 }
 
 export interface GetSessionError {
@@ -104,7 +113,7 @@ export interface ResolveBearerResult {
   projectId?: string | null;
   displayName?: string | null;
   email?: string | null;
-  session?: { id: string; expiresAt: Date; createdAt: Date };
+  session?: { id: string; expiresAt: Date; createdAt: Date; label: string | null };
   user?: { id: string; email: string; displayName: string | null };
 }
 
@@ -125,6 +134,14 @@ export interface UpdateProfileError {
 
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const DELEGATED_TTL_MS = DELEGATED_SESSION_DAYS * 24 * 60 * 60 * 1000;
+/** "Last used" is written at most this often. */
+const TOUCH_AFTER_MS = 5 * 60 * 1000;
+
+export interface DelegatedError {
+  error: "unauthenticated" | "forbidden" | "not_found" | "internal_error";
+  message: string;
+}
 
 function emailHint(email: string): string {
   const at = email.indexOf("@");
@@ -133,7 +150,7 @@ function emailHint(email: string): string {
 }
 
 export function createAuthService(deps: AuthServiceDeps) {
-  const { repo, now, ctx, permit } = deps;
+  const { repo, now, ctx, permit, ssoRequired } = deps;
   const notPermitted = { error: "email_not_permitted" as const, message: "This account can't sign in this way" };
 
   function eventBase() {
@@ -198,17 +215,93 @@ export function createAuthService(deps: AuthServiceDeps) {
     }
 
     return {
-      session: { id: sessionPublicId(session.id), expiresAt: session.expiresAt, createdAt: session.createdAt },
+      session: { id: sessionPublicId(session.id), expiresAt: session.expiresAt, createdAt: session.createdAt, label: session.label },
       user: {
         id: userPublicId(user.id),
         email: user.email,
         displayName: user.displayName,
         lastOrgSlug: user.lastOrgSlug,
       },
+      lastSeenAt: session.lastSeenAt,
     };
   }
 
+  /**
+   * The person signed in with `token`, by a sign-in of their own: a delegated
+   * session can neither make another nor see or end them (KU-8).
+   */
+  async function signedIn(token: string): Promise<{ userId: string; sessionId: string; email: string; expiresAt: Date } | DelegatedError> {
+    const result = await getSession(token);
+    if ("error" in result) return result;
+    if (result.session.label !== null) return { error: "forbidden", message: "A connected app cannot do this" };
+    const userId = parseUserPublicId(result.user.id);
+    const parsed = parseSessionToken(token);
+    if (!userId || !parsed) return { error: "internal_error", message: "Invalid user ID format" };
+    return { userId, sessionId: parsed.sessionId, email: result.user.email, expiresAt: result.session.expiresAt };
+  }
+
   return {
+    signedIn,
+
+    /** KU-8: a session of the same person's for an app of theirs. */
+    async delegate(token: string, label: string): Promise<{ token: string; session: Session } | DelegatedError> {
+      const person = await signedIn(token);
+      if ("error" in person) return person;
+      const id = generateSessionId();
+      const secret = generateTokenSecret();
+      const createdAt = now();
+      const full = new Date(createdAt.getTime() + DELEGATED_TTL_MS);
+      const expiresAt = (await ssoRequired?.(person.email)) && person.expiresAt < full ? person.expiresAt : full;
+      const created = await repo.createSession({
+        id,
+        userId: person.userId,
+        tokenHash: await hashSha256(secret),
+        expiresAt,
+        createdAt,
+        label,
+      });
+      if (!created.ok) return { error: "internal_error", message: "Failed to create session" };
+      const event = await repo.recordSecurityEvent({
+        ...eventBase(),
+        eventType: "session.delegated",
+        outcome: "success",
+        userId: person.userId,
+        sessionId: id,
+        metadata: { label },
+      });
+      if (!event.ok) {
+        await repo.revokeSession(id, now());
+        return { error: "internal_error", message: "Failed to record security event" };
+      }
+      return { token: buildSessionToken(id, secret), session: created.value };
+    },
+
+    async listDelegated(token: string): Promise<{ sessions: Session[] } | DelegatedError> {
+      const person = await signedIn(token);
+      if ("error" in person) return person;
+      const listed = await repo.listDelegatedSessions(person.userId, now());
+      if (!listed.ok) return { error: "internal_error", message: "Failed to list sessions" };
+      return { sessions: listed.value };
+    },
+
+    async revokeDelegated(token: string, publicId: string): Promise<{ success: true } | DelegatedError> {
+      const person = await signedIn(token);
+      if ("error" in person) return person;
+      const id = parseSessionPublicId(publicId);
+      const revoked = id ? await repo.revokeDelegatedSession(person.userId, id, now()) : null;
+      if (!revoked || (!revoked.ok && revoked.error.kind === "not_found")) return { error: "not_found", message: "No such connected app" };
+      if (!revoked.ok) return { error: "internal_error", message: "Failed to revoke session" };
+      await repo.recordSecurityEvent({
+        ...eventBase(),
+        eventType: "session.revoked",
+        outcome: "success",
+        userId: person.userId,
+        sessionId: revoked.value.id,
+        metadata: { label: revoked.value.label },
+      });
+      return { success: true };
+    },
+
     async startLogin(email: string): Promise<StartLoginResult | StartLoginError> {
       const emailLower = email.trim().toLowerCase();
       const userResult = await resolveOrCreateUser(email.trim(), emailLower);
@@ -492,6 +585,10 @@ export function createAuthService(deps: AuthServiceDeps) {
         return { error: "unauthenticated", message: sessionResult.message };
       }
 
+      if (sessionResult.session.label !== null) {
+        return { error: "forbidden", message: "A connected app cannot do this" };
+      }
+
       // Reject API-key/service-principal tokens (they don't parse as session tokens)
       const parsed = parseSessionToken(token);
       if (!parsed) {
@@ -556,6 +653,10 @@ export function createAuthService(deps: AuthServiceDeps) {
         const sessionResult = await getSession(token);
         if ("error" in sessionResult) {
           return { error: "unauthenticated", message: sessionResult.message };
+        }
+        // KU-8: "Last used" in Connected apps. A failed write refuses nobody.
+        if (sessionResult.session.label !== null && now().getTime() - sessionResult.lastSeenAt.getTime() > TOUCH_AFTER_MS) {
+          await repo.touchSession(parsed.sessionId, now());
         }
         return {
           actorType: "user",
