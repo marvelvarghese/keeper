@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS kg_series (
   parent_page_id  TEXT,
   teamspace_id    TEXT,
   template_id     TEXT,
+  others_told     INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL,
   PRIMARY KEY (org_id, user_id, series_key)
@@ -23,3 +24,4 @@ CREATE TABLE IF NOT EXISTS kg_series (
 -- table kg_series: Every query must scope by org_id and the member's own user_id.
 -- column kg_series.series_key: provider and the calendar's id for the whole series, as kg_meetings.calendar_event has it in seriesId.
 -- column kg_series.parent_page_id: the raw UUID of the page meetings go under. NULL when they go to the top of teamspace_id.
+-- column kg_series.others_told: 1 when the member chose the place having been told that other people can read there. Until then a place someone else can read now takes no more meetings.

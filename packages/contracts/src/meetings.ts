@@ -1057,6 +1057,13 @@ export interface SeriesResponse {
     here: PublicPlace | null;
     /** Where the next ones go; null when none is remembered, or it is gone or no longer theirs to edit. */
     place: PublicPlace | null;
-    state: "none" | "here" | "elsewhere" | "gone";
+    /** `shared`: this one stayed at the top, as others can read in the place now and the member was not told. */
+    state: "none" | "here" | "elsewhere" | "gone" | "shared";
   } | null;
+}
+
+/** `PUT …/meetings/{id}/series`. */
+export interface RememberSeriesRequest {
+  /** What the member was shown: others can read there. Left out, or false, a place that others can read later is asked about again. */
+  others?: boolean;
 }
