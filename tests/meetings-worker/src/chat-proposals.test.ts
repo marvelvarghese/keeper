@@ -274,6 +274,28 @@ describe("rows", () => {
     expect(await rowsOf(db)).toEqual([]);
   });
 
+  it("the most there can be are added in the order shown, after what is there, also when someone adds one meanwhile", async () => {
+    const db = await database("Deals");
+    await row(db, "First", {});
+    const titles = Array.from({ length: 10 }, (_, i) => `Row ${i}`);
+    const added = async () => (await Promise.all((await rowsOf(db)).map((r) => api("GET", `/pages/${r.id}`)))).map((r) => r.data.page).sort((x, y) => (x.position < y.position ? -1 : 1)).map((p) => p.title);
+    const propose = () => proposal("propose_rows", { database_id: db.id, rows: titles.map((title) => ({ title, values: { Notes: title } })) });
+    const one = await answered([await propose()]);
+    expect(await one.decide("apply")).toMatchObject({ outcome: "done" });
+    expect(await added()).toEqual(["First", ...titles]);
+    expect(await one.decide("undo")).toMatchObject({ outcome: "done" });
+    expect(await added()).toEqual(["First"]);
+    // Someone adds rows of their own at the same moment.
+    const two = await answered([await propose()]);
+    const theirs = async () => { for (let i = 0; i < 4; i++) await api("POST", `/databases/${db.id}/rows`, { title: "Theirs" }); };
+    const [applied] = await Promise.all([two.decide("apply"), theirs()]);
+    expect(applied).toMatchObject({ outcome: "done" });
+    expect(await added()).toContain("Theirs");
+    expect((await added()).filter((t) => t !== "Theirs").sort()).toEqual(["First", ...titles]);
+    expect(await two.decide("undo")).toMatchObject({ outcome: "done" });
+    expect((await added()).filter((t) => t !== "Theirs")).toEqual(["First"]);
+  });
+
   it("edited since they were added are not taken away, none of them", async () => {
     const db = await database("Deals");
     const { decide } = await answered([await proposal("propose_rows", { database_id: db.id, rows: [{ title: "Acme" }, { title: "Birch" }] })]);

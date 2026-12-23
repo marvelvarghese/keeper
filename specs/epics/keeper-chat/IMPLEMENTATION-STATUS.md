@@ -141,7 +141,7 @@ already open, 390px, 1100px and 1440px, light and dark.
 - **`POST …/meetings/ask` stays** for the SDK; the app no longer calls it.
 - **Guests have no chat**: they see pages only.
 
-## KH-4 — changing (PR #231)
+## KH-4 — changing (PR #231, on stage since 2026-12-23)
 
 Five tools propose: `propose_append`, `propose_replace`, `propose_page`,
 `propose_rows`, `propose_row_changes`. None writes. A proposal is kept in the
@@ -167,6 +167,13 @@ and Apply sends only its id.
   if a member. The card says when a public link or a guest can open the place, and it
   is shown again when that became so after it was proposed.
 
+**On stage** (2026-12-23), as two throwaway members, with `script` for the model: each
+kind was applied and undone; a page changed since, or made public since, was shown
+again first; a page closed since was left alone; a closed page got no proposal; Undo
+worked in a database under a public page and left a block with a comment; only the
+member who asked could apply. In the app the open page showed each change at once and
+the card said who else can read it.
+
 **The independent review** (2026-12-23) found no write without a click and no way
 past access. It did find that a proposed code block could be drawn as a diagram the
 member was not shown; that Undo could take away what others had written since, after a
@@ -185,7 +192,8 @@ are fixed, with tests.
 **What Undo of rows costs.** Each row's page is asked to save what is being typed, so
 undoing ten added rows is about 31 calls between Workers, by the reviewer's count; the
 documented limit is 32 for one request. Over it, Undo would answer that it could not
-be done and write nothing. Not measured on stage yet.
+be done and write nothing. On stage ten rows were added, and undone, without meeting
+it. Each took 16 seconds, one row after another; since KH-5 five are written at once.
 
 **Restricted transcripts.** A proposal made before a workspace restricts its
 transcripts can still be applied after, like any words a member copies from an answer
