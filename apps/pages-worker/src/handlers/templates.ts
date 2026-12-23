@@ -13,7 +13,8 @@
 // function at expectedSeq 0 — never on top of a seed; a copy with no content
 // is seeded at the end. Inside the copies, page links, inline databases,
 // relation links and files that point into the template's subtree point at
-// the copies; anything pointing outside it stays as it was.
+// the copies; anything pointing outside it stays as it was. A copy keeps the
+// privacy of the page it was made from, for the person copying (KR-15).
 
 import type { KeeperEventType } from "@saas/contracts/keeper-events";
 import { appendEventAboutPage, isRestricted, isUnnamed } from "../unnamed-events.js";
@@ -25,7 +26,7 @@ import { createDatabasesRepository, relations, type DbProperty, type DbView, typ
 import type { Uuid } from "@saas/db/ids";
 import { restrictStatements } from "@saas/db/pages";
 import type { Page, PagesRepository } from "@saas/db/pages";
-import { atLeast, resolveAccess, SUBTREE_MAX } from "../access.js";
+import { atLeast, MAX_DEPTH, resolveAccess, SUBTREE_MAX, workspaceAccess } from "../access.js";
 import { effectiveActorId, effectiveActorType, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings, type PageRouteEnv } from "../authz.js";
 import { buildAppendBlocksUpdate, ensureSeeded, mergeUpdate, readPageContent, type MergeActor } from "../doc/merge.js";
@@ -197,6 +198,76 @@ interface IdMaps {
   files: Map<string, string>;
 }
 
+/** Who a page is for. */
+interface Audience {
+  /** The restricted page, or the teamspace, that says so. */
+  at: string;
+  /** Whom the pages below that were shared with. */
+  below: ReadonlySet<string>;
+  /** Whom that restricted page was shared with. */
+  there: ReadonlySet<string>;
+  /** It is on the web with a page above it, or itself; null for a database, which never is. */
+  web: boolean | null;
+}
+
+/**
+ * KR-15: who a page is for: `at` is the nearest restricted page of its chain
+ * (itself included), or the teamspace when that is not open to everyone. Null
+ * is the whole workspace, as when a page is shared with everyone in it.
+ */
+async function audienceOf(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Promise<Audience | null> {
+  const { rows } = await executor.execute<Record<string, unknown>>(
+    `WITH RECURSIVE chain(page_id, parent_id, teamspace_id, kind, depth) AS (
+       SELECT id, parent_id, teamspace_id, kind, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
+       UNION ALL
+       SELECT p.id, p.parent_id, p.teamspace_id, p.kind, c.depth + 1 FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
+        WHERE c.depth < ${MAX_DEPTH})
+     SELECT c.page_id, c.parent_id, c.teamspace_id, c.kind, t.access, r.page_id AS restricted,
+            (SELECT json_group_array(g.principal) FROM kp_page_grants g WHERE g.org_id = $1 AND g.page_id = c.page_id) AS principals,
+            EXISTS (SELECT 1 FROM kp_public_links l WHERE l.org_id = $1 AND l.page_id = c.page_id) AS link
+       FROM chain c
+       LEFT JOIN kp_teamspaces t ON t.org_id = $1 AND t.project_id = c.teamspace_id
+       LEFT JOIN kp_page_restrictions r ON r.org_id = $1 AND r.page_id = c.page_id
+      ORDER BY c.depth`,
+    [orgId, pageId],
+  );
+  const principals = (row: Record<string, unknown>) => JSON.parse(String(row.principals)) as string[];
+  const nearest = rows.findIndex((r) => r.restricted != null);
+  const chain = nearest === -1 ? rows : rows.slice(0, nearest + 1);
+  // A chain cut short has not shown who its top is for: the page stands alone.
+  if (nearest === -1 && (rows.length === 0 || rows[rows.length - 1]!.parent_id != null)) return { at: `page:${pageId}`, below: new Set(), there: new Set(), web: false };
+  if (chain.some((row) => principals(row).includes("workspace"))) return null;
+  const section = rows.find((r) => r.teamspace_id != null && r.access !== "open");
+  if (nearest === -1 && !section) return null;
+  const shared = (of: typeof rows) => new Set(of.flatMap(principals));
+  // A published page shows the pages under it, not what is in a database.
+  const pages = chain.findIndex((row) => row.kind !== "page");
+  return {
+    at: nearest === -1 ? `teamspace:${String(section!.teamspace_id)}` : `page:${String(rows[nearest]!.page_id)}`,
+    below: shared(nearest === -1 ? chain : chain.slice(0, -1)),
+    there: shared(nearest === -1 ? [] : chain.slice(-1)),
+    web: pages === 0 ? null : (pages === -1 ? chain : chain.slice(0, pages)).some((row) => Number(row.link) === 1),
+  };
+}
+
+/** Whether a copy at the top of the workspace, or under `parent`, is for others than `source` is. */
+async function isForOthers(executor: SqlExecutor, orgId: Uuid, source: Audience | null, parent: Uuid | null): Promise<boolean> {
+  if (source === null) return false;
+  const target = parent === null ? null : await audienceOf(executor, orgId, parent);
+  return (
+    target === null || target.at !== source.at || (target.web === true && source.web === false) || [...target.below].some((who) => !source.below.has(who) && !source.there.has(who))
+  );
+}
+
+/** Those of the pages with a restriction of their own. */
+async function restrictedAmong(executor: SqlExecutor, orgId: Uuid, ids: readonly string[]): Promise<Set<string>> {
+  const { rows } = await executor.execute<{ page_id: string }>(
+    `SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`,
+    [orgId, JSON.stringify(ids)],
+  );
+  return new Set(rows.map((r) => r.page_id));
+}
+
 export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Promise<Response> {
   const { requestId, orgId, actor } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
@@ -249,15 +320,29 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
     const subtree = await liveSubtree(executor, orgId, templateId);
     if (subtree.length > SUBTREE_MAX) return tooLarge(requestId);
     const levels = await resolveAccess(bindings, actor, orgId, subtree.map((r) => r.id), requestId);
+    // A page inside with a restriction of its own keeps one in the copy, for the
+    // person copying (KE-8). So does the top (KR-15), when the copy would be for
+    // others than the template is. As when somebody restricts a page, a member
+    // holds it: for a guest or an API key what is restricted is not copied.
+    const closing = async () => {
+      const set = await restrictedAmong(executor, orgId, subtree.map((r) => r.id));
+      if (await isForOthers(executor, orgId, await audienceOf(executor, orgId, templateId), parent)) set.add(templateId);
+      else set.delete(templateId);
+      return set;
+    };
+    const closed = await closing();
+    const holds = actor.subjectType === "user" && (await workspaceAccess(bindings, actor, orgId, requestId)).member;
     const kept: SubtreeRow[] = [];
     const keptIds = new Set<string>();
     for (const row of subtree) {
       if (!atLeast(levels.get(row.id) ?? "none", "view")) continue;
       if (row.id !== templateId && (row.parent_id === null || !keptIds.has(row.parent_id))) continue;
+      if (row.id !== templateId && closed.has(row.id) && !holds) continue;
       kept.push(row);
       keptIds.add(row.id);
     }
     if (!keptIds.has(templateId)) return denied(requestId);
+    if (closed.has(templateId) && !holds) return errorResponse("forbidden", "Only members of the workspace can copy a restricted template", 403, requestId);
     if (kept.length > TEMPLATE_PAGES_MAX) return tooLarge(requestId);
 
     const originals = new Map<string, Page>();
@@ -267,11 +352,8 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
       originals.set(row.id, page.value);
     }
 
-    // A page inside with a restriction of its own keeps one in the copy, for the
-    // person copying (KE-8).
-    const closed = new Set(
-      (await executor.execute<{ page_id: string }>(`SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`, [orgId, JSON.stringify([...keptIds])])).rows.map((r) => r.page_id),
-    );
+    const restriction = (row: SubtreeRow, id: Uuid) =>
+      closed.has(row.id) ? { with: restrictStatements({ orgId, pageId: id, actor: actor.subjectId, grantId: crypto.randomUUID(), at: new Date() }) } : {};
 
     const maps: IdMaps = { pages: new Map(), properties: new Map(), views: new Map(), files: new Map() };
     for (const row of kept) maps.pages.set(row.id, crypto.randomUUID());
@@ -302,7 +384,7 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
         const original = originals.get(row.id)!;
         const id = maps.pages.get(row.id)! as Uuid;
         if (row.id === templateId) {
-          const made = await createTop(repo, orgId, id, parent, original, title ?? original.title, actorId);
+          const made = await createTop(repo, orgId, id, parent, original, title ?? original.title, actorId, restriction(row, id));
           if (made !== "ok") return made === "position" ? positionConflict(requestId) : made === "parent_gone" ? pageInTrash(requestId, "The parent page is no longer available") : unavailable(requestId);
           topMade = true;
           continue;
@@ -317,7 +399,7 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
           position: original.position,
           actor: actorId,
           createdAt: new Date(),
-          ...(closed.has(row.id) ? { with: restrictStatements({ orgId, pageId: id, actor: actor.subjectId, grantId: crypto.randomUUID(), at: new Date() }) } : {}),
+          ...restriction(row, id),
           ...(original.databaseId ? { databaseId: (maps.pages.get(original.databaseId) ?? null) as Uuid | null } : {}),
         });
         if (!created.ok) throw new Error("create page");
@@ -345,6 +427,14 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
         if (content.value.blocks.length > 0) documents.set(row.id, content.value.blocks);
       }
       const values = await readRowValues(dbs, orgId, kept, originals);
+      // What was read is for whom it is for now: closed, moved or gone meanwhile, it is not copied.
+      const now = await closing();
+      const places = new Map((await liveSubtree(executor, orgId, templateId)).map((row) => [row.id, row.parent_id]));
+      const readable = await resolveAccess(bindings, actor, orgId, [...keptIds], requestId);
+      for (const row of kept) {
+        const moved = !places.has(row.id) || (row.id !== templateId && places.get(row.id) !== row.parent_id);
+        if (moved || (now.has(row.id) && !closed.has(row.id)) || !atLeast(readable.get(row.id) ?? "none", "view")) throw new Error("changed meanwhile");
+      }
       const fileRefs = collectFileRefs(kept, originals, documents, values);
       await copyFiles(bindings, ctx, repo, files, fileRefs, keptIds, maps, actorId);
 
@@ -412,6 +502,7 @@ async function createTop(
   original: Page,
   title: string,
   actorId: string,
+  restriction: { with?: SqlStatement[] },
 ): Promise<"ok" | "position" | "parent_gone" | "error"> {
   for (let attempt = 0; attempt < POSITION_ATTEMPTS; attempt++) {
     const last = await repo.lastChildPosition(orgId, parent);
@@ -426,6 +517,7 @@ async function createTop(
       position: keyAfter(last.value),
       actor: actorId,
       createdAt: new Date(),
+      ...restriction,
     });
     if (created.ok) return "ok";
     if (created.error.kind === "conflict" && created.error.entity === "position") continue;

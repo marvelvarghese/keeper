@@ -19,7 +19,8 @@ spec:
       exitCriteria:
         - "a Notion export zip of 50 pages with nested pages, images and one database imports on prod with its tree and content intact"
         - "a page exported to Markdown and re-imported is the same page, and New from template copies a template with its sub-pages"
-      tasks: [KR-4, KR-5, KR-6, KR-7]
+        - "a copy made from a template keeps the privacy of the page it was made from"
+      tasks: [KR-4, KR-5, KR-6, KR-7, KR-15]
     - name: "KR3 — the open-source release"
       exitCriteria:
         - "LICENSE, CONTRIBUTING.md and docs/self-host.md are on main, and a clean account following the guide reaches a working stage"
