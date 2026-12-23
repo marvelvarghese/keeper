@@ -362,10 +362,77 @@ function noOverlap(spans: Span[]): Span[] {
   return out;
 }
 
+// ── Cut inside a number, line by line ────────────────────────
+//
+// Live, the audio is cut every few seconds, and what is cut is easily
+// misheard: "my phone number is 4143", then "I'm, I'm, I'm, 0, 1, 2, 3."
+
+/** Said to be one, in so many words: "my phone number is", not only "phone". */
+const LINK = /(?:\b(?:number|is|it'?s|on|at)\b|:)/i;
+const TELLS = [SAYS_CARD, SAYS_CODE, SAYS_ID, SAYS_PHONE];
+function isTold(before: string): boolean {
+  const said = before.replace(LETTERS_BEFORE, "");
+  for (const tells of TELLS) {
+    const match = tells.exec(said);
+    if (match && LINK.test(match[0])) return true;
+  }
+  const account = SAYS_ACCOUNT.exec(said);
+  return account !== null && /\bnumber\b/i.test(account[0]);
+}
+/** "call me at 1030". */
+const CLOCK = /^(?:[01]?\d|2[0-3])[0-5]\d$/;
+/** One word over and over: what the transcriber makes of half a word. */
+const STUTTER = /^[\s\p{P}]*([\p{L}'’]+)(?:[\s\p{P}]+\1)+[\s\p{P}]*$/iu;
+const ENDS_THERE = /^\s*(?:[.,;!?]|$)/;
+const TOLD_AND_HIDDEN = /\[number\][\s\p{P}]*$/u;
+
+/**
+ * The piece of a number a line ends in when the words before it tell what it
+ * is, and the piece the next line begins with. `taken` holds what is hidden
+ * already.
+ */
+function findCut(texts: readonly string[], text: string, runs: readonly Digits[][], taken: readonly Span[]): Span[] {
+  const spans: Span[] = [];
+  let next = 0;
+  let hidden = 0;
+  let offset = 0;
+  /** The last line with words ended in such a piece. */
+  let goesOn = false;
+  for (const line of texts) {
+    const end = offset + line.length;
+    while (next < runs.length && runs[next]!.at(-1)!.end <= offset) next += 1;
+    let cut = false;
+    for (let n = next; n < runs.length && runs[n]![0]!.start < end; n += 1) {
+      // One that goes on over the line's end is looked at as a whole elsewhere.
+      const run = runs[n]!;
+      const [from, to] = [run[0]!.start, run.at(-1)!.end];
+      const { length } = digitsOf(run);
+      while (hidden < taken.length && taken[hidden]!.end <= from) hidden += 1;
+      if (from < offset || to > end || length < TOLD_PIECE_MIN || isDate(run) || (taken[hidden] && taken[hidden]!.start < to)) continue;
+      const before = text.slice(Math.max(0, from - BEFORE), from);
+      if (MONEY_BEFORE.test(before) || MONEY_AFTER.test(text.slice(to, to + 12))) continue;
+      const lead = text.slice(offset, from);
+      const continues =
+        goesOn && n === next && (NOTHING_LOOSE.test(lead) || STUTTER.test(lead)) && (run.length > 2 || ENDS_THERE.test(text.slice(to, Math.min(end, to + 12))));
+      const told = NOTHING_LOOSE.test(text.slice(to, end)) && isTold(before) && !(CLOCK.test(digitsOf(run)) && /\bat\s*$/i.test(before));
+      if (!continues && !told) continue;
+      spans.push({ start: from, end: to, label: "[number]" });
+      cut ||= told;
+    }
+    const label = TOLD_AND_HIDDEN.exec(line);
+    if (cut || (label && isTold(line.slice(Math.max(0, label.index - BEFORE), label.index)))) goesOn = true;
+    else if (!NOTHING_LOOSE.test(line)) goesOn = false;
+    offset = end + 1;
+  }
+  return spans;
+}
+
 export interface HideOptions {
   /** The text begins or ends in the middle of the talk: what it holds of a number may be a piece. */
   cutAtStart?: boolean;
   cutAtEnd?: boolean;
+  /** The audio was cut after each text. */
+  cutAtLines?: boolean;
 }
 
 function find(text: string, options: HideOptions): Span[] {
@@ -431,6 +498,11 @@ function find(text: string, options: HideOptions): Span[] {
   return inOrder(found);
 }
 
+function findAll(texts: readonly string[], text: string, options: HideOptions): Span[] {
+  const found = find(text, options);
+  return options.cutAtLines ? inOrder([...found, ...findCut(texts, text, readRuns(text), found)]) : found;
+}
+
 /** A loosely joined run in the parts one voice read without a break. */
 function piecesOf(text: string, run: readonly Digits[]): Digits[][] {
   const pieces: Digits[][] = [];
@@ -472,7 +544,7 @@ function render(texts: readonly string[], text: string, found: readonly Span[]):
  */
 export function hideNumbers(texts: readonly string[], options: HideOptions = {}): string[] {
   const text = texts.join("\n");
-  return render(texts, text, find(text, options));
+  return render(texts, text, findAll(texts, text, options));
 }
 
 /** The letters an IBAN begins with, or an address half said: what comes next may go on with them. */
@@ -503,7 +575,7 @@ const SHOWN_MAX = 2;
  */
 export function hideLive(texts: readonly string[], options: Pick<HideOptions, "cutAtStart"> = {}): LiveTexts {
   const text = texts.join("\n");
-  const found = find(text, options);
+  const found = findAll(texts, text, { ...options, cutAtLines: true });
   const runs = readRuns(text);
   const half = halfIban(text, runs);
   const tail = openRun(text);

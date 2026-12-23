@@ -136,6 +136,64 @@ describe("over several texts", () => {
   });
 });
 
+describe("a number the audio was cut in", () => {
+  /** Line after line, each read with what is kept of those before; and once it is over. */
+  const live = (...lines: string[]) => {
+    let kept: string[] = [];
+    let shown: string[] = [];
+    for (const line of lines) ({ kept, shown } = hideLive([...kept, line]));
+    const over = hideNumbers(kept, { cutAtEnd: true, cutAtLines: true });
+    // What is hidden in the end was not shown before.
+    over.forEach((text, n) => text.includes("[") && expect(shown[n]).not.toMatch(/\d{3}|\d, \d/));
+    return over;
+  };
+
+  it("both pieces go, as they came on stage, and stay gone", () => {
+    const said = ["Hello.", "And my phone number is 4143", "I'm, I'm, I'm, I'm, 0, 1, 2, 3.", "We agreed to move the launch to Friday, and 12 people will come."];
+    expect(live(...said)).toEqual(["Hello.", "And my phone number is [number]", "I'm, I'm, I'm, I'm, [number].", said[3]]);
+    expect(live(...said, "In room 4143.")).toEqual(["Hello.", "And my phone number is [number]", "I'm, I'm, I'm, I'm, [number].", said[3], "In room 4143."]);
+    // Read at once too.
+    expect(hideNumbers(said, { cutAtLines: true })).toEqual(live(...said));
+  });
+
+  it.each([
+    [["my card number is 4242", "the the the 4242, right"], ["my card number is [number]", "the the the [number], right"]],
+    [["call me on 415", "Okay.", "I'm I'm 0 1 2 3 thanks"], ["call me on [number]", "Okay.", "I'm I'm [number] thanks"]],
+    [["the account number is 5577.", "We go on."], ["the account number is [number].", "We go on."]],
+    // Heard whole after all.
+    [["my phone number is 415", "555 0123 thanks"], ["my phone number is [phone number]", "thanks"]],
+  ])("%j", (said, kept) => {
+    expect(live(...said)).toEqual(kept);
+  });
+
+  it.each([
+    [["We meet in room 4143", "0, 1, 2, 3 and go"]],
+    [["The invitation went to 4143", "people last week"]],
+    [["It is 4143 people", "and 500 more"]],
+    [["my phone number is new", "4143, 4144 and 4145 are rooms"]],
+    [["The account is at 400", "users now"]],
+    [["call me at 1030", "or later"]],
+    [["my phone number is from 2019", "2020, 2021"]],
+    [["my card is $400", "and 300"]],
+    [["The phone costs 400", "dollars"]],
+    [["my phone number is long", "I'm, I'm, 0, 1, 2, 3."]],
+  ])("left alone: %j", (said) => {
+    expect(live(...said)).toEqual(said);
+  });
+
+  it("only the next line goes on with it, and not with an ordinary number", () => {
+    expect(live("my phone number is 4143", "4143 people came")).toEqual(["my phone number is [phone number]", "people came"]);
+    expect(live("my phone number is 4143", "I'm, I'm, 500 people came")).toEqual(["my phone number is [number]", "I'm, I'm, 500 people came"]);
+    expect(live("my phone number is 4143", "We sold 500.", "I'm, I'm, 300.")).toEqual(["my phone number is [number]", "We sold 500.", "I'm, I'm, 300."]);
+    expect(live("my phone number is 4143", "I'm, I'm, 2026.")).toEqual(["my phone number is [number]", "I'm, I'm, 2026."]);
+  });
+
+  it("where nothing was cut, nothing changes", () => {
+    const said = ["my phone number is 4143", "I'm, I'm, 0, 1, 2, 3."];
+    expect(hideNumbers(said)).toEqual(said);
+  });
+});
+
 describe("the last texts of a talk that goes on", () => {
   it("a number that may go on is not said until what follows shows it is none", () => {
     expect(hideLive(["We sold 2026"])).toEqual({ shown: ["We sold …"], kept: ["We sold 2026"] });
