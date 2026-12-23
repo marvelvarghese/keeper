@@ -571,6 +571,24 @@ export const manifest: MigrationManifest = {
         "The notice a member can paste when they record: whether it is offered or required, and its text (kg_member_prefs, kg_workspace_prefs) (keeper-consent KW-1)",
     },
     {
+      id: "680_pages_row_fills",
+      context: "pages",
+      path: "680_pages_row_fills/up.sql",
+      checksum:
+        "b924754a2b6d853c299b5315b1305706486bb1d7ef96a2924efa08a289b26c8a",
+      description:
+        "What Keeper filled into a member's rows, as hashes (kp_row_fills), and the pages a row is linked to (kp_row_page_links) (keeper-knowledge KE-2)",
+    },
+    {
+      id: "690_meetings_fills",
+      context: "meetings",
+      path: "690_meetings_fills/up.sql",
+      checksum:
+        "4d8ad0deb4ca6c97f39dca6ac8d46f73a459b7c92992fff1923eb5e6c881496a",
+      description:
+        "Which meetings have filled their member's people and companies (kg_meeting_fills) (keeper-knowledge KE-2)",
+    },
+    {
       id: "700_identity_delegated_sessions",
       context: "identity",
       path: "700_identity_delegated_sessions/up.sql",
