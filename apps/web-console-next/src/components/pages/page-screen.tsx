@@ -39,6 +39,7 @@ import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel
 import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { meetingLine } from "@/lib/meetings/meeting-line";
+import { MeetingBrief } from "@/components/meetings/meeting-brief";
 import { MeetingTasks } from "@/components/meetings/meeting-tasks";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
 import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
@@ -411,6 +412,7 @@ function LoadedPage({
                 onTranscript={setTranscriptOpen}
               />
             ) : null}
+            {meeting?.calendarEvent && meeting.state === "idle" && !guest && !preview ? <MeetingBrief event={meeting.calendarEvent} pageId={page.id} className="mb-6 border-b border-border pb-5" /> : null}
             {notesView.css ? <style>{notesView.css}</style> : null}
             {preview ? (
               <div

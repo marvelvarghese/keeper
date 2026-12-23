@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import type { PublicTodo } from "@saas/contracts/meetings";
 import { useFrame } from "@/components/app/frame-context";
+import { useKnowledge } from "@/components/knowledge/use-knowledge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -26,6 +27,8 @@ export function HomeTodos({ now }: { now: Date }) {
   const todos = useTodos(orgId, today);
   const { update, create } = useTodoActions(orgId, today);
   const { toast } = useToast();
+  // KE-4: with a Tasks database, action items go there instead.
+  const inTasks = useKnowledge(orgId).data?.roles.tasks.state === "on";
   const [draft, setDraft] = React.useState("");
 
   const list = orderTodos(todos.data?.todos ?? []);
@@ -101,7 +104,7 @@ export function HomeTodos({ now }: { now: Date }) {
             </li>
           ))}
           {list.length === 0 ? (
-            <li className="px-3 py-2 text-[15px] text-faint">Nothing due today. Action items that name you after Enhance land here.</li>
+            <li className="px-3 py-2 text-[15px] text-faint">Nothing due today.{inTasks ? "" : " Action items that name you after Enhance land here."}</li>
           ) : null}
         </ul>
       )}

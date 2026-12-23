@@ -41,6 +41,7 @@ describe("scope and failures", () => {
   it("says what a member can do about it", () => {
     expect(sendFailure({ code: "llm_not_configured", status: 503 })).toMatch(/isn't set up/);
     expect(sendFailure({ code: "rate_limited", status: 429 })).toMatch(/in a moment/);
+    expect(sendFailure({ code: "turned_off_by_workspace", status: 403 })).toMatch(/turned AI questions off/);
     expect(sendFailure(new TypeError("x"))).toMatch(/Try again/);
     expect(runFailure("interrupted").retry).toBe(true);
     expect(runFailure("refusal").retry).toBe(false);

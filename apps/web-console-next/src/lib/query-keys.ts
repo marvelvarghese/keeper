@@ -68,6 +68,8 @@ export const qk = {
   teamspaceKnowledge: (orgId: string, teamspaceId: string) => ["knowledge", orgId, "teamspace", teamspaceId] as const,
   /** KE-4: a meeting's action items, by when its notes were last written. */
   actionItems: (orgId: string, meetingId: string, notesAt: string | null) => ["meetings", orgId, "action-items", meetingId, notesAt ?? ""] as const,
+  /** KE-6: the brief before a meeting, by its invite. */
+  meetingBrief: (orgId: string, eventKey: string, invite: string, ask: boolean) => ["meetings", orgId, "brief", eventKey, invite, ask] as const,
   /** KE-2: past meetings whose people could be added. */
   meetingPeople: (orgId: string) => ["knowledge", orgId, "past-meetings"] as const,
   /** KH-3: the member's own conversations with the chat, and one with its messages. */

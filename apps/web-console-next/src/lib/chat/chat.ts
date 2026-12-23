@@ -64,6 +64,8 @@ export function suggestions(scope: ChatScope): string[] {
 export function sendFailure(err: unknown): string {
   const { code, status } = (err ?? {}) as { code?: unknown; status?: unknown };
   if (code === "llm_not_configured") return "Chat isn't set up for this workspace yet.";
+  // KW-4: the workspace's own choice, in Settings.
+  if (code === "turned_off_by_workspace") return "This workspace has turned AI questions off.";
   if (code === "rate_limited" || status === 429) return "That's a lot of questions at once. Try again in a moment.";
   if (code === "chat_busy") return "The last question is still being answered.";
   if (code === "not_found") return "This chat is no longer here. Start a new one.";
