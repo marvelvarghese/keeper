@@ -51,7 +51,7 @@ export function actorLabel(entry: Pick<PublicAuditEntry, "actorId" | "actorName"
   const known = names.get(entry.actorId);
   if (known) return known;
   if (entry.category === "support") return "Keeper support";
-  if (entry.actorId === "scim" || entry.actorId.startsWith("scim:")) return "SCIM";
+  if (entry.actorType === "scim") return "SCIM";
   switch (entry.actorType) {
     case "user":
       return entry.actorName?.trim() || "Someone who left";

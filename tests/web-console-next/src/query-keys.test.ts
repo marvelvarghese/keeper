@@ -62,6 +62,7 @@ describe("query cache keys (qk)", () => {
       "pages",
       "profile",
       "recents",
+      "scimTokens",
       "sharedPages",
       "sharedWithMe",
       "slackDestinations",
