@@ -1,8 +1,12 @@
-import type {
-  CreateMeetingRequest,
-  CreateMeetingResponse,
-  GetMeetingResponse,
-  ListMeetingsResponse,
+import {
+  MEETING_AUDIO_DURATION_HEADER,
+  type CreateMeetingRequest,
+  type CreateMeetingResponse,
+  type GetMeetingResponse,
+  type GetTranscriptResponse,
+  type ListMeetingsResponse,
+  type StopMeetingResponse,
+  type UploadAudioChunkResponse,
 } from "@saas/contracts/meetings";
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -58,6 +62,89 @@ export class MeetingsClient {
       opts,
     );
   }
+
+  /**
+   * PUT /v1/organizations/:orgId/meetings/:meetingId/audio/:seq
+   *
+   * Uploads one recorded chunk (at most 4 MiB and 60 seconds), sent raw with
+   * its `Content-Type` (`audio/webm` or `audio/ogg`) and duration. The same
+   * `seq` again replaces the chunk until it is transcribed, then is a no-op,
+   * so a retry is safe; `opts.idempotencyKey` replays the first answer.
+   * The first chunk moves the meeting from `idle` to `recording`.
+   */
+  uploadAudio(
+    orgId: string,
+    meetingId: string,
+    seq: number,
+    body: Blob | Uint8Array | ArrayBuffer,
+    audio: UploadAudioOptions,
+    opts: RequestOptions = {},
+  ): Promise<UploadAudioChunkResponse> {
+    const headers: Record<string, string> = {
+      ...(opts.headers ?? {}),
+      "content-type": audio.contentType ?? "audio/webm",
+      [MEETING_AUDIO_DURATION_HEADER]: String(Math.round(audio.durationMs)),
+    };
+    // Copy bytes into a fresh ArrayBuffer-backed view so TS DOM BodyInit accepts it.
+    const rawBody: BodyInit =
+      body instanceof Uint8Array ? new Uint8Array(body) : body instanceof ArrayBuffer ? new Uint8Array(body) : body;
+    return this.transport.request<UploadAudioChunkResponse>(
+      { method: "PUT", path: `${meetingPath(orgId, meetingId)}/audio/${encodeURIComponent(String(seq))}`, rawBody },
+      { ...opts, headers },
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/meetings/:meetingId/stop
+   *
+   * Ends the recording and transcribes what is left (202). The meeting comes
+   * back `ready`, or `transcribing` while the server finishes; poll `get`.
+   */
+  stop(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<StopMeetingResponse> {
+    return this.transport.request<StopMeetingResponse>(
+      { method: "POST", path: `${meetingPath(orgId, meetingId)}/stop` },
+      opts,
+    );
+  }
+
+  /**
+   * GET /v1/organizations/:orgId/meetings/:meetingId/transcript
+   *
+   * The segments in order (server default 500 a page, at most 2000).
+   * `nextCursor` is null on the last page.
+   */
+  getTranscript(
+    orgId: string,
+    meetingId: string,
+    query: TranscriptQuery = {},
+    opts: RequestOptions = {},
+  ): Promise<GetTranscriptResponse> {
+    const params: Record<string, string | number | undefined> = {};
+    if (query.limit !== undefined) params.limit = query.limit;
+    if (query.cursor !== undefined) params.cursor = query.cursor;
+    return this.transport.request<GetTranscriptResponse>(
+      { method: "GET", path: `${meetingPath(orgId, meetingId)}/transcript`, query: params },
+      opts,
+    );
+  }
+}
+
+/** Options for {@link MeetingsClient.uploadAudio}. */
+export interface UploadAudioOptions {
+  /** The chunk's length in milliseconds, 1 to 60000. */
+  durationMs: number;
+  /** `audio/webm` (default) or `audio/ogg`, with parameters such as `codecs` if wanted. */
+  contentType?: string;
+}
+
+/** Query for {@link MeetingsClient.getTranscript}. */
+export interface TranscriptQuery {
+  limit?: number;
+  cursor?: string;
+}
+
+function meetingPath(orgId: string, meetingId: string): string {
+  return `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}`;
 }
 
 function orgPath(orgId: string): string {

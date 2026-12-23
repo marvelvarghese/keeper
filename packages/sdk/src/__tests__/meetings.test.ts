@@ -85,3 +85,56 @@ describe("client.meetings", () => {
     await expect(client(fetchImpl as never).meetings.get("org_1", meeting.id)).rejects.toThrow();
   });
 });
+
+describe("client.meetings audio and transcript (KG-3)", () => {
+  it("uploads a chunk raw with its type and duration", async () => {
+    const chunk = { seq: 3, bytes: 4, durationMs: 30000, receivedAt: "2026-12-15T00:00:00.000Z", transcribed: false };
+    const fetchImpl = mockFetch(201, { chunk, meeting: { ...meeting, state: "recording" } });
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const res = await client(fetchImpl).meetings.uploadAudio(
+      "org_1",
+      meeting.id,
+      3,
+      bytes,
+      { durationMs: 30000.4, contentType: "audio/webm;codecs=opus" },
+      { idempotencyKey: "chunk-3" },
+    );
+    expect(res.chunk).toEqual(chunk);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`https://api.example.com/v1/organizations/org_1/meetings/${meeting.id}/audio/3`);
+    expect(init?.method).toBe("PUT");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("content-type")).toBe("audio/webm;codecs=opus");
+    expect(headers.get("x-audio-duration-ms")).toBe("30000");
+    expect(headers.get("idempotency-key")).toBe("chunk-3");
+    expect(new Uint8Array(await new Response(init?.body as BodyInit).arrayBuffer())).toEqual(bytes);
+  });
+
+  it("defaults the chunk type to audio/webm and takes a Blob", async () => {
+    const fetchImpl = mockFetch(200, { chunk: {}, meeting });
+    await client(fetchImpl).meetings.uploadAudio("org_1", meeting.id, 0, new Blob(["x"]), { durationMs: 1000 });
+    const [, init] = fetchImpl.mock.calls[0]!;
+    expect(new Headers(init?.headers).get("content-type")).toBe("audio/webm");
+    expect(init?.body).toBeInstanceOf(Blob);
+  });
+
+  it("stops a meeting", async () => {
+    const fetchImpl = mockFetch(202, { meeting: { ...meeting, state: "ready" } });
+    const res = await client(fetchImpl).meetings.stop("org_1", meeting.id);
+    expect(res.meeting.state).toBe("ready");
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe(`https://api.example.com/v1/organizations/org_1/meetings/${meeting.id}/stop`);
+    expect(init?.method).toBe("POST");
+  });
+
+  it("reads the transcript with a limit and a cursor", async () => {
+    const segments = [{ seq: 0, startMs: 0, endMs: 1000, speaker: null, text: "hi", source: "batch" }];
+    const fetchImpl = mockFetch(200, { segments, nextCursor: null });
+    const res = await client(fetchImpl).meetings.getTranscript("org_1", meeting.id, { limit: 2, cursor: "c=" });
+    expect(res).toEqual({ segments, nextCursor: null });
+    const parsed = new URL(fetchImpl.mock.calls[0]![0]);
+    expect(parsed.pathname).toBe(`/v1/organizations/org_1/meetings/${meeting.id}/transcript`);
+    expect(parsed.searchParams.get("limit")).toBe("2");
+    expect(parsed.searchParams.get("cursor")).toBe("c=");
+  });
+});

@@ -16,7 +16,14 @@ A `turbo-package` component: TypeScript built by the turbo pipeline from
   answers reads from a set of pages the test marks unreadable, and trashes on
   delete.
 - **Entry point**: the worker's real `route`, called with the public path and
-  the actor headers the edge sets.
+  the actor headers the edge sets, and a `ctx` whose `waitUntil` work a test
+  awaits with `world.settle()`.
+- **Audio and speech-to-text (KG-3)**: R2 is an in-memory `AudioStore`
+  (`Env.AUDIO_STORE`) that records deletes; the transcriber is the worker's
+  fake (`Env.TRANSCRIBER`), which reads the "audio" as text and answers one
+  one-second segment per `|`-separated part, and can be made to fail. The
+  sweeper is called directly (`sweep(env)`), with row times moved back to
+  age chunks and meetings.
 
 ## Boundaries
 

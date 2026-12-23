@@ -17,8 +17,11 @@ import type { D1Binding } from "@saas/db/d1";
 import { asUuid, type Uuid } from "@saas/db/ids";
 import { D1ApiAdapter } from "@saas/db/runner";
 import { authorize } from "@saas/policy-engine";
+import type { AudioStore } from "@meetings-worker/audio/store";
 import type { Env } from "@meetings-worker/env";
 import { route } from "@meetings-worker/router";
+import { createFakeTranscriber } from "@meetings-worker/stt/fake";
+import type { Transcriber } from "@meetings-worker/stt/transcriber";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_ROOT = resolve(__dirname, "../../..", "packages/db/src/migrations");
@@ -281,6 +284,63 @@ export function pagesWorker(database: TestDatabase): PagesStub {
   return stub;
 }
 
+// ── Audio and speech-to-text (KG-3) ──────────────────────────
+
+/** R2 as meetings-worker sees it: an in-memory map, with every call counted. */
+export interface MemoryAudioStore extends AudioStore {
+  objects: Map<string, { bytes: Uint8Array; contentType: string }>;
+  deleted: string[];
+  /** When true, `put` throws. */
+  failPut: boolean;
+}
+
+export function memoryAudioStore(): MemoryAudioStore {
+  const store: MemoryAudioStore = {
+    objects: new Map(),
+    deleted: [],
+    failPut: false,
+    put(key, bytes, contentType) {
+      if (store.failPut) return Promise.reject(new Error("r2 down"));
+      store.objects.set(key, { bytes: new Uint8Array(bytes), contentType });
+      return Promise.resolve();
+    },
+    get(key) {
+      const object = store.objects.get(key);
+      if (!object) return Promise.resolve(null);
+      const copy = object.bytes.slice();
+      return Promise.resolve({ bytes: copy.buffer, contentType: object.contentType });
+    },
+    delete(keys) {
+      for (const key of keys) {
+        store.objects.delete(key);
+        store.deleted.push(key);
+      }
+      return Promise.resolve();
+    },
+  };
+  return store;
+}
+
+/** The fake transcriber, counting its calls; `fail` makes the next calls throw. */
+export interface TestTranscriber extends Transcriber {
+  calls: number;
+  fail: boolean;
+}
+
+export function testTranscriber(): TestTranscriber {
+  const fake = createFakeTranscriber();
+  const transcriber: TestTranscriber = {
+    calls: 0,
+    fail: false,
+    async transcribe(audio, opts) {
+      transcriber.calls += 1;
+      if (transcriber.fail) throw new Error("stt down");
+      return fake.transcribe(audio, opts);
+    },
+  };
+  return transcriber;
+}
+
 // ── The world ────────────────────────────────────────────────
 
 export interface Envelope {
@@ -296,6 +356,8 @@ export interface World {
   env: Env;
   pages: PagesStub;
   policy: Fetcher & { actions: string[] };
+  audio: MemoryAudioStore;
+  transcriber: TestTranscriber;
   /** Call the worker the way api-edge does: the public path, plus actor headers. */
   call(
     method: string,
@@ -304,10 +366,14 @@ export interface World {
       actor?: Actor | null;
       body?: unknown;
       rawBody?: string;
+      /** A binary body sent as it is, with no content-type of its own. */
+      bytes?: Uint8Array | string;
       org?: string;
       headers?: Record<string, string>;
     },
   ): Promise<{ status: number; body: Envelope }>;
+  /** Wait for the work handlers handed to `ctx.waitUntil`. */
+  settle(): Promise<void>;
   close(): void;
 }
 
@@ -315,19 +381,34 @@ export function createWorld(): World {
   const database = createTestDatabase();
   const pages = pagesWorker(database);
   const policy = policyWorker();
+  const audio = memoryAudioStore();
+  const transcriber = testTranscriber();
   const env = {
     PLATFORM_DB: database.binding,
     PAGES_WORKER: pages,
     MEMBERSHIP_WORKER: membershipWorker(),
     POLICY_WORKER: policy,
+    AUDIO_STORE: audio,
+    TRANSCRIBER: transcriber,
     ENVIRONMENT: "test",
   } as unknown as Env;
+  const background: Promise<unknown>[] = [];
+  const ctx = {
+    waitUntil(promise: Promise<unknown>) {
+      background.push(promise);
+    },
+  };
 
   return {
     database,
     env,
     pages,
     policy,
+    audio,
+    transcriber,
+    async settle() {
+      while (background.length > 0) await background.shift();
+    },
     async call(method, path, options = {}) {
       const actor = options.actor === undefined ? OWNER : options.actor;
       const headers: Record<string, string> = { "x-request-id": "req_test" };
@@ -337,7 +418,9 @@ export function createWorld(): World {
         headers["x-actor-email"] = "member@example.com";
       }
       const init: RequestInit = { method, headers };
-      if (options.rawBody !== undefined) {
+      if (options.bytes !== undefined) {
+        init.body = typeof options.bytes === "string" ? new TextEncoder().encode(options.bytes) : options.bytes;
+      } else if (options.rawBody !== undefined) {
         headers["content-type"] = "application/json";
         init.body = options.rawBody;
       } else if (options.body !== undefined) {
@@ -346,7 +429,11 @@ export function createWorld(): World {
       }
       Object.assign(headers, options.headers ?? {});
       const org = options.org ?? ORG_A_PUBLIC;
-      const response = await route(new Request(`https://meetings.internal/v1/organizations/${org}${path}`, init), env);
+      const response = await route(
+        new Request(`https://meetings.internal/v1/organizations/${org}${path}`, init),
+        env,
+        ctx,
+      );
       return { status: response.status, body: (await response.json()) as Envelope };
     },
     close() {

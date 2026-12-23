@@ -9,17 +9,69 @@ from `apps/meetings-worker`, deployed per environment by its CI lane.
   Every route asks membership-worker for the caller's role facts and
   policy-worker for a decision on a `meeting.*` action.
 - **D1** → `PLATFORM_DB`, the platform database.
+- **R2** → `AUDIO`, the files bucket pages-worker binds as `FILES` (same
+  wiring key, `cloudflare-r2/<env>:files_bucket_name`; no new bucket). Audio
+  lives under `meetings/<org uuid>/<meeting uuid>/<seq>.webm|ogg`; pages'
+  files live under `files/`.
+- **Workers AI** → `AI` (stage, prod), for `@cf/openai/whisper-large-v3-turbo`.
+  `MEETINGS_STT_PROVIDER` (var, `workers-ai`) picks the transcriber.
+- **Cron trigger** `*/2 * * * *` (stage, prod): the sweeper (`src/sweeper.ts`).
 - **Wired configuration** (resolved at deploy time from job-output secrets
   published by the infrastructure terraform; names only):
-  `WIRING_CLOUDFLARE_D1_STAGE`, `WIRING_CLOUDFLARE_D1_PROD`.
+  `WIRING_CLOUDFLARE_D1_STAGE`, `WIRING_CLOUDFLARE_D1_PROD`,
+  `WIRING_CLOUDFLARE_R2_STAGE`, `WIRING_CLOUDFLARE_R2_PROD`.
+- **Test seams** in `Env`: `AUDIO_STORE` (replaces the R2 store) and
+  `TRANSCRIBER` (replaces the provider).
+
+## Audio and transcription (KG-3)
+
+1. **Upload** `PUT …/audio/{seq}`: the headers are checked first (seq, media
+   type, duration, declared length), then `meeting.write`, then the meeting
+   and its page. The body is counted as it arrives and refused past 4 MiB.
+   The object is written to R2, then one D1 batch upserts the
+   `kg_audio_chunks` row (only while the meeting is `idle` or `recording`,
+   and never over a chunk already transcribed) and moves `idle` to
+   `recording`. If the row is refused, the object is deleted again.
+2. **Background pass**: after answering, `ctx.waitUntil` transcribes the chunk
+   if every chunk before it has arrived (so its offset is final).
+3. **Stop** moves the meeting to `transcribing` and transcribes its pending
+   chunks in seq order for up to 20 seconds; when none is left it is `ready`.
+4. **The sweeper** (every two minutes) picks up chunks pending for over a
+   minute, finishes meetings with nothing left, fails meetings transcribing
+   for 30 minutes after Stop, and deletes a failed meeting's audio.
+
+**Transcribing one chunk** (`src/transcription.ts`): read the object, call the
+`Transcriber`, shift each segment by the sum of the `duration_ms` of the
+meeting's earlier chunks (cumulative durations, not seq × 30 s), number it
+`chunk seq × 1000 + index`, then in **one D1 batch**: the segments
+(`source = 'batch'`), the usage record and the chunk's `deleted_at` — each
+statement guarded on the chunk still being pending, so a chunk transcribed
+twice (background pass racing Stop, or the sweeper) is written once. Then the
+object is deleted from R2. A chunk whose object is gone is marked deleted with
+no segments, so it cannot hold its meeting in `transcribing`.
+
+**Audio is transient** (design decision 3): `KEEP_RECORDINGS_DEFAULT = false`.
+"Keep recordings" is a workspace setting in the design; there is no setting
+store yet. While it does not exist, `deleted_at` is also the "transcribed"
+marker; turning the setting on needs a `transcribed_at` column.
+
+**Metering**: one `metering_usage_records` row per transcribed chunk, metric
+`meeting.audio_seconds`, quantity `ceil(duration_ms / 1000)`, resource the
+meeting's public id, idempotency key `meeting.audio_seconds:<mtg>:<seq>`
+(unique per organization). It is written straight into metering's table in
+the transcript batch, the way every worker writes audit events into the
+events tables, because the sweeper has no actor to call metering-worker's
+`organization.metering.write`-guarded API with. metering-worker's hourly
+rollup picks it up like any other record. No quota is enforced yet (design §9
+caps are config, later).
 
 ## The model
 
 A meeting is a page plus one `kg_meetings` row (`page_id` unique). The page
 holds what people read; the row holds the meeting's state (`idle`,
 `recording`, `transcribing`, `ready`, `failed`), its template, language and
-times. The transcript, audio chunks and Enhance runs have their tables from
-the same migration and are written from KG-3 on.
+times. The transcript and audio chunks are written from KG-3 on; Enhance
+runs later.
 
 **Access to a meeting is access to its page.** There is no second access
 model: meetings-worker checks its own action, then asks pages-worker, as the

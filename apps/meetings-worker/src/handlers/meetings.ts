@@ -26,16 +26,18 @@ export interface RouteContext {
   orgId: Uuid;
   /** The organization's public id, as it came in the path (for pages-worker). */
   orgPublicId: string;
+  /** Work that may outlive the response (the upload's background transcription). */
+  waitUntil(promise: Promise<unknown>): void;
 }
 
 /** The create body is small: a title and a parent id. */
 const CREATE_BODY_MAX_BYTES = 16 * 1024;
 
-function unavailable(requestId: string): Response {
+export function unavailable(requestId: string): Response {
   return errorResponse("internal_error", "Service unavailable", 503, requestId);
 }
 
-async function withRepository(
+export async function withRepository(
   db: D1Database,
   requestId: string,
   body: (repo: MeetingsRepository) => Promise<Response>,

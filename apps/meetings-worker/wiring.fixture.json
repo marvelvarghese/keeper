@@ -4,5 +4,11 @@
   },
   "cloudflare-d1/prod": {
     "d1_database_id": "00000000000000000000000000000003"
+  },
+  "cloudflare-r2/stage": {
+    "files_bucket_name": "keeper-files-stage"
+  },
+  "cloudflare-r2/prod": {
+    "files_bucket_name": "keeper-files-prod"
   }
 }

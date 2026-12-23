@@ -123,7 +123,12 @@ export {
   type UploadFileOptions,
 } from "./pages.js";
 export { AgentConnectClient, AgentsClient } from "./agents.js";
-export { MeetingsClient, type ListMeetingsQuery } from "./meetings.js";
+export {
+  MeetingsClient,
+  type ListMeetingsQuery,
+  type TranscriptQuery,
+  type UploadAudioOptions,
+} from "./meetings.js";
 export { bytesToBase64, base64ToBytes } from "./base64.js";
 
 // Transport surface.
@@ -400,9 +405,28 @@ export type {
   CreateMeetingResponse,
   GetMeetingResponse,
   ListMeetingsResponse,
+  MeetingAudioContentType,
+  TranscriptSource,
+  TranscriptSegment,
+  PublicAudioChunk,
+  UploadAudioChunkResponse,
+  StopMeetingResponse,
+  GetTranscriptResponse,
 } from "@saas/contracts/meetings";
 
-export { MEETING_STATES, MEETING_ACTIONS, MEETING_TITLE_MAX_LENGTH } from "@saas/contracts/meetings";
+export {
+  MEETING_STATES,
+  MEETING_ACTIONS,
+  MEETING_TITLE_MAX_LENGTH,
+  MEETING_AUDIO_MAX_BYTES,
+  MEETING_AUDIO_MAX_DURATION_MS,
+  MEETING_AUDIO_MAX_SEQ,
+  MEETING_AUDIO_CONTENT_TYPES,
+  MEETING_AUDIO_DURATION_HEADER,
+  MEETING_AUDIO_SECONDS_METRIC,
+  TRANSCRIPT_DEFAULT_LIMIT,
+  TRANSCRIPT_MAX_LIMIT,
+} from "@saas/contracts/meetings";
 
 export { ERROR_CODES, type ErrorCode } from "@saas/contracts/errors";
 

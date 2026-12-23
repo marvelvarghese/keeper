@@ -61,6 +61,7 @@ export type RouteFamily =
   | "pages"
   | "pages_doc"
   | "meetings"
+  | "meetings_audio"
   | "files"
   | "files_read"
   | "invitation"
@@ -153,6 +154,18 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   meetings: {
     identity: { limit: 120, windowSec: 60 },
     org: { limit: 1200, windowSec: 60 },
+  },
+  // `PUT …/meetings/{id}/audio/{seq}` (KG-3): audio chunk uploads, up to
+  // 4 MiB each. The app cuts a chunk every 30 seconds, so one recording
+  // meeting sends 2 a minute; a chunk retried up to three times is 8. A
+  // token (one person's session, shared by their tabs) gets 10 a minute: one
+  // meeting with every chunk retried, or a few meetings at once with none
+  // retried — and no more than ~40 MiB a minute of audio. The org bucket is
+  // 600: a hundred meetings recording at once with some retries. A backlog
+  // flushed after being offline (KG4) will need its own look.
+  meetings_audio: {
+    identity: { limit: 10, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
   },
   // `POST …/pages/{id}/files`: binary file uploads (up to 50 MiB).
   files: {

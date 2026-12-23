@@ -7,11 +7,15 @@ spec:
   affects:
     - "apps/meetings-worker/**"
     - "tests/meetings-worker/**"
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/db"
     - "default/keeper/api-edge"
     - "default/keeper/api-edge-tests"
     - "default/keeper/contracts"
     - "default/keeper/sdk"
     - "default/keeper/metering-worker"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-meetings/IMPLEMENTATION-STATUS.md"
     - "tasks/KG-3.TaskContract.yaml"
   doneWhen:
