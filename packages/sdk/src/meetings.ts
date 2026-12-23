@@ -31,6 +31,7 @@ import {
   type UpdateMeetingPrefsRequest,
   type DeleteTranscriptResponse,
   type NameSpeakerResponse,
+  type ParticipantLinkResponse,
   type StopMeetingRequest,
   type VocabularyResponse,
   type CreateTodoRequest,
@@ -120,6 +121,20 @@ export class MeetingsClient {
   get(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<GetMeetingResponse> {
     return this.transport.request<GetMeetingResponse>(
       { method: "GET", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}` },
+      opts,
+    );
+  }
+
+  /**
+   * POST /v1/organizations/:orgId/meetings/:meetingId/participant-link
+   *
+   * A link's token for the people in the meeting (KW-2): whoever has it sees
+   * who is recording and can stop it for good. Told once. 409 when the
+   * meeting cannot be recorded any more.
+   */
+  createParticipantLink(orgId: string, meetingId: string, opts: RequestOptions = {}): Promise<ParticipantLinkResponse> {
+    return this.transport.request<ParticipantLinkResponse>(
+      { method: "POST", path: `${meetingPath(orgId, meetingId)}/participant-link` },
       opts,
     );
   }

@@ -4,6 +4,7 @@ import { handleDay } from "./handlers/day.js";
 import { handleCreateTodo, handleDeleteTodo, handleListTodos, handleUpdateTodo } from "./handlers/todos.js";
 import { handleGetPrefs, handlePutEventPrefs, handleUpdatePrefs } from "./handlers/prefs.js";
 import { handleDeleteTranscript, handleNameSpeaker } from "./handlers/transcript.js";
+import { handleCreateParticipantLink, handlePublicRecording, PUBLIC_RECORDING_RE } from "./handlers/participants.js";
 import { handleGetVocabulary, handlePutVocabulary } from "./handlers/vocabulary.js";
 import type { Uuid } from "@saas/db/ids";
 import { attachAgent } from "./agent.js";
@@ -111,6 +112,11 @@ const MEETING_ROUTES: readonly MeetingRoute[] = [
     // device instead of uploaded (src/handlers/device-transcript.ts).
     matches: (rest) => rest.length === 3 && rest[0] === "transcript" && rest[1] === "device",
     methods: { PUT: (ctx, id, rest) => handlePutDeviceTranscript(ctx, id, rest[2]!) },
+  },
+  {
+    // KW-2: a link for the people in the meeting.
+    matches: (rest) => rest.length === 1 && rest[0] === "participant-link",
+    methods: { POST: (ctx, id) => handleCreateParticipantLink(ctx, id) },
   },
   {
     // KG-3: `audio/{seq}`; the seq is validated by the handler (422).
@@ -229,6 +235,19 @@ export async function route(request: Request, env: Env, ctx?: WaitUntil): Promis
   try {
     if (url.pathname === "/health" && request.method === "GET") {
       return handleHealth(env, requestId);
+    }
+
+    // KW-2: signed out, from api-edge's public route alone. No actor is read.
+    const recording = url.pathname.match(PUBLIC_RECORDING_RE);
+    if (recording) {
+      if (request.headers.get("x-internal-caller") !== "api-edge") return notFoundResponse(requestId);
+      const stop = recording[2] !== undefined;
+      if (request.method !== (stop ? "POST" : "GET")) return methodNotAllowed(requestId);
+      const waitUntil = (promise: Promise<unknown>): void => {
+        if (ctx) ctx.waitUntil(promise);
+        else void promise;
+      };
+      return await handlePublicRecording({ env, requestId, waitUntil }, recording[1]!, stop);
     }
 
     const scoped = url.pathname.match(ORG_SCOPED_RE);
