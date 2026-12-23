@@ -10,6 +10,9 @@ import type {
   ReadableDatabasesResponse,
   ReadablePageContentsResponse,
   ReadablePagesResponse,
+  RestorePageVersionResponse,
+  RowChangesRequest,
+  RowChangesResponse,
   SearchPagesResponse,
 } from "@saas/contracts/pages";
 import type { MyTask, MyTasksResponse, PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
@@ -314,7 +317,7 @@ async function readablePages<T>(
   orgPublicId: string,
   actor: ActorContext,
   requestId: string,
-  body: { pageIds: readonly string[]; content?: true },
+  body: { pageIds: readonly string[]; content?: true; forWrite?: true },
 ): Promise<PagesCallResult<T>> {
   try {
     const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/readable-pages`, {
@@ -352,8 +355,10 @@ export async function readPage(
   pagePublicId: string,
   actor: ActorContext,
   requestId: string,
+  /** KH-4: with whether they may edit it, and who else can open it. */
+  forWrite = false,
 ): Promise<PagesCallResult<ReadablePage>> {
-  const result = await readablePages<ReadablePageContentsResponse>(pages, orgPublicId, actor, requestId, { pageIds: [pagePublicId], content: true });
+  const result = await readablePages<ReadablePageContentsResponse>(pages, orgPublicId, actor, requestId, { pageIds: [pagePublicId], content: true, ...(forWrite ? { forWrite } : {}) });
   if (!result.ok) return result;
   const page = result.value.pages[0];
   return page ? { ok: true, value: page } : { ok: false, status: result.value.failed > 0 ? 503 : 404, code: null };
@@ -429,6 +434,34 @@ export function fillTasks(pages: Fetcher, orgPublicId: string, actor: ActorConte
 export function briefSources(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string, body: BriefSourcesRequest): Promise<PagesCallResult<BriefSourcesResponse>> {
   return postKnowledge(pages, orgPublicId, "brief", actor, requestId, body);
 }
+
+// ── What the member applies in the chat (keeper-chat KH-4) ───
+
+/** Sent on these writes instead: a page's history then says they came from the chat. Attribution, not authority, as above. */
+export const CHAT_CALLER = "keeper-chat";
+
+async function asChat<T>(pages: Fetcher, orgPublicId: string, method: "POST" | "DELETE", rest: string, actor: ActorContext, requestId: string, body?: unknown): Promise<PagesCallResult<T>> {
+  try {
+    const headers = actorHeaders(actor, requestId, body !== undefined);
+    headers.set("x-internal-caller", CHAT_CALLER);
+    const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/${rest}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return await readEnvelope<T>(response);
+  } catch {
+    return { ok: false, status: null, code: null };
+  }
+}
+
+export const chatWrites = {
+  blocks: (pages: Fetcher, org: string, pageId: string, body: AppendBlocksRequest, actor: ActorContext, requestId: string) =>
+    asChat<AppendBlocksResponse>(pages, org, "POST", `pages/${encodeURIComponent(pageId)}/blocks`, actor, requestId, body),
+  createPage: (pages: Fetcher, org: string, body: CreatePageRequest, actor: ActorContext, requestId: string) => asChat<CreatePageResponse>(pages, org, "POST", "pages", actor, requestId, body),
+  restore: (pages: Fetcher, org: string, pageId: string, versionId: string, expectedSeq: number, actor: ActorContext, requestId: string) =>
+    asChat<RestorePageVersionResponse>(pages, org, "POST", `pages/${encodeURIComponent(pageId)}/versions/${encodeURIComponent(versionId)}/restore?expectedSeq=${expectedSeq}`, actor, requestId),
+  /** To the trash, while it is as it was made: with this title, and its document at this version. */
+  trash: (pages: Fetcher, org: string, pageId: string, made: { title: string; seq: number }, actor: ActorContext, requestId: string) =>
+    asChat<unknown>(pages, org, "DELETE", `pages/${encodeURIComponent(pageId)}?${new URLSearchParams({ untouchedSince: String(made.seq), title: made.title }).toString()}`, actor, requestId),
+  rows: (pages: Fetcher, org: string, body: RowChangesRequest, actor: ActorContext, requestId: string) => asChat<RowChangesResponse>(pages, org, "POST", "row-changes", actor, requestId, body),
+};
 
 /** The member's About me page as Markdown, when they let Keeper read it (KE-8). A help, not a need: null when it cannot be read. */
 export async function aboutMe(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string): Promise<string | null> {

@@ -217,11 +217,11 @@ describe("PageRoom: re-checking access (KS-5)", () => {
     const ada = new Client(world, ADA);
     await ada.join();
     const save = async () => (await (await world.room.fetch(new Request("https://room/save", { method: "POST" }))).json()) as { saved: boolean };
-    expect(await save()).toEqual({ saved: true });
+    expect(await save()).toEqual({ saved: true, typed: true });
     ada.type("just now");
     await ada.pump();
     expect(world.state.storage.pendingCount()).toBeGreaterThan(0);
-    expect(await save()).toEqual({ saved: true });
+    expect(await save()).toEqual({ saved: true, typed: true });
     expect(world.pages.text()).toBe("stored just now");
   });
 
@@ -372,5 +372,45 @@ describe("sync-worker", () => {
     expect(((await health.json()) as { data: { ok: boolean } }).data.ok).toBe(true);
     const other = await worker.fetch(new Request("https://sync.internal/v1/organizations/x/projects"), env);
     expect(other.status).toBe(404);
+  });
+});
+
+describe("KH-4: saved when asked", () => {
+  const save = async (world: ReturnType<typeof createWorld>) => (await (await world.room.fetch(new Request("https://room/save", { method: "POST" }))).json()) as { saved: boolean; typed: boolean };
+
+  test("what was typed is saved before it answers; with nothing typed, or nobody here, it just answers", async () => {
+    const world = createWorld();
+    expect(await save(world)).toEqual({ saved: true, typed: true });
+    const [ada, ben] = [new Client(world, ADA), new Client(world, BEN)];
+    await ada.join();
+    await ben.join();
+    expect(await save(world)).toEqual({ saved: true, typed: true });
+    expect(world.pages.saves).toHaveLength(0);
+    ada.type("a");
+    await ada.pump();
+    ben.type("b");
+    await ben.pump();
+    expect(await save(world)).toEqual({ saved: true, typed: true });
+    expect(world.pages.saves).toHaveLength(2);
+    expect(world.state.storage.pendingCount()).toBe(0);
+  });
+
+  test("it says so when it could not, and keeps what was typed", async () => {
+    const world = createWorld();
+    const ada = new Client(world, ADA);
+    await ada.join();
+    ada.type("a");
+    await ada.pump();
+    world.pages.failWith = 503;
+    expect(await save(world)).toEqual({ saved: false, typed: false });
+    expect(world.state.storage.pendingCount()).toBe(1);
+    // However often it is asked, the room's own next save stays when it was.
+    const due = world.state.storage.alarm;
+    for (let i = 0; i < 4; i++) await save(world);
+    expect(world.state.storage.alarm).toBe(due);
+    expect(due).toBeLessThanOrEqual(world.time.now + FLUSH_DELAY_MS);
+    world.pages.failWith = null;
+    expect(await save(world)).toEqual({ saved: true, typed: true });
+    expect(world.pages.saves.length).toBeGreaterThan(0);
   });
 });

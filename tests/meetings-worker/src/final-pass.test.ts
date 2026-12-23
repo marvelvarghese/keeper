@@ -192,6 +192,15 @@ describe("the final pass", () => {
     expect([world.audio.objects.size, waiting()]).toEqual([0, 0]);
   });
 
+  it("KW-5: takes the numbers out of what replaces the transcript too, though that makes it shorter", async () => {
+    await world.call("PATCH", "/meeting-prefs", { body: { hideNumbers: true } });
+    const meeting = await record();
+    await say("[card number]");
+    nova = () => answer([[0, "card"], ..."4242 4242 4242 4242".split(" ").map((w): [number, string] => [0, w]), [1, "thanks"]]);
+    expect(await pass(meeting)).toBe("separated");
+    expect((await read(meeting)).segments.map((s) => s.text)).toEqual(["card [card number]", "thanks"]);
+  });
+
   it("asks the English model when all that is sampled is English, and only then", async () => {
     const transcribe = world.transcriber.transcribe.bind(world.transcriber);
     const speak = (languages: Array<string | null>) => {

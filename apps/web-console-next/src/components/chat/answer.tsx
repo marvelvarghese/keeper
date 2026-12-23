@@ -5,7 +5,9 @@ import Link from "next/link";
 import type { ChatSourcePart, PublicChatMessage } from "@saas/contracts/chat";
 import { answerBlocks, answerPieces, type AnswerBlock, type AnswerInline } from "@saas/blocks/answer";
 import { cn } from "@/lib/cn";
+import { proposalsOf } from "@/lib/chat/proposal";
 import { runFailure, sourceHash, sourceHref, sourcesOf, sourceTitle, textOf, toolsOf } from "@/lib/chat/chat";
+import { Proposal, type Decide } from "./proposal";
 
 interface Drawn {
   sources: readonly ChatSourcePart[];
@@ -20,10 +22,11 @@ interface Drawn {
  * (`@saas/blocks/answer`), so what the text says can lead nowhere; the only
  * links are the answer's sources, which the server made.
  */
-export function Answer({ message, retry, ...drawn }: { message: PublicChatMessage; retry: (() => void) | null } & Omit<Drawn, "sources">) {
+export function Answer({ message, retry, canDecide, onDecide, teamspaceName, ...drawn }: { message: PublicChatMessage; retry: (() => void) | null; canDecide: boolean; onDecide: Decide; teamspaceName: (id: string) => string | null } & Omit<Drawn, "sources">) {
   const text = textOf(message);
   const tools = toolsOf(message.parts);
   const sources = sourcesOf(message.parts);
+  const proposals = proposalsOf(message.parts);
   const running = message.status === "running";
   const failed = message.status === "failed" ? runFailure(message.error) : null;
   const looking = tools.filter((t) => t.status === "running");
@@ -61,6 +64,9 @@ export function Answer({ message, retry, ...drawn }: { message: PublicChatMessag
           ))}
         </div>
       ) : null}
+      {proposals.map((part) => (
+        <Proposal key={part.id} part={part} messageId={message.id} slug={drawn.slug} enabled={canDecide && !running} teamspaceName={teamspaceName} onDecide={onDecide} onFollow={drawn.onFollow} />
+      ))}
       {message.status === "stopped" ? <p className="text-[13px] text-muted-foreground">Stopped</p> : null}
       {failed ? (
         <p className="text-[13px] text-muted-foreground">
@@ -83,7 +89,7 @@ export function Answer({ message, retry, ...drawn }: { message: PublicChatMessag
             </li>
           ))}
         </ol>
-      ) : message.status === "done" && tools.length > 0 ? (
+      ) : message.status === "done" && tools.length > 0 && proposals.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">No sources found</p>
       ) : null}
     </div>
