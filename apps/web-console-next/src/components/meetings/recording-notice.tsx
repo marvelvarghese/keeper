@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, X } from "lucide-react";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import { useFrame } from "@/components/app/frame-context";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { appName } from "@/lib/app-config";
+import { cn } from "@/lib/cn";
 import { isCall, noticeText, offersNotice, withOthers } from "@/lib/meetings/notice";
 import { useMeetingPrefs } from "./use-meeting-prefs";
 
@@ -14,7 +16,18 @@ import { useMeetingPrefs } from "./use-meeting-prefs";
  * KW-1: while recording with others, a text to paste for them. It stays after
  * Copy, for whoever joins late, until it is closed or the recording ends.
  */
-export function RecordingNotice({ orgId, meeting, hearsCall }: { orgId: string; meeting: PublicMeeting; hearsCall: boolean }) {
+export function RecordingNotice({
+  orgId,
+  meeting,
+  hearsCall,
+  covered,
+}: {
+  orgId: string;
+  meeting: PublicMeeting;
+  hearsCall: boolean;
+  /** The transcript is open, which on a phone lies over the page. */
+  covered: boolean;
+}) {
   const { user } = useFrame();
   const { toast } = useToast();
   const prefs = useMeetingPrefs(orgId);
@@ -44,8 +57,8 @@ export function RecordingNotice({ orgId, meeting, hearsCall }: { orgId: string; 
     }
   };
 
-  return (
-    <section aria-label="Notice for the others" className="sticky bottom-[92px] z-20 mx-auto mb-3 mt-6 w-full max-w-[460px] rounded-lg bg-popover p-3 text-popover-foreground shadow-float">
+  const card = (place: string) => (
+    <section aria-label="Notice for the others" className={cn("rounded-lg bg-popover p-3 text-popover-foreground shadow-float", place)}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-medium">Let the others know</p>
         <Button size="icon" variant="quiet" aria-label="Close" onClick={() => setClosed(true)}>
@@ -63,5 +76,11 @@ export function RecordingNotice({ orgId, meeting, hearsCall }: { orgId: string; 
         {copied ? "Notice copied" : ""}
       </span>
     </section>
+  );
+  return (
+    <>
+      {card(cn("mx-auto mb-3 w-full max-w-[460px]", covered && "max-sm:hidden"))}
+      {covered ? createPortal(card("fixed inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] z-40 sm:hidden"), document.body) : null}
+    </>
   );
 }

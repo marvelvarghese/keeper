@@ -160,7 +160,6 @@ export function MeetingBar({
       {indicatorSlot && rec.phase === "recording"
         ? createPortal(<RecordingIndicator elapsedMs={rec.elapsedMs} />, indicatorSlot)
         : null}
-      {rec.phase === "recording" ? <RecordingNotice orgId={orgId} meeting={meeting} hearsCall={rec.hasTabAudio} /> : null}
       {callEnded.ended ? (
         <div role="status" className="mb-4 flex flex-wrap items-center gap-2 text-[15px]">
           <span>The call ended. Stop recording?</span>
@@ -179,46 +178,50 @@ export function MeetingBar({
           </Button>
         </div>
       ) : null}
-      <div
-        role="region"
-        aria-label="Meeting"
-        // KP-13: the canvas's control bar, dark ink, floating at the foot of
-        // the page so Stop and Enhance stay in reach while the notes grow.
-        className="ink-bar sticky bottom-5 z-20 mx-auto mb-5 mt-10 flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-[22px] py-2.5 pl-5 pr-2.5 text-[15px] shadow-[0_14px_34px_-10px_rgba(28,27,46,0.45)]"
-      >
-        <RecordControls
-          rec={rec}
-          waiting={waiting.pending}
-          editable={editable}
-          shareTab={shareTab}
-          onShareTab={setShareTab}
-          onRecord={record}
-        />
-        <div className="ml-auto flex items-center gap-1.5">
-          <Button
-            variant="quiet"
-            aria-pressed={transcriptOpen}
-            onClick={onToggleTranscript}
-            className={cn("h-11 rounded-[14px] px-3.5 font-semibold", transcriptOpen && "bg-selected text-foreground")}
-          >
-            <PanelRight aria-hidden />
-            Transcript
-          </Button>
-          {editable ? (
-            <>
-              {waiting.created && canSetLanguage(rec.phase) ? <LanguagePicker orgId={orgId} meeting={meeting} /> : null}
-              {waiting.created ? <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} /> : null}
-              <EnhanceButton
-                orgId={orgId}
-                meeting={meeting}
-                waiting={waiting.pending}
-                templateId={templateId}
-                hasNotes={hasNotes}
-                busyElsewhere={rec.phase === "recording" || rec.phase === "stopping"}
-                onEnhanced={onEnhanced}
-              />
-            </>
-          ) : null}
+      {/* Floats at the foot of the page, so Stop and Enhance (KP-13) and the
+          notice (KW-1) stay in reach while the notes grow. */}
+      <div className="pointer-events-none sticky bottom-5 z-20 mb-5 mt-10 [&>*]:pointer-events-auto">
+        {rec.phase === "recording" ? <RecordingNotice orgId={orgId} meeting={meeting} hearsCall={rec.hasTabAudio} covered={transcriptOpen} /> : null}
+        <div
+          role="region"
+          aria-label="Meeting"
+          // KP-13: the canvas's control bar, dark ink.
+          className="ink-bar mx-auto flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-[22px] py-2.5 pl-5 pr-2.5 text-[15px] shadow-[0_14px_34px_-10px_rgba(28,27,46,0.45)]"
+        >
+          <RecordControls
+            rec={rec}
+            waiting={waiting.pending}
+            editable={editable}
+            shareTab={shareTab}
+            onShareTab={setShareTab}
+            onRecord={record}
+          />
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button
+              variant="quiet"
+              aria-pressed={transcriptOpen}
+              onClick={onToggleTranscript}
+              className={cn("h-11 rounded-[14px] px-3.5 font-semibold", transcriptOpen && "bg-selected text-foreground")}
+            >
+              <PanelRight aria-hidden />
+              Transcript
+            </Button>
+            {editable ? (
+              <>
+                {waiting.created && canSetLanguage(rec.phase) ? <LanguagePicker orgId={orgId} meeting={meeting} /> : null}
+                {waiting.created ? <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} /> : null}
+                <EnhanceButton
+                  orgId={orgId}
+                  meeting={meeting}
+                  waiting={waiting.pending}
+                  templateId={templateId}
+                  hasNotes={hasNotes}
+                  busyElsewhere={rec.phase === "recording" || rec.phase === "stopping"}
+                  onEnhanced={onEnhanced}
+                />
+              </>
+            ) : null}
+          </div>
         </div>
       </div>
       <ConsentDialog

@@ -21,7 +21,7 @@ export function RecordingNoticeSettings({ orgId, data }: { orgId: string; data: 
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
-            checked={required || prefs.noticeOffer}
+            checked={required || prefs.noticeOffer !== false}
             disabled={required}
             onChange={(e) => update.mutate({ noticeOffer: e.target.checked })}
             className="h-3.5 w-3.5 accent-primary"
