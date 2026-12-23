@@ -2,7 +2,7 @@
 // access function after reading them stops at the last row it read, which may
 // be a page the caller cannot open. A plain cursor (base64 JSON) would hand
 // over that page's id, and in the library's title order its title. So the
-// cursors of the tree, the library and the trash are sealed: AES-GCM under a
+// cursors of the tree, the library, the trash and search are sealed: AES-GCM under a
 // key derived from the worker's secret, bound to the workspace and the list,
 // so one reveals nothing and is good only where it was issued.
 

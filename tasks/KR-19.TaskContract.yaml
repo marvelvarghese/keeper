@@ -1,0 +1,15 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-19
+spec:
+  goal: Search's cursor is sealed, as the cursors of the other lists are.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - tasks/KR-19.TaskContract.yaml
+  doneWhen:
+    - the next pages of a search come with its cursor, as before
+    - a cursor is good only for the search of the workspace that gave it, and anything else answers 422
+    - stage shows a search of more than 20 pages read to its end
+  gates: []

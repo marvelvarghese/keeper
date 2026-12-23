@@ -47,7 +47,8 @@ describe("the query", () => {
     expect(searchWords("a b c d e f g h i j")).toHaveLength(8);
   });
   test("cursors round-trip and refuse what they did not issue", () => {
-    expect(decodeSearchCursor(encodeSearchCursor(60))).toBe(60);
+    for (const offset of [0, 60, 999, 10_000]) expect(decodeSearchCursor(encodeSearchCursor(offset))).toBe(offset);
+    expect(new Set([1, 60, 999, 10_000].map((offset) => encodeSearchCursor(offset).length)).size).toBe(1);
     expect(decodeSearchCursor("nonsense")).toBeNull();
     expect(decodeSearchCursor(btoa(JSON.stringify({ s: -1 })))).toBeNull();
   });
@@ -130,7 +131,11 @@ describe("GET /search", () => {
     expect(second.body.data.nextCursor).toBeNull();
     const all = [...first.body.data.results, ...second.body.data.results].map((r: { page: { id: string } }) => r.page.id);
     expect(new Set(all).size).toBe(23);
-    expect((await search("common", { cursor: "bad" })).status).toBe(422);
+    for (const cursor of ["bad", encodeSearchCursor(20), `${first.body.data.nextCursor as string}x`]) expect((await search("common", { cursor })).status).toBe(422);
+    // Sealed for this workspace's search: it says nothing, and is good nowhere else.
+    expect(cursor).toMatch(/^c1\./);
+    expect(decodeSearchCursor(cursor)).toBeNull();
+    expect((await world.call("GET", `/trash?cursor=${encodeURIComponent(cursor)}`)).status).toBe(422);
   });
 
   test("an empty query finds nothing; an outsider gets 404; a viewer may search", async () => {

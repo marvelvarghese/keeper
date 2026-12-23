@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KW1 — everyone knows | Shipped | KW-1 #200, KW-2 #201 |
 | KW2 — a workspace's rules | Shipped | KW-3 #202, KW-4 #203 |
-| KW3 — less to leak | KW-5 shipped; KW-6 shipped, not tried in a real call | KW-5 #204, KW-6 #207 |
+| KW3 — less to leak | KW-5 shipped; KW-6 shipped, not tried in a real call | KW-5 #204 and #239, KW-6 #207 |
 
 All of it was tried on stage only: nobody can sign in on prod yet (keeper-release,
 KR1). There the deploys and the migrations (650, 660, 670) were checked.
@@ -50,7 +50,12 @@ KR1). There the deploys and the migrations (650, 660, 670) were checked.
   and a social security number. Live, neither the socket nor the store had any
   digit of the card number. **The phone number was only partly hidden live:**
   the audio was cut in its middle and the transcriber misheard it, so
-  "my phone number is 4143" and "0, 1, 2, 3" stayed. Not tried: a real voice, a
+  "my phone number is 4143" and "0, 1, 2, 3" stayed. After #239 (2026-12-23) the
+  same audio and five other readings of it, three of them cut inside the phone
+  number, left no digit of it or of the card in the store; "room 4143" and "12
+  people" stayed. In the slowest, "four one" was seen live until the rest came.
+  That mishearing did not happen again, so the two lines it left are covered by
+  tests only. Not tried: a real voice, a
   language other than English, the desktop app's own transcripts.
 - **KW-6** (#207, 2026-12-23): the app's side only. Recording with a tab's sound
   hands the notice over once, for that meeting and with its link; with the

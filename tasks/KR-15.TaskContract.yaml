@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-15
+spec:
+  goal: A copy made from a template keeps the privacy of the page it was made from, for the person who makes it.
+  affects:
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - specs/epics/keeper-release/design.md
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-15.TaskContract.yaml
+  doneWhen:
+    - a copy of a restricted template, and the pages inside it, open for the person copying and for whoever they share it with
+    - a template under a restricted page, or in a closed or private teamspace, does the same
+    - a copy placed in the same restricted page or teamspace, under pages shared with nobody else, is for the same people
+    - a template open to the workspace makes an open copy, as before
+    - stage shows each of these with throwaway accounts
+  gates: []
