@@ -7,6 +7,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Memorize records your microphone while you record a meeting, to write its transcript.</string>
+	<string>Memorize uses your microphone while you record a meeting, to write its transcript, and while you dictate, to write down what you say.</string>
 </dict>
 </plist>

@@ -3,46 +3,17 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, Mic, Square } from "lucide-react";
-import { NodeSelection, TextSelection } from "prosemirror-state";
-import { yUndoPluginKey } from "y-prosemirror";
-import type { BlockNoteEditor } from "@blocknote/core";
 import type { VocabularyResponse } from "@saas/contracts/meetings";
 import { useFrame } from "@/components/app/frame-context";
 import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { isDesktopApp } from "@/lib/desktop";
-import { Dictation, DICTATION_HINT, dictationText, endsDictationChord, isDictationChord, joined, type DictationState } from "@/lib/dictation";
+import { Dictation, DICTATION_HINT, dictationText, HoldKeys, type DictationState } from "@/lib/dictation";
+import { insertDictated, type Editor } from "@/lib/dictation-insert";
 import { nativeAudioStatus, tauriBridge } from "@/lib/meetings/native-capture";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/cn";
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Editor = BlockNoteEditor<any, any, any>;
-
-/**
- * Put what was said at the cursor, over what is selected, as one undo step of
- * its own. Where the cursor is on something that holds no text (a picture), or
- * was never put anywhere, it goes in a new line after that, or at the end.
- */
-export function insertDictated(editor: Editor, text: string, placed: boolean): void {
-  const undo = (yUndoPluginKey.getState(editor.prosemirrorState) as { undoManager?: { stopCapturing(): void } } | undefined)?.undoManager;
-  undo?.stopCapturing();
-  editor.transact((tr) => {
-    const at = placed ? tr.selection : TextSelection.atEnd(tr.doc);
-    if (!(at instanceof NodeSelection) && at.$from.parent.inlineContent && at.$to.parent.inlineContent) {
-      const before = at.$from.parent.textBetween(0, at.$from.parentOffset, undefined, "\ufffc");
-      tr.setSelection(at);
-      tr.insertText(joined(before, text), at.from, at.to);
-      tr.scrollIntoView();
-      return;
-    }
-    const block = placed ? editor.getTextCursorPosition().block : editor.document[editor.document.length - 1]!;
-    const [line] = editor.insertBlocks([{ type: "paragraph", content: text }], block, "after");
-    if (line) editor.setTextCursorPosition(line, "end");
-  });
-  undo?.stopCapturing();
-}
 
 /**
  * KY-4: voice typing. A microphone at the foot of the page, and Ctrl+Shift+Space
@@ -102,46 +73,33 @@ function Offered({ editor, root, orgId }: { editor: Editor; root: HTMLElement | 
 
   React.useEffect(() => {
     if (!root) return;
-    let held = false;
+    const keys = new HoldKeys({ start: () => void dictation.current?.start(), stop: () => void dictation.current?.stop() });
     const inPage = () => editor.isFocused();
     const onFocus = () => {
       if (inPage()) placed.current = true;
     };
     const onDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dictation.current?.active) {
-        e.preventDefault();
-        e.stopPropagation();
-        held = false;
-        dictation.current.cancel();
-        return;
+      const escape = e.key === "Escape" && dictation.current?.active;
+      if (escape) {
+        keys.dropped();
+        dictation.current?.cancel();
       }
-      if (!isDictationChord(e) || !(held || inPage())) return;
-      // Held down, it repeats: none of them may write a space.
+      if (!escape && !keys.down(e, inPage())) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.repeat || held) return;
-      held = true;
-      void dictation.current?.start();
     };
-    const letGo = () => {
-      if (!held) return;
-      held = false;
-      void dictation.current?.stop();
-    };
-    const onUp = (e: KeyboardEvent) => {
-      if (endsDictationChord(e)) letGo();
-    };
+    const onUp = (e: KeyboardEvent) => keys.up(e);
+    const onBlur = () => keys.lost();
     onFocus();
     root.addEventListener("focusin", onFocus);
     window.addEventListener("keydown", onDown, true);
     window.addEventListener("keyup", onUp, true);
-    // Another window took the keys: their release is not reported here.
-    window.addEventListener("blur", letGo);
+    window.addEventListener("blur", onBlur);
     return () => {
       root.removeEventListener("focusin", onFocus);
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
-      window.removeEventListener("blur", letGo);
+      window.removeEventListener("blur", onBlur);
     };
   }, [editor, root]);
 
@@ -166,13 +124,13 @@ function Offered({ editor, root, orgId }: { editor: Editor; root: HTMLElement | 
         <button
           type="button"
           aria-label={label}
-          aria-pressed={listening}
-          disabled={state.is === "working"}
+          // Not `disabled`, which would take the focus from who pressed it.
+          aria-disabled={state.is === "working"}
           // The cursor stays where the text is to go.
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => void (listening ? dictation.current?.stop() : dictation.current?.start())}
+          onClick={() => void (state.is === "working" ? undefined : listening ? dictation.current?.stop() : dictation.current?.start())}
           className={cn(
-            "pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-popover text-muted-foreground shadow-sm hover:bg-hover hover:text-foreground disabled:opacity-60",
+            "pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-popover text-muted-foreground shadow-sm hover:bg-hover hover:text-foreground aria-disabled:opacity-60",
             listening && "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive hover:text-destructive-foreground",
           )}
         >

@@ -6,9 +6,9 @@
 //!
 //! | command | does |
 //! |---|---|
-//! | `dictation_start` | open the microphone; refused while a meeting is recorded, or without the model |
-//! | `dictation_stop {language?, terms?}` | let go of it, and answer `{text, cut}`; `text` is empty when nothing was heard |
-//! | `dictation_cancel` | let go of it and drop what was heard |
+//! | `dictation_start` | open the microphone, and answer this dictation's number; refused while a meeting is recorded, or without the model |
+//! | `dictation_stop {number, language?, terms?}` | let go of it, and answer `{text, cut}`; `text` is empty when nothing was heard |
+//! | `dictation_cancel {number}` | let go of it and drop what was heard |
 //!
 //! They fail with a code the page knows: `recording`, `no-model`, `busy`,
 //! `not-running`, `no-microphone`, `engine-failed`.
@@ -34,7 +34,7 @@ async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + S
 }
 
 #[tauri::command]
-pub async fn dictation_start(state: State<'_, AudioState>) -> Result<(), String> {
+pub async fn dictation_start(state: State<'_, AudioState>) -> Result<u64, String> {
     let state = state.inner().clone();
     if state.is_recording() {
         return Err("recording".into());
@@ -43,13 +43,13 @@ pub async fn dictation_start(state: State<'_, AudioState>) -> Result<(), String>
         return Err("no-model".into());
     }
     blocking(move || {
-        state.0.dictation.start().map_err(code)?;
+        let number = state.0.dictation.start().map_err(code)?;
         // A recording may have started while the system asked for the microphone.
         if state.is_recording() {
-            state.0.dictation.cancel();
+            state.0.dictation.cancel(Some(number));
             return Err("recording".into());
         }
-        Ok(())
+        Ok(number)
     })
     .await
 }
@@ -57,6 +57,7 @@ pub async fn dictation_start(state: State<'_, AudioState>) -> Result<(), String>
 #[tauri::command]
 pub async fn dictation_stop(
     state: State<'_, AudioState>,
+    number: u64,
     language: Option<String>,
     terms: Option<Vec<String>>,
 ) -> Result<Dictated, String> {
@@ -64,11 +65,16 @@ pub async fn dictation_stop(
     let language = whisper_language(language.as_deref());
     let mut terms = terms.unwrap_or_default();
     terms.truncate(MAX_TERMS);
-    blocking(move || state.0.dictation.stop(language.as_deref(), &terms).map_err(code)).await
+    blocking(move || match state.0.dictation.stop(Some(number), language.as_deref(), &terms) {
+        // A meeting began to be recorded: it has the microphone now.
+        Err(DictationError::NotRunning) if state.is_recording() => Err("recording".into()),
+        said => said.map_err(code),
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn dictation_cancel(state: State<'_, AudioState>) -> Result<bool, String> {
+pub async fn dictation_cancel(state: State<'_, AudioState>, number: u64) -> Result<bool, String> {
     let state = state.inner().clone();
-    blocking(move || Ok(state.0.dictation.cancel())).await
+    blocking(move || Ok(state.0.dictation.cancel(Some(number)))).await
 }

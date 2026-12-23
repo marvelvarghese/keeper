@@ -62,10 +62,16 @@ one undo step.
   and the chat do not take it.
 - **It is Ctrl+Shift+Space on a Mac too**: a page is not told when a key held
   with ⌘ is let go.
-- **Two minutes at most**, then what was said is written.
+- **Two minutes at most**, then what was said is written. The plan's "within two
+  seconds" holds for a sentence or two: 38 seconds of speech took 5.3 in the
+  container.
+- **Closing the window ends a dictation**, and nothing is written.
+- **Selected table cells are not replaced**: the words go in a line after the table.
 - **The model is asked for, not fetched**: without it the page points to Settings.
 
 A person must still check on a Mac and on a Windows machine: the system asks for
 the microphone the first time; hold, speak, let go writes the words; a second
 language; Bluetooth headphones; that a meeting being recorded refuses it; and
-that Keeper does not take it for a call.
+that Keeper does not take it for a call. On the Mac also: refuse the microphone,
+and see that Keeper says so and not "Nothing heard"; and press Record while
+holding the shortcut, and see that only the recording has the microphone.
