@@ -1,10 +1,13 @@
 import {
   FILE_MAX_BYTES,
+  FILE_URL_PREFIX,
   FILE_URL_TTL_SECONDS,
   PAGE_ERROR_CODES,
+  type DeleteFilesResponse,
   type FileKind,
 } from "@saas/contracts/pages";
 import type { Uuid } from "@saas/db/ids";
+import { selectWhereIn } from "@saas/db/d1";
 import { withheldSnapshotFiles } from "@saas/db/meetings";
 import { effectiveActorId, isPageAllowedForAgent } from "../agent-scope.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
@@ -12,7 +15,9 @@ import { signFileUrl, verifyFileUrlSignature } from "../files/signing.js";
 import type { FileStoreRange } from "../files/store.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { filePublicId, orgPublicId, parseFilePublicId, parseOrgPublicId } from "../ids.js";
+import { takePicturesOut } from "../doc/merge.js";
+import { roomBroadcast, roomSaved } from "../room-broadcast.js";
+import { filePublicId, orgPublicId, pagePublicId, parseFilePublicId, parseOrgPublicId } from "../ids.js";
 import { toPublicFile } from "../present.js";
 import {
   appendFileEvent,
@@ -348,7 +353,7 @@ export async function handleGetFile(ctx: RouteContext, fileId: Uuid): Promise<Re
 const DELETE_FILES_MAX = 100;
 
 /** Only meetings-worker asks, over its binding, once it has checked who may delete what was recorded. */
-export async function handleDeleteFiles(request: Request, env: Env, requestId: string): Promise<Response> {
+export async function handleDeleteFiles(request: Request, env: Env, requestId: string, execution?: ExecutionContext): Promise<Response> {
   if (!fromMeetingsWorker(request)) return pageNotFound(requestId);
   const store = resolveFileStore(env);
   if (!env.PLATFORM_DB || !store) return unavailable(requestId);
@@ -357,7 +362,9 @@ export async function handleDeleteFiles(request: Request, env: Env, requestId: s
   const orgId = typeof body.orgId === "string" ? parseOrgPublicId(body.orgId) : null;
   const ids = Array.isArray(body.fileIds) && body.fileIds.length <= DELETE_FILES_MAX ? body.fileIds.map((id) => (typeof id === "string" ? parseFilePublicId(id) : null)) : [null];
   if (!orgId || ids.some((id) => id === null)) return validationError(requestId, { body: [`Must be an organization and at most ${DELETE_FILES_MAX} files`] });
-  return withDatabase(env.PLATFORM_DB, requestId, async (repo) => {
+  const by = typeof body.by === "string" ? body.by : null;
+  return withDatabase(env.PLATFORM_DB, requestId, async (repo, executor) => {
+    const homes = await selectWhereIn<{ id: string; page_id: string }>(executor, ids, (list) => `SELECT id, page_id FROM kp_files WHERE org_id = $1 AND id IN (${list})`, [orgId]);
     const keys = await repo.deleteFiles(orgId, ids as Uuid[], new Date());
     if (!keys.ok) return unavailable(requestId);
     // The bytes last: if this fails the same call again takes them.
@@ -366,7 +373,18 @@ export async function handleDeleteFiles(request: Request, env: Env, requestId: s
     } catch {
       return unavailable(requestId);
     }
-    return successResponse({ deleted: ids.length }, requestId);
+    // KY-2: then the blocks of their own page that showed them. The files are gone either way.
+    const urls = new Map<string, Set<string>>();
+    if (by) for (const { id, page_id } of homes) urls.set(page_id, (urls.get(page_id) ?? new Set()).add(`${FILE_URL_PREFIX}${filePublicId(id)}`));
+    for (const [pageId, shown] of urls) {
+      const page = new Request(`https://pages.internal/v1/organizations/${orgPublicId(orgId)}/pages/${pagePublicId(pageId)}/files`);
+      const actor = { subjectId: by!, subjectType: "user", via: "meetings-worker" };
+      const settle = () => roomSaved({ request: page, env, requestId });
+      const taken = await takePicturesOut(executor, { orgId, pageId: pageId as Uuid, urls: shown, actor, settle }, { repo, onApplied: roomBroadcast({ request: page, env, requestId, actor, orgId, execution }) });
+      // Someone kept writing, or storage failed: asked again, it works. A page in the trash, or one that cannot be read, stays as it is.
+      if (!taken.ok && (taken.error === "conflict" || taken.error === "internal")) return unavailable(requestId);
+    }
+    return successResponse({ deleted: ids.length, ...(by ? { outOfPage: true } : {}) } satisfies DeleteFilesResponse, requestId);
   });
 }
 

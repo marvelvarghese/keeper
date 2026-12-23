@@ -63,10 +63,13 @@ export function SlideCard({ orgId, meetingId, slide, editable }: { orgId: string
 
   const remove = async () => {
     try {
-      await client.meetings.deleteSnapshot(orgId, meetingId, slide.id);
+      await client.meetings.deleteSnapshot(orgId, meetingId, slide.id, slide.inNotes === true);
       qc.setQueryData<ListSnapshotsResponse>(qk.snapshots(orgId, meetingId), (data) => data && { snapshots: data.snapshots.filter((s) => s.id !== slide.id) });
     } catch (err) {
-      if ((err as { status?: number } | null)?.status !== 404) return toast("Couldn't delete the slide");
+      const { status, code } = (err ?? {}) as { status?: number; code?: string };
+      // Put in the notes since this list was read: the next question says so.
+      if (code === "snapshot_in_notes") toast("This slide is in the notes now. Delete it again to take it out of there too.");
+      else if (status !== 404) return toast("Couldn't delete the slide");
       void qc.invalidateQueries({ queryKey: qk.snapshots(orgId, meetingId) });
     }
   };
@@ -103,7 +106,7 @@ export function SlideCard({ orgId, meetingId, slide, editable }: { orgId: string
         open={asking}
         onOpenChange={setAsking}
         title={`Delete the slide at ${at}?`}
-        description="It is deleted for everyone and can't be brought back."
+        description={slide.inNotes ? "It is in the notes, and is deleted there too, for everyone. It can't be brought back." : "It is deleted for everyone and can't be brought back."}
         confirmLabel="Delete"
         onConfirm={remove}
       />

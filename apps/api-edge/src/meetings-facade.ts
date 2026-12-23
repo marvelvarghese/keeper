@@ -69,6 +69,10 @@ const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
 const ORG_MEETING_DEVICE_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript\\/device\\/[^/]+$`);
 // KW-2: a link for the people in the meeting.
 const ORG_MEETING_PARTICIPANT_LINK_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/participant-link$`);
+// KX-5: where a recurring meeting is filed.
+const ORG_MEETING_SERIES_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/series$`);
+// KX-4: notes shared with the people who were there.
+const ORG_MEETING_SHARE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/share$`);
 // KW-3: which meetings may be recorded, and what applies to one.
 const ORG_RECORDING_RULES_RE = new RegExp(`^${ORG}\\/recording-rules$`);
 const ORG_RECORDING_RULE_ID_RE = new RegExp(`^${ORG}\\/recording-rules\\/[^/]+$`);
@@ -107,6 +111,8 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TEMPLATES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_TEMPLATE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_PARTICIPANT_LINK_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_MEETING_SERIES_RE, methods: new Set(["GET", "PUT", "DELETE"]) },
+  { pattern: ORG_MEETING_SHARE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_RECORDING_RULES_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_RECORDING_RULE_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_RECORDING_CHECK_RE, methods: new Set(["GET", "POST"]) },
@@ -263,6 +269,7 @@ export async function handleMeetingsRoute(
     // stored, nor replayed to whoever sends the same key. A question to the
     // chat is the member's own words: kept in their conversation only. And a
     // participants' link (KW-2) is told once, and kept nowhere. A draft (KX-2)
-    // is its member's, and this store knows a key by its workspace only.
-  }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_BRIEFS_RE.test(pathname) || isChatQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) || ORG_FOLLOW_UPS_RE.test(pathname) || ORG_FOLLOW_UP_ID_RE.test(pathname) ? { idempotency: "off" } : {});
+    // is its member's, and a share's answer (KX-4) has the maker's invite:
+    // neither is kept.
+  }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_BRIEFS_RE.test(pathname) || isChatQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) || ORG_MEETING_SHARE_RE.test(pathname) || ORG_FOLLOW_UPS_RE.test(pathname) || ORG_FOLLOW_UP_ID_RE.test(pathname) ? { idempotency: "off" } : {});
 }

@@ -20,6 +20,10 @@ import {
   type ListEnhanceRunsResponse,
   type GetTranscriptResponse,
   type ListMeetingsResponse,
+  type RememberSeriesRequest,
+  type SeriesResponse,
+  type ShareMeetingRequest,
+  type ShareMeetingResponse,
   type PublicMeeting,
   type PutDeviceTranscriptRequest,
   type PutDeviceTranscriptResponse,
@@ -214,6 +218,17 @@ export class MeetingsClient {
     return this.transport.request<ActionItemsResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/action-items`, body }, opts);
   }
 
+  /** …/meetings/{id}/series: where this recurring meeting is filed (KX-5). `remember` keeps where this one is, with whether the member was told that others can read there; `forget` drops it. */
+  series(orgId: string, meetingId: string, action: "read" | "forget" | { remember: RememberSeriesRequest } = "read", opts: RequestOptions = {}): Promise<SeriesResponse> {
+    const method = action === "read" ? "GET" : action === "forget" ? "DELETE" : "PUT";
+    return this.transport.request<SeriesResponse>({ method, path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/series`, ...(typeof action === "object" ? { body: action.remember } : {}) }, opts);
+  }
+
+  /** POST …/meetings/{id}/share: once its page was given to these people, says so, and whether guests read the transcript (KX-4). */
+  share(orgId: string, meetingId: string, body: ShareMeetingRequest, opts: RequestOptions = {}): Promise<ShareMeetingResponse> {
+    return this.transport.request<ShareMeetingResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/share`, body }, opts);
+  }
+
   /** POST …/about-me-draft: writes a first About me from the member's own meetings. 503 without a notes model (KE-8). */
   draftAboutMe(orgId: string, opts: RequestOptions = {}): Promise<AboutMeDraftResponse> {
     return this.transport.request<AboutMeDraftResponse>({ method: "POST", path: `${orgPath(orgId)}/about-me-draft`, body: {} }, opts);
@@ -343,9 +358,13 @@ export class MeetingsClient {
     return this.transport.request<ListSnapshotsResponse>({ method: "GET", path: `${meetingPath(orgId, meetingId)}/snapshots` }, opts);
   }
 
-  /** DELETE …/meetings/:meetingId/snapshots/:snapshotId — the picture and its file, for good. */
-  deleteSnapshot(orgId: string, meetingId: string, snapshotId: string, opts: RequestOptions = {}): Promise<DeleteSnapshotResponse> {
-    return this.transport.request<DeleteSnapshotResponse>({ method: "DELETE", path: `${meetingPath(orgId, meetingId)}/snapshots/${encodeURIComponent(snapshotId)}` }, opts);
+  /**
+   * DELETE …/meetings/:meetingId/snapshots/:snapshotId — the picture and its
+   * file, for good. 409 `snapshot_in_notes` when the meeting's page shows it,
+   * unless `fromNotes` says to take it out of there too (KY-2).
+   */
+  deleteSnapshot(orgId: string, meetingId: string, snapshotId: string, fromNotes = false, opts: RequestOptions = {}): Promise<DeleteSnapshotResponse> {
+    return this.transport.request<DeleteSnapshotResponse>({ method: "DELETE", path: `${meetingPath(orgId, meetingId)}/snapshots/${encodeURIComponent(snapshotId)}${fromNotes ? "?notes=1" : ""}` }, opts);
   }
 
   /** PUT …/meetings/:meetingId/speakers/:key — name a speaker in the whole transcript (KV-4); null takes the name away. */

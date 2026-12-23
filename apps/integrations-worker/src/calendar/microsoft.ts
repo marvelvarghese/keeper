@@ -42,6 +42,7 @@ export const MICROSOFT_EVENTS_MAX_PAGES = 3;
 
 const EVENT_FIELDS = [
   "id",
+  "seriesMasterId",
   "subject",
   "start",
   "end",
@@ -103,6 +104,8 @@ interface GraphAddress {
 
 export interface GraphEvent {
   id?: string;
+  /** On an occurrence or an exception: the series' id. */
+  seriesMasterId?: string | null;
   subject?: string | null;
   start?: GraphTime;
   end?: GraphTime;
@@ -199,6 +202,7 @@ export function mapMicrosoftEvent(e: GraphEvent, accountAddress: string | null):
   return {
     provider: "microsoft",
     id: e.id,
+    seriesId: e.seriesMasterId || null,
     key: calendarEventKey("microsoft", e.id),
     title: e.subject?.trim() || "Untitled event",
     startsAt,

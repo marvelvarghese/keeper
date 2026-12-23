@@ -438,6 +438,25 @@ Who reads the list is who reads the transcript. Where a workspace keeps that to
 who recorded, pages-worker also withholds the file and leaves it out of exports
 (`withheldSnapshotFiles`), unless the picture is on the page.
 
+**For a model (KY-2).** Enhance is given the 20 slides that were on screen
+longest, after the images of the member's own notes, each under its number and
+moment, and places one by writing `[[slide 3]]`. `src/enhance/slides.ts` makes
+that an image block of the page's own file and drops numbers it did not give.
+What the model wrote itself that would load from an address becomes words, and
+so does a link whose address is in neither the notes nor the transcript: a
+slide can say anything. At most 20 pictures go in one request, the member's
+images first; refused, they are left out, the slides before the others. The chat has
+`look_at_slides`, as closed as `read_transcript`; its pictures are kept with the
+step, so one step holds 1.2 MB of them at most. Both read the bytes from the
+bucket itself (`src/snapshots/pictures.ts`), not through pages-worker, and
+neither does where the workspace turned slides off.
+
+A slide on the page leaves it when it is deleted (`?notes=1`; 409
+`snapshot_in_notes` without it), or with its transcript. pages-worker does it
+with the file, in one write (`takePicturesOut`): what is nested under a picture
+stays, and until both are done the row does, for the sweeper. Only the meeting's
+own page is looked at, and one in the trash stays as it is.
+
 ## Numbers hidden (KW-5)
 
 `src/hide-numbers.ts` is a pure function between whoever wrote the speech down

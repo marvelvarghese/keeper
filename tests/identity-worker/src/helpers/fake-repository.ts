@@ -159,6 +159,10 @@ export function createFakeRepository(): IdentityRepository & {
     },
 
     // The limits themselves are tested on the real statement (sign-in-codes.test.ts).
+    async codesRefused() {
+      return { ok: true, value: null };
+    },
+
     async loginPaused() {
       return { ok: true, value: false };
     },

@@ -1,5 +1,6 @@
 import type { MeetingEventBy } from "./events.js";
 import type { FinalPassRepository } from "./final-pass.js";
+import type { MeetingSharingRepository } from "./sharing.js";
 import type { SpokenNamesRepository } from "./spoken-names.js";
 import type { TranscriptRepository } from "./transcripts.js";
 import type { Uuid } from "../ids/index.js";
@@ -50,6 +51,10 @@ export interface Meeting {
   participantStopped: boolean;
   /** KW-4: its transcript is for its maker and its recorder alone. */
   transcriptPrivate: boolean;
+  /** KX-4: guests of the page may read its transcript, unless `transcriptPrivate`. */
+  transcriptForGuests: boolean;
+  /** KT-5: the workspace takes guests now. */
+  guestsAllowed: boolean;
   /**
    * The calendar event the meeting was made from (KG-15), parsed from
    * `kg_meetings.calendar_event`; null for other meetings. Its shape is the
@@ -450,7 +455,7 @@ export interface UpdateMeetingTemplateInput {
   now: Date;
 }
 
-export interface MeetingsRepository extends TranscriptRepository, FinalPassRepository, SpokenNamesRepository {
+export interface MeetingsRepository extends TranscriptRepository, FinalPassRepository, SpokenNamesRepository, MeetingSharingRepository {
   /**
    * Insert a meeting in state `idle` for a live page of the organization.
    * `conflict/page` when the page is not live in the organization,

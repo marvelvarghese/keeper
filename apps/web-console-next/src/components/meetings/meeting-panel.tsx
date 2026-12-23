@@ -1269,7 +1269,7 @@ function DeleteTranscript({ orgId, meeting, onDeleted }: { orgId: string; meetin
         open={asking}
         onOpenChange={setAsking}
         title="Delete this transcript?"
-        description="It is deleted for everyone and can't be brought back, and so are the slides kept with it. The page and its notes stay."
+        description="It is deleted for everyone and can't be brought back, and so are the slides kept with it, also those in the notes. The page and the rest of its notes stay."
         confirmLabel="Delete"
         onConfirm={remove}
       />

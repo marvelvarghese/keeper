@@ -97,6 +97,8 @@ export const qk = {
   enhanceRuns: (orgId: string, meetingId: string) => ["meetings", orgId, "enhance-runs", meetingId] as const,
   /** The workspace's meeting templates, built-ins first (KG-8). */
   meetingTemplates: (orgId: string) => ["meetings", orgId, "templates"] as const,
+  /** KX-5: where a recurring meeting is filed, asked again when its page is somewhere else. */
+  meetingSeries: (orgId: string, meetingId: string, place: string) => ["meetings", orgId, "series", meetingId, place] as const,
   /** KG-15: the member's meeting for a calendar event (`provider:eventId`). */
   meetingByCalendarEvent: (orgId: string, key: string) => ["meetings", orgId, "calendar-event", key] as const,
   /** KG-28: the member's day (YYYY-MM-DD), keyed by the events it was asked with. */

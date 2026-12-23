@@ -478,6 +478,11 @@ describe("KG-16 Microsoft 365", () => {
 describe("mapMicrosoftEvent", () => {
   const map = (over: Partial<GraphEvent>, me: string | null = "ada@contoso.test") => mapMicrosoftEvent({ ...SYNC, ...over }, me);
 
+  it("says which series it is one of (KX-5)", () => {
+    expect(map({ seriesMasterId: "weekly" })?.seriesId).toBe("weekly");
+    expect(map({ seriesMasterId: null })?.seriesId).toBeNull();
+  });
+
   it("skips cancelled events, statuses with nobody invited, and times it cannot read", () => {
     expect(map({ isCancelled: true })).toBeNull();
     expect(map({ attendees: [], showAs: "oof" })).toBeNull();

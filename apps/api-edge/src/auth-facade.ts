@@ -3,14 +3,17 @@ import { isAllowedOrigin } from "./cors";
 import { errorResponse } from "./http";
 import { replayOrExecute } from "./idempotency";
 import { cacheApiStore, bearerToken } from "./actor-cache";
+import { clientNetwork } from "./rate-limit";
+import { CLIENT_NETWORK_HEADER } from "@saas/contracts/auth";
 
+const LOGIN_START_PATH = "/v1/auth/login/start";
 const LOGOUT_PATH = "/v1/auth/logout";
 const DELEGATE_PATH = "/v1/auth/sessions/delegate";
 // KU-8: end a session made for an app.
 const SESSION_RE = /^\/v1\/auth\/sessions\/(?!delegate$)[^/]+$/;
 
 const AUTH_ROUTES: Record<string, string> = {
-  "/v1/auth/login/start": "POST",
+  [LOGIN_START_PATH]: "POST",
   "/v1/auth/login/complete": "POST",
   "/v1/auth/session": "GET",
   "/v1/auth/resolve": "GET",
@@ -123,6 +126,15 @@ export async function handleAuthRoute(
       if (name === "x-request-id") continue;
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
+    }
+
+    // KR-14: identity-worker limits the codes one client network may ask for.
+    // Cloudflare sets the address on every request from outside. One without it
+    // would share a limit with all such, so it is logged: something is wrong.
+    if (pathname === LOGIN_START_PATH) {
+      const ip = request.headers.get("CF-Connecting-IP");
+      if (!ip) console.warn(JSON.stringify({ level: "warn", msg: "auth.login_start.no_client_address", requestId }));
+      headers.set(CLIENT_NETWORK_HEADER, clientNetwork(ip ?? "unknown"));
     }
 
     const url = new URL(request.url);

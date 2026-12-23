@@ -299,6 +299,15 @@ describe("the images in the request", () => {
     const { sent, model } = client(refused(400), answer);
     expect((await model.write(input)).markdown).toBe("Notes");
     expect(sent[1]!.messages[0]!.content).toBe("the meeting");
+    // KY-2: the slides go first, and what was written says it saw none.
+    const slide = { label: "Slide 1", slide: true, mediaType: "image/webp" as const, bytes: PNG };
+    const both = client(refused(400), answer);
+    expect(await both.model.write({ ...input, images: [...input.images, slide] })).toMatchObject({ markdown: "Notes", withoutSlides: true });
+    expect(JSON.stringify(both.sent[1]!.messages[0]!.content)).toMatch(/Image 1/);
+    expect(JSON.stringify(both.sent[1]!.messages[0]!.content)).not.toMatch(/Slide 1/);
+    const neither = client(refused(400), refused(400), answer);
+    expect(await neither.model.write({ ...input, images: [...input.images, slide] })).toMatchObject({ withoutSlides: true });
+    expect(neither.sent[2]!.messages[0]!.content).toBe("the meeting");
     const other = client(refused(500), answer);
     await expect(other.model.write(input)).rejects.toMatchObject({ code: "provider_error" });
     expect(other.sent).toHaveLength(1);

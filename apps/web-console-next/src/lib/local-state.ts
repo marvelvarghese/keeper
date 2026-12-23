@@ -119,6 +119,16 @@ export function writeRecordingConsent(orgId: string): void {
   write("localStorage", key(`recording-consent-2.${orgId}`), "1");
 }
 
+// --- A recurring meeting's place, not wanted for the others (KX-5) -----------
+
+export function readSeriesDeclined(orgId: string, seriesId: string, placeId: string): boolean {
+  return read("localStorage", key(`series-declined.${orgId}.${seriesId}`)) === placeId;
+}
+
+export function writeSeriesDeclined(orgId: string, seriesId: string, placeId: string): void {
+  write("localStorage", key(`series-declined.${orgId}.${seriesId}`), placeId);
+}
+
 // --- Which notes a meeting page shows (KP-16) -------------------------------
 // "enhanced" or "mine", per meeting; Enhance sets it back to "enhanced".
 

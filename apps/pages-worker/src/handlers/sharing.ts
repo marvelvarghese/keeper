@@ -349,6 +349,7 @@ export async function handlePutGrant(
   if (typeof principal === "string") fields.principal = [principal];
   if (!isRole(body.role))
     fields.role = [`Must be one of ${ACCESS_ROLES.join(", ")}`];
+  if (body.onlyRaise !== undefined && typeof body.onlyRaise !== "boolean") fields.onlyRaise = ["Must be a boolean"];
   if (Object.keys(fields).length > 0) return validationError(requestId, fields);
   const p = principal as GrantPrincipal;
   const role = body.role as AccessRole;
@@ -413,6 +414,7 @@ export async function handlePutGrant(
     const refused = await refusedBySetting(executor, ctx, "guestsAllowed");
     if (refused && !(refused.status === 403 && (await hasAtLeast(executor, orgId, pageId, storedPrincipal(p), role)))) return refused;
   }
+  const now = new Date();
   const written = await createSharingRepository(executor).putGrant({
     id: crypto.randomUUID(),
     orgId,
@@ -420,7 +422,8 @@ export async function handlePutGrant(
     principal: storedPrincipal(p),
     role,
     actor: actor.subjectId,
-    at: new Date(),
+    at: now,
+    ...(body.onlyRaise === true ? { onlyRaise: true } : {}),
   });
   // Turned off since it was checked above.
   if (!written.ok && written.error.kind === "conflict" && "email" in p) {
@@ -433,6 +436,10 @@ export async function handlePutGrant(
       : written.error.kind === "conflict"
         ? keepsHolder(requestId)
         : unavailable(requestId);
+  // KX-4: they had as much already: nothing changed, so nothing is said or sent.
+  if (body.onlyRaise === true && written.value.updatedAt.getTime() !== now.getTime()) {
+    return successResponse({ grant: { ...toEntry({ ...written.value, depth: 0, pageTitle: at.page.title }) } } satisfies PutGrantResponse, requestId, 200);
+  }
   await appendPageEvent(
     executor,
     ctx,
