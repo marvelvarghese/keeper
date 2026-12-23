@@ -177,6 +177,9 @@ export interface ListMeetingsParams {
   to?: Date;
 }
 
+/** KG-31: what deciding who sees a meeting, and where a page of the list ends, needs. */
+export type MeetingRef = Pick<Meeting, "id" | "pageId" | "createdAt">;
+
 export interface MeetingsPage {
   items: Meeting[];
   nextCursor: MeetingTimeCursor | null;
@@ -437,6 +440,10 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   getMeetingByCalendarEvent(orgId: Uuid, actor: string, key: string): Promise<MeetingsResult<Meeting>>;
   /** Newest first; meetings whose page is trashed or gone are left out. */
   listMeetings(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<MeetingsPage>>;
+  /** KG-31: the same list as ids only, to read thousands of; `more` when it goes on. */
+  listMeetingRefs(orgId: Uuid, params: ListMeetingsParams): Promise<MeetingsResult<{ items: MeetingRef[]; more: boolean }>>;
+  /** These meetings in the list's order, without those whose page is trashed or gone. */
+  listMeetingsByIds(orgId: Uuid, ids: readonly string[]): Promise<MeetingsResult<Meeting[]>>;
 
   // ── Settings (KG-25) ──
   /** The member's settings; the defaults when they have changed none. */
