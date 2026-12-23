@@ -11,6 +11,7 @@ import { appName } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 import { isCall, noticeText, offersNotice, withOthers } from "@/lib/meetings/notice";
 import { useMeetingPrefs } from "./use-meeting-prefs";
+import { useParticipantLink } from "./use-participant-link";
 
 /**
  * KW-1: while recording with others, a text to paste for them. It stays after
@@ -32,26 +33,30 @@ export function RecordingNotice({
   const { toast } = useToast();
   const prefs = useMeetingPrefs(orgId);
   const [closed, setClosed] = React.useState(false);
-  const [copied, setCopied] = React.useState(false);
+  // The text copied, so a link that comes later is offered to be copied again.
+  const [copiedText, setCopied] = React.useState<string | null>(null);
 
   const others = withOthers({
     call: hearsCall || isCall(meeting.pageId),
     attendees: meeting.calendarEvent?.attendees ?? [],
     myEmail: user?.email,
   });
-  if (closed || prefs.isLoading || !offersNotice(prefs.data, others)) return null;
+  const offered = !closed && !prefs.isLoading && offersNotice(prefs.data, others);
+  const link = useParticipantLink(orgId, meeting.id, offered);
+  if (!offered) return null;
 
   const text = noticeText({
     workspace: prefs.data?.workspace?.noticeText,
     own: prefs.data?.prefs.noticeText,
     languages: [meeting.language, prefs.data?.prefs.language, navigator.language],
     app: appName(),
-    link: null,
+    link: link.url,
   });
+  const copied = copiedText === text;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      setCopied(text);
     } catch {
       toast("Couldn't copy the notice");
     }
@@ -68,7 +73,7 @@ export function RecordingNotice({
       <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground" dir="auto">
         {text}
       </p>
-      <Button size="sm" variant="secondary" className="mt-2.5" onClick={() => void copy()}>
+      <Button size="sm" variant="secondary" className="mt-2.5" loading={link.loading} onClick={() => void copy()}>
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
         {copied ? "Copied" : "Copy"}
       </Button>

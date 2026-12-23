@@ -25,6 +25,8 @@ export type MeetingEvent =
   | { type: "stop" }
   | { type: "stopped"; state: MeetingState }
   | { type: "stop-failed" }
+  /** KW-2: someone in the meeting stopped it: the recording here is over, whatever it was doing. */
+  | { type: "halted"; state: MeetingState }
   | { type: "polled"; state: MeetingState }
   /** The server's state arrived from elsewhere (a refetch, another tab). */
   | { type: "server"; state: MeetingState };
@@ -59,6 +61,8 @@ export function nextPhase(phase: MeetingPhase, event: MeetingEvent): MeetingPhas
     case "stopped":
       if (phase !== "stopping") return phase;
       return afterStop(event.state);
+    case "halted":
+      return phase === "recording" || phase === "stopping" || phase === "interrupted" ? afterStop(event.state) : phase;
     case "polled":
       if (phase !== "transcribing") return phase;
       return event.state === "ready" ? "ready" : event.state === "failed" ? "failed" : "transcribing";
