@@ -10,6 +10,10 @@ spec:
     - "default/keeper/pages-worker"
     - "default/keeper/pages-worker-tests"
     - "default/keeper/contracts"
+    - "default/keeper/db"
+    - "default/keeper/blocks"
+    - "default/keeper/blocks-tests"
+    - "default/keeper/mcp-worker"
     - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
     - "tasks/KH-2.TaskContract.yaml"
   doneWhen:

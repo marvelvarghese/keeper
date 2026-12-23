@@ -3,6 +3,7 @@
 // caller's workspace whatever the query says; and the pages linking here.
 
 import { SEARCH_MARK_END, SEARCH_MARK_START } from "@saas/contracts/pages";
+import { uuidFromPublicId } from "@saas/db/ids";
 import { buildMatch, decodeSearchCursor, encodeSearchCursor, searchWords } from "@pages-worker/search";
 import { ORG_A, ORG_B, ORG_B_PUBLIC, OUTSIDER, OWNER, VIEWER, createWorld, type World } from "./harness.js";
 
@@ -172,5 +173,69 @@ describe("GET /pages/{id}/backlinks", () => {
     expect((await world.call("GET", `/pages/${target}/backlinks`, { actor: OUTSIDER })).status).toBe(404);
     const theirs = await createPage("Theirs", { actor: OUTSIDER, org: ORG_B_PUBLIC });
     expect((await world.call("GET", `/pages/${theirs}/backlinks`, { actor: OWNER })).status).toBe(404);
+  });
+});
+
+describe("GET /search?only=meetings (KG-32)", () => {
+  type Hit = { page: { id: string; title: string }; snippet: string };
+  const find = async (q: string, actor = OWNER) => {
+    const res = await world.call("GET", `/search?${new URLSearchParams({ q, only: "meetings" })}`, { actor });
+    expect(res.status).toBe(200);
+    return res.body.data as { results: Hit[]; nextCursor: string | null };
+  };
+  const found = async (q: string, actor = OWNER) => (await find(q, actor)).results.map((r) => r.page.title);
+  const uuid = (pageId: string) => uuidFromPublicId(pageId, "pg")!;
+  function hold(pageId: string, org = ORG_A) {
+    world.database.db
+      .prepare(`INSERT INTO kg_meetings (id, org_id, page_id, state, created_by, created_at, updated_at) VALUES (?, ?, ?, 'ready', ?, '2026-12-01', '2026-12-01')`)
+      .run(crypto.randomUUID(), org, uuid(pageId), OWNER.subjectId);
+  }
+  function restrict(pageId: string) {
+    world.database.db.prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, ?, ?, '2026-12-01')`).run(uuid(pageId), ORG_A, OWNER.subjectId);
+    world.database.db
+      .prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'full', ?, '2026-12-01', '2026-12-01')`)
+      .run(crypto.randomUUID(), ORG_A, uuid(pageId), OWNER.subjectId, OWNER.subjectId);
+  }
+
+  test("finds a meeting by its title and its notes, and no other page", async () => {
+    const byTitle = await createPage("Zeppelin review");
+    const byNotes = await createPage("Tuesday");
+    await write(byNotes, [{ type: "paragraph", content: "the zeppelin launch window" }]);
+    await createPage("Zeppelin plan");
+    [byTitle, byNotes].forEach((id) => hold(id));
+    expect(await found("zeppelin")).toEqual(["Zeppelin review", "Tuesday"]);
+    expect((await search("zeppelin")).body.data.results).toHaveLength(3);
+  });
+
+  test("finds one however many ordinary pages match better", async () => {
+    const meeting = await createPage("Tuesday");
+    await write(meeting, [{ type: "paragraph", content: "we also spoke of the zeppelin at some length and of much else besides" }]);
+    hold(meeting);
+    for (let i = 0; i < 65; i++) await createPage("Zeppelin");
+    expect(await found("zeppelin")).toEqual(["Tuesday"]);
+  });
+
+  test("answers the same whether hidden meetings match or not, and never with a cursor", async () => {
+    for (let i = 0; i < 25; i++) hold(await createPage(`Zeppelin open ${i}`));
+    const open = await find("zeppelin", VIEWER);
+    expect([open.results.length, open.nextCursor]).toEqual([20, null]);
+
+    const few = await createPage("Airship");
+    hold(few);
+    const before = await find("airship", VIEWER);
+    expect([before.results.length, before.nextCursor]).toEqual([1, null]);
+    for (let i = 0; i < 70; i++) {
+      const id = await createPage("Airship");
+      hold(id);
+      restrict(id);
+    }
+    const after = await find("airship", VIEWER);
+    expect([after.results.map((r) => r.page.id), after.nextCursor]).toEqual([[few], null]);
+  });
+
+  test("refuses another value, and a cursor", async () => {
+    for (const query of ["only=pages", "only=", `only=meetings&cursor=${encodeSearchCursor(20)}`]) {
+      expect([query, (await world.call("GET", `/search?q=x&${query}`)).status]).toEqual([query, 422]);
+    }
   });
 });

@@ -24,6 +24,7 @@ import type {
 
 interface StoredChallenge extends LoginChallenge {
   codeHash: string;
+  failedAttempts: number;
 }
 
 interface StoredSession extends Session {
@@ -145,6 +146,7 @@ export function createFakeRepository(): IdentityRepository & {
         consumedAt: null,
         createdAt: input.createdAt,
         codeHash: input.codeHash,
+        failedAttempts: 0,
       };
       challenges.set(input.id, challenge);
       return { ok: true, value: challenge };
@@ -156,11 +158,18 @@ export function createFakeRepository(): IdentityRepository & {
       return { ok: true, value: c };
     },
 
+    // The limits themselves are tested on the real statement (sign-in-codes.test.ts).
+    async loginPaused() {
+      return { ok: true, value: false };
+    },
+
     async consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>> {
       const c = challenges.get(id);
-      // As the real one: a miss is "already_consumed", and only the right code hears "expired".
-      if (!c || c.codeHash !== codeHash || c.consumedAt !== null) return { ok: false, error: { kind: "already_consumed" } };
+      if (!c) return { ok: false, error: { kind: "not_found" } };
+      if (c.consumedAt !== null) return { ok: false, error: { kind: "already_consumed" } };
       if (c.expiresAt.getTime() <= consumedAt.getTime()) return { ok: false, error: { kind: "expired" } };
+      if (c.failedAttempts >= 5) return { ok: false, error: { kind: "too_many_tries" } };
+      if (c.codeHash !== codeHash) return { ok: false, error: { kind: "wrong_code", lastTry: ++c.failedAttempts >= 5 } };
       c.consumedAt = consumedAt;
       return { ok: true, value: c };
     },
