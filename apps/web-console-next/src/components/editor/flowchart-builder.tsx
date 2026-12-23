@@ -17,8 +17,9 @@ import {
   type FlowchartModel,
   type FlowShape,
 } from "@/lib/flowchart";
-import { describeDiagramError } from "@/lib/mermaid";
-import { isDarkMode, renderSvg, setDiagramSvg } from "./mermaid-preview";
+import { DIAGRAM_WAIT_MS, describeDiagramError, whenSlow } from "@/lib/mermaid";
+import { renderSvg } from "./diagram-frame";
+import { isDarkMode, setDiagramSvg } from "./mermaid-preview";
 
 /**
  * Build a flowchart without writing Mermaid: steps with a shape and a label,
@@ -294,13 +295,15 @@ function FlowchartPreview({ model }: { model: FlowchartModel }) {
     if (empty || tooLarge) return;
     let alive = true;
     const timer = setTimeout(() => {
-      renderSvg(source, isDarkMode()).then(
+      const drawing = renderSvg(source, isDarkMode());
+      whenSlow(DIAGRAM_WAIT_MS, drawing, () => alive && setError("Still loading the preview."));
+      drawing.then(
         (svg) => {
           if (!alive || !ref.current) return;
           setError(null);
           setDiagramSvg(ref.current, svg);
         },
-        (err: unknown) => alive && setError(describeDiagramError(err)),
+        (err: unknown) => alive && setError(describeDiagramError(err).replace(" Its text is above.", "")),
       );
     }, 200);
     return () => {
