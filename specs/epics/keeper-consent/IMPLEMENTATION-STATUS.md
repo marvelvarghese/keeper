@@ -11,7 +11,10 @@ the code departed from `design.md`.
 
 ## What was verified on stage
 
-Nothing yet: no part of this epic is merged.
+- **KW-1** (#200, 2026-12-23), with a throwaway account: recording a meeting with
+  someone else invited offers the notice, Copy puts it on the clipboard, and
+  Close takes it away. The workspace's and the member's own text, and the notice
+  required for everyone, are saved and read back through the API.
 
 ## Departures from the design
 
