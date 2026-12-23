@@ -5,13 +5,14 @@ import { ArrowUp, Check, ChevronDown, History, Plus, Square, Trash2, X } from "l
 import { CHAT_TEXT_MAX_LENGTH, type ChatScope, type PublicChat } from "@saas/contracts/chat";
 import type { ChatAsk } from "@/components/app/frame-context";
 import { useFrame } from "@/components/app/frame-context";
+import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
 import { usePage } from "@/components/pages/use-pages";
 import { useTeamspaces } from "@/components/teamspaces/use-teamspaces";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/components/ui/toast";
-import { defaultScope, sameScope, suggestions, textOf } from "@/lib/chat/chat";
+import { CHAT_OFF, defaultScope, sameScope, suggestions, textOf } from "@/lib/chat/chat";
 import { cn } from "@/lib/cn";
 import { formatAgo } from "@/lib/relative-time";
 import { sidebarTeamspaces } from "@/lib/teamspaces";
@@ -46,19 +47,32 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
   const online = React.useSyncExternalStore(subscribeOnline, () => navigator.onLine !== false, () => true);
   const scope = chosen ?? chat.chat?.scope ?? defaultScope(pageId);
   const input = React.useRef<HTMLTextAreaElement>(null);
+  const panel = React.useRef<HTMLElement>(null);
   const historyButton = React.useRef<HTMLButtonElement>(null);
   const busy = chat.running || chat.sending !== null;
+  // KW-4: then nothing is asked, and what was answered before can still be read.
+  const off = useMeetingPrefs(orgId).data?.workspace?.aiChat === false;
+  const canAsk = online && !off;
+
+  const focusIn = () => {
+    input.current?.focus();
+    if (document.activeElement !== input.current) panel.current?.focus();
+  };
 
   // Focus comes in with the panel and goes back to what opened it.
   React.useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    input.current?.focus();
+    focusIn();
     return () => before?.focus?.();
   }, []);
+  // The input goes, or stops taking words, and would take the focus with it.
+  React.useEffect(() => {
+    if (!canAsk && (document.activeElement === document.body || document.activeElement === input.current)) panel.current?.focus();
+  }, [canAsk]);
 
   const send = async (words: string, over: ChatScope = scope, fresh = false) => {
     const question = words.trim();
-    if (!question || busy || !online) return;
+    if (!question || busy || !canAsk) return;
     setHistory(false);
     setText("");
     if (!(await chat.ask(question, over, fresh))) setText((cur) => cur || question);
@@ -68,7 +82,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
     chat.open(id);
     setChosen(null);
     setHistory(false);
-    setTimeout(() => input.current?.focus(), 0);
+    setTimeout(focusIn, 0);
   };
 
   // A question asked elsewhere (Ask your meetings) starts a conversation of its own.
@@ -78,7 +92,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
     if (!asked) return;
     onAskTaken();
     setChosen(asked.scope);
-    if (busy || !online) setText(asked.question);
+    if (busy || !canAsk) setText(asked.question);
     else void sendRef.current(asked.question, asked.scope, true);
     // Once for each question: what else it reads is as it was when asked.
   }, [asked]);
@@ -106,12 +120,14 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
 
   return (
     <aside
+      ref={panel}
+      tabIndex={-1}
       aria-label="Chat"
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.defaultPrevented) onClose();
       }}
       className={cn(
-        "flex flex-col bg-background text-sm",
+        "flex flex-col bg-background text-sm outline-none",
         "max-md:fixed max-md:inset-0 max-md:z-50 max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)]",
         "md:max-xl:fixed md:max-xl:inset-y-[10px] md:max-xl:right-[10px] md:max-xl:z-40 md:max-xl:shadow-float",
         "md:w-[380px] md:overflow-hidden md:rounded-[26px] md:border md:border-[var(--card-edge)]",
@@ -167,13 +183,13 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
                   slug={workspace.slug}
                   pageId={pageId}
                   onFollow={onFollow}
-                  retry={i === chat.messages.length - 1 && chat.messages[i - 1] && !busy && online ? () => void send(textOf(chat.messages[i - 1]!)) : null}
+                  retry={i === chat.messages.length - 1 && chat.messages[i - 1] && !busy && canAsk ? () => void send(textOf(chat.messages[i - 1]!)) : null}
                 />
               ),
             )}
             {chat.sending !== null ? <Question text={chat.sending} /> : null}
           </div>
-          {empty && online ? (
+          {empty && canAsk ? (
             <ul className="shrink-0 space-y-1 px-2 pb-2">
               {suggestions(scope).map((s) => (
                 <li key={s}>
@@ -199,19 +215,23 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
           <p role="status" className="px-1 pb-2 text-[13px] text-muted-foreground">
             You&apos;re offline. You can read earlier chats.
           </p>
+        ) : off ? (
+          <p role="status" className="px-1 pb-2 text-[13px] text-muted-foreground">
+            {CHAT_OFF} You can read earlier chats.
+          </p>
         ) : chat.failure ? (
           <p role="alert" className="px-1 pb-2 text-[13px] text-muted-foreground">
             {chat.failure}
           </p>
         ) : null}
-        <div className="rounded-[14px] border border-input bg-background p-1.5 focus-within:border-ring">
+        <div hidden={off && !chat.running} className="rounded-[14px] border border-input bg-background p-1.5 focus-within:border-ring">
           <ScopePicker orgId={orgId} pageId={pageId} scope={scope} onChange={setChosen} />
           <div className="flex items-end gap-1.5">
             <textarea
               ref={input}
               rows={1}
               value={text}
-              disabled={!online}
+              disabled={!canAsk}
               maxLength={CHAT_TEXT_MAX_LENGTH}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -233,7 +253,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
                 type="submit"
                 aria-label="Send"
                 title="Send"
-                disabled={!text.trim() || busy || !online}
+                disabled={!text.trim() || busy || !canAsk}
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40 touch:h-10 touch:w-10"
               >
                 <ArrowUp className="h-4 w-4" aria-hidden />

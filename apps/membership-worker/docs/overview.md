@@ -29,8 +29,28 @@ Owners and admins change roles, invite and remove (policy:
 change or invitation, or change the role of someone who holds it or remove
 them; an admin gets 403 `forbidden`. The policy decides on the action
 alone, so the handlers check the role (`isOrganizationOwner`). An API key for
-an owner is held to the same in identity-worker, and a person let in by domain,
+an owner is held to the same in identity-worker, SCIM removes no owner, and a person let in by domain,
 single sign-on or SCIM gets `viewer` or `builder`, or what they were invited as.
+
+## An API key never holds more than its maker
+
+A key's role is written when it is made, and compared with its maker's each
+time it is read (`packages/db/src/membership/key-roles.ts`, behind
+`listRoleAssignments`, so for every Worker that asks here). When the maker's
+role goes down, in whatever way, the key goes down with it: an owner's key
+works as an admin's once they are an admin. A key at or below the maker's role
+is not touched, and a key gets its role back with its maker. For a key made
+with a key, the person who made the first one counts.
+
+- **Nothing left**: the maker is out of the workspace, or their role has
+  nothing in common with the key's (a `billing_admin`'s viewer key). The key
+  still signs in, and opens nothing.
+- **Billing**: an admin may make a `billing_admin` key, so it goes on while its
+  maker is an admin.
+- **An automation** made with a key is turned off when it runs while the key
+  may not edit, and stays off when the key gets its role back.
+- **A project's key** follows the higher of the maker's role in the workspace
+  and in that project, groups included.
 
 ## Teamspaces (keeper-teams)
 
@@ -93,12 +113,13 @@ admin removing them, takes them out. identity-worker, which answers `Users`, ask
 Worker for who is a member (`POST /v1/internal/membership/members/standing`),
 to add someone (`…/members`, `via: "scim"`, which also brings back a removed
 person, at the role given) and to remove them (`…/members/remove`, the same
-code as removing a member in the app).
+code as removing a member in the app, except that no owner goes).
 
 ## Leaving the workspace
 
 `leaveOrganization` (`packages/db/src/membership/leave.ts`) writes a removal in
-one D1 batch: the member's row, their roles, their groups and the audit
-entries, all or none. Whether they are the only owner is asked inside it, so of
+one D1 batch: the member's row, their roles, their groups, the API keys they
+made (identity's tables, in the same database) and the audit entries, all or
+none. Whether they are the only owner is asked inside it, so of
 two owners removed at once one stays. pages-worker is then told who left, and
 the live rooms check again.

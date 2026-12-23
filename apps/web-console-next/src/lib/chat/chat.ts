@@ -60,12 +60,14 @@ export function suggestions(scope: ChatScope): string[] {
   return ["What did we decide in this week's meetings?", "Which of my tasks are due soon?", "What changed in the last few days?"];
 }
 
+/** KW-4: the workspace's own choice, in Settings. */
+export const CHAT_OFF = "Your workspace has turned AI questions off.";
+
 /** Why a question was not taken. */
 export function sendFailure(err: unknown): string {
   const { code, status } = (err ?? {}) as { code?: unknown; status?: unknown };
   if (code === "llm_not_configured") return "Chat isn't set up for this workspace yet.";
-  // KW-4: the workspace's own choice, in Settings.
-  if (code === "turned_off_by_workspace") return "This workspace has turned AI questions off.";
+  if (code === "turned_off_by_workspace") return CHAT_OFF;
   if (code === "rate_limited" || status === 429) return "That's a lot of questions at once. Try again in a moment.";
   if (code === "chat_busy") return "The last question is still being answered.";
   if (code === "not_found") return "This chat is no longer here. Start a new one.";

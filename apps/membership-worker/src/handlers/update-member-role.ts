@@ -1,10 +1,11 @@
 import type { Env } from "../env.js";
 import type { ActorContext } from "../router.js";
-import type { MembershipRepository } from "@saas/db/membership";
+import type { MembershipRepository, RoleAssignment } from "@saas/db/membership";
 import type { EventsRepository } from "@saas/db/events";
 import { createSqlExecutor } from "@saas/db/d1";
-import { createMembershipRepository } from "@saas/db/membership";
-import { createEventsRepository } from "@saas/db/events";
+import { asUuid } from "@saas/db/ids";
+import { changeOrganizationRole, createMembershipRepository } from "@saas/db/membership";
+import { EVENT_PARAMS, eventWithAuditStatements } from "@saas/db/events";
 import { ORGANIZATION_ROLES } from "@saas/contracts/membership";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { isOrganizationOwner } from "../organization-role.js";
@@ -103,127 +104,60 @@ export async function handleUpdateMemberRole(
     const now = deps?.now ? deps.now() : new Date();
     const genId = deps?.generateId ?? (() => randomHex(16));
 
-    if (executor && "transaction" in executor) {
-      const result = await executor.transaction(async (txExec) => {
-        const txRepo = createMembershipRepository(txExec);
-        const txEventsRepo = createEventsRepository(txExec);
+    if (executor) {
+      const found = await repo.getMemberById(orgUuid, memberUuid);
+      if (!found.ok) return errorResponse("not_found", "Member not found", 404, requestId);
+      const member = found.value;
+      const before = await repo.listRoleAssignments(orgUuid, member.subjectId);
+      if (!before.ok) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+      const answer = (roles: RoleAssignment[]) =>
+        successResponse(
+          {
+            member: {
+              id: memberPublicId(member.id),
+              subjectType: member.subjectType,
+              subjectId: member.subjectId,
+              status: member.status,
+              joinedAt: member.createdAt.toISOString(),
+              roles: roles.map((r) => ({ role: r.role, scopeKind: r.scopeKind })),
+            },
+          },
+          requestId,
+          200,
+        );
+      const orgRoles = before.value.filter((r) => r.scopeKind === "organization");
+      if (orgRoles.length === 1 && orgRoles[0]!.role === role) return answer(before.value);
 
-        const memberResult = await txRepo.getMemberById(orgUuid, memberUuid);
-        if (!memberResult.ok) {
-          return { error: memberResult.error.kind === "removed" ? "removed" as const : "not_found" as const };
-        }
-
-        const member = memberResult.value;
-        const targetRoles = await txRepo.listRoleAssignments(orgUuid, member.subjectId);
-        if (!targetRoles.ok) {
-          return { error: "internal" as const };
-        }
-
-        const orgRoles = targetRoles.value.filter((r) => r.scopeKind === "organization");
-        const alreadyHasExactRole = orgRoles.length === 1 && orgRoles[0]!.role === role;
-        if (alreadyHasExactRole) {
-          return { noop: true, member, roles: targetRoles.value };
-        }
-
-        const isCurrentOwner = orgRoles.some((r) => r.role === "owner");
-        if (isCurrentOwner && !byOwner) return { error: "owners_only" as const };
-        if (isCurrentOwner && role !== "owner") {
-          const ownerCount = await txRepo.countActiveOwners(orgUuid);
-          if (!ownerCount.ok) {
-            return { error: "internal" as const };
-          }
-          if (ownerCount.value <= 1) {
-            return { error: "last_owner" as const };
-          }
-        }
-
-        for (const orgRole of orgRoles) {
-          const revokeResult = await txRepo.revokeRoleAssignment(orgUuid, orgRole.id, now);
-          if (!revokeResult.ok) {
-            throw new Error("role_revocation_failed");
-          }
-        }
-
-        const newAssignment = await txRepo.createRoleAssignment({
-          id: crypto.randomUUID(),
+      const event = {
+        event: {
+          id: genId(),
+          type: "membership.updated",
+          version: 1,
+          source: "membership-worker",
+          occurredAt: now,
+          actorType: actor.subjectType,
+          actorId: actor.subjectId,
           orgId: orgUuid,
-          subjectId: member.subjectId,
-          subjectType: member.subjectType,
-          role,
-          scopeKind: "organization",
-          createdAt: now,
-        });
-
-        if (!newAssignment.ok) {
-          throw new Error("role_assignment_failed");
-        }
-
-        const previousRoles = orgRoles.map((r) => r.role);
-        const eventResult = await txEventsRepo.appendEventWithAudit({
-          event: {
-            id: genId(),
-            type: "membership.updated",
-            version: 1,
-            source: "membership-worker",
-            occurredAt: now,
-            actorType: actor.subjectType,
-            actorId: actor.subjectId,
-            orgId: orgUuid,
-            subjectKind: "member",
-            subjectId: memberUuid,
-            requestId,
-            payload: { memberId: memberPublicId(memberUuid), previousRoles, role },
-          },
-          audit: {
-            id: genId(),
-            category: "membership",
-            description: `Member ${memberPublicId(memberUuid)} role updated to ${role}`,
-          },
-        });
-
-        if (!eventResult.ok) {
-          throw new Error("event_append_failed");
-        }
-
-        const updatedRoles = await txRepo.listRoleAssignments(orgUuid, member.subjectId);
-        return { member, roles: updatedRoles.ok ? updatedRoles.value : [newAssignment.value] };
-      });
-
-      if ("error" in result) {
-        if (result.error === "not_found" || result.error === "removed") {
-          return errorResponse("not_found", "Member not found", 404, requestId);
-        }
-        if (result.error === "owners_only") return ownersOnly(CHANGES_OWNER, requestId);
-        if (result.error === "last_owner") {
-          return errorResponse("precondition_failed", "Cannot change role of the last active owner", 422, requestId);
-        }
-        return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
-      }
-
-      if ("noop" in result && result.noop) {
-        const publicMember = {
-          id: memberPublicId(result.member.id),
-          subjectType: result.member.subjectType,
-          subjectId: result.member.subjectId,
-          status: result.member.status,
-          joinedAt: result.member.createdAt.toISOString(),
-          roles: result.roles.map((r) => ({ role: r.role, scopeKind: r.scopeKind })),
-        };
-        return successResponse({ member: publicMember }, requestId, 200);
-      }
-
-      const publicMember = {
-        id: memberPublicId(result.member!.id),
-        subjectType: result.member!.subjectType,
-        subjectId: result.member!.subjectId,
-        status: result.member!.status,
-        joinedAt: result.member!.createdAt.toISOString(),
-        roles: result.roles!.map((r) => ({ role: r.role, scopeKind: r.scopeKind })),
+          subjectKind: "member",
+          subjectId: memberUuid,
+          requestId,
+          payload: { memberId: memberPublicId(memberUuid), previousRoles: orgRoles.map((r) => r.role), role },
+        },
+        audit: { id: genId(), category: "membership", description: `Member ${memberPublicId(memberUuid)} role updated to ${role}` },
       };
-      return successResponse({ member: publicMember }, requestId, 200);
+      const changed = await changeOrganizationRole(executor, {
+        id: asUuid(crypto.randomUUID()), orgId: orgUuid, subjectId: member.subjectId, role, byOwner, at: now,
+        record: (only) => eventWithAuditStatements(event, only(EVENT_PARAMS + 1)),
+      });
+      if (!changed.ok) return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
+      if (changed.value === "not_a_member") return errorResponse("not_found", "Member not found", 404, requestId);
+      if (changed.value === "owners_only") return ownersOnly(CHANGES_OWNER, requestId);
+      if (changed.value === "last_owner") return errorResponse("precondition_failed", "Cannot change role of the last active owner", 422, requestId);
+      const after = await repo.listRoleAssignments(orgUuid, member.subjectId);
+      return answer(after.ok ? after.value : [{ role, scopeKind: "organization" } as RoleAssignment]);
     }
 
-    // Non-transactional path (unit tests with injected deps)
+    // Unit tests with injected deps
     const memberResult = await repo.getMemberById(orgUuid, memberUuid);
     if (!memberResult.ok) {
       return errorResponse("not_found", "Member not found", 404, requestId);

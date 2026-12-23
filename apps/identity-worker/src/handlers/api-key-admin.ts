@@ -281,6 +281,7 @@ export async function handleCreateApiKey(
         label,
         expiresAt: expiresAt,
         createdBy: actorUuid,
+        makerSubjectId: actor.subjectId,
         createdAt: now,
       });
       if (!keyResult.ok) throw new Error("api_key_create_failed");

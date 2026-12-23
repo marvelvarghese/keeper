@@ -162,8 +162,10 @@ describe("for SCIM", () => {
     ]);
   });
 
-  it("keeps the last owner", async () => {
+  it("keeps an owner, whether or not there is another", async () => {
     expect((await scim("/remove", { subjectId: OWNER })).body.data).toEqual({ outcome: "last_owner" });
+    world.join(usr(6), "owner");
+    for (const subjectId of [OWNER, usr(6)]) expect((await scim("/remove", { subjectId, forget: true })).body.data).toEqual({ outcome: "last_owner" });
     expect(roles(OWNER)).toHaveLength(1);
   });
 

@@ -13,9 +13,19 @@ import { RULE_ACTIONS, RULE_KINDS, ruleWhen, termsText, whenLine, type RuleKind 
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
 import { Field } from "./field";
+import { WorkspaceChoices } from "./workspace-choices";
 
-/** KW-3: which meetings the workspace's people may record, for its owners and admins. */
+/** What the workspace's meetings may do, for its owners and admins: recording (KW-3), and AI and what is kept (KW-4). */
 export function RecordingSection() {
+  return (
+    <div className="space-y-10">
+      <RecordingRules />
+      <WorkspaceChoices />
+    </div>
+  );
+}
+
+function RecordingRules() {
   const { workspace } = useFrame();
   const { client } = useSession();
   const qc = useQueryClient();

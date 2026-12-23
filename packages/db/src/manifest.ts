@@ -589,6 +589,15 @@ export const manifest: MigrationManifest = {
         "Which meetings a workspace lets its people record (kw_rules), and what was confirmed before one was (kw_rule_confirmations) (keeper-consent KW-3)",
     },
     {
+      id: "660_meetings_workspace_ai",
+      context: "meetings",
+      path: "660_meetings_workspace_ai/up.sql",
+      checksum:
+        "3eda72f684e761d9b0c2960b2ef226d3f55246c6a883a9bf25b1bcefe52a4fdb",
+      description:
+        "What AI may do in a workspace and who reads its transcripts (kg_workspace_prefs) (keeper-consent KW-4)",
+    },
+    {
       id: "680_pages_row_fills",
       context: "pages",
       path: "680_pages_row_fills/up.sql",
@@ -641,6 +650,15 @@ export const manifest: MigrationManifest = {
         "e8accef5ac6a0fdd686808ffe6d7452a1da27568befa78ebd4118b66941824d7",
       description:
         "The points written for a member before a meeting (kg_meeting_briefs) (keeper-knowledge KE-6)",
+    },
+    {
+      id: "770_identity_key_makers",
+      context: "identity",
+      path: "770_identity_key_makers/up.sql",
+      checksum:
+        "8640c01226e044b403b8d21ea20c5150a7dcc473eefa844185e04227bcd457c8",
+      description:
+        "Finds the API keys somebody made, to end them when they leave the workspace (keeper-teams KT-7)",
     },
   ],
 };

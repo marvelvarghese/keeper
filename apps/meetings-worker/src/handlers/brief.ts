@@ -50,8 +50,12 @@ export async function handleMeetingBrief(ctx: RouteContext): Promise<Response> {
     const briefs = createMeetingBriefsRepository(createSqlExecutor(bindings.db));
     const key: BriefKey = { orgId, member: actor.subjectId, eventKey };
     const hash = await inviteHash(event);
+    // KW-4: with AI notes off, or not known to be on, no model is asked, and
+    // points it wrote before are not shown; they are kept for when it is on.
+    const chosen = await repo.getWorkspacePrefs(orgId);
+    const off = !chosen.ok || !chosen.value.aiNotes;
     const stored = await briefs.get(key);
-    const kept = stored?.inviteHash === hash ? storedPoints(stored.points) : null;
+    const kept = !off && stored?.inviteHash === hash ? storedPoints(stored.points) : null;
     const exceptPageId = typeof body.pageId === "string" ? body.pageId : undefined;
     const asked = await briefSources(bindings.pages, ctx.orgPublicId, actor, requestId, {
       attendees: event.attendees,
@@ -73,8 +77,8 @@ export async function handleMeetingBrief(ctx: RouteContext): Promise<Response> {
       if (content.ok) sources.push({ pageId: m.pageId, title: m.title, date: m.at.slice(0, 10), notes: renderSafeMarkdown(content.value.blocks, { includeBlockIds: false }) });
     }
 
-    let writing = kept === null && stored?.inviteHash === hash && now.getTime() - Date.parse(stored.claimedAt) < WRITING_MS;
-    const model = resolveNotesModel(ctx.env);
+    let writing = !off && kept === null && stored?.inviteHash === hash && now.getTime() - Date.parse(stored.claimedAt) < WRITING_MS;
+    const model = off ? null : resolveNotesModel(ctx.env);
     const written = sources.filter((s) => s.notes.trim() !== "");
     if (kept === null && !writing && model && written.length > 0 && (await briefs.writesSince(orgId, actor.subjectId, new Date(now.getTime() - DAY_MS))) < BRIEF_WRITES_PER_DAY) {
       if (await briefs.claim(key, hash, event.startsAt, now, new Date(now.getTime() - RETRY_MS))) {

@@ -4,6 +4,7 @@
 
 import { executeBatch, type SqlExecutor } from "../d1/executor.js";
 import type { Uuid } from "../ids/index.js";
+import { TRANSCRIPT_PRIVATE } from "./transcripts.js";
 import type { MeetingsResult } from "./types.js";
 
 type Row = Record<string, unknown>;
@@ -14,12 +15,16 @@ export interface MeetingCandidate {
   title: string;
   /** When it happened: when recording started, else when it was made. */
   at: Date;
+  createdBy: string;
+  recordedBy: string | null;
+  /** KW-4: its transcript is for those two alone. */
+  transcriptPrivate: boolean;
 }
 
 /** Characters of a transcript the index keeps: D1's row limit is 2 MB. */
 const INDEX_MAX_CHARS = 450_000;
 
-const CANDIDATE = `m.id AS meeting_id, m.page_id, p.title, COALESCE(m.started_at, m.created_at) AS at`;
+const CANDIDATE = `m.id AS meeting_id, m.page_id, p.title, COALESCE(m.started_at, m.created_at) AS at, m.created_by, m.recorded_by, ${TRANSCRIPT_PRIVATE} AS transcript_private`;
 const DAY = `substr(COALESCE(m.started_at, m.created_at), 1, 10)`;
 /** The meeting's day within the two days bound at `$n` and the next, null for no bound. */
 const inDays = (n: number): string => `($${n} IS NULL OR ${DAY} >= $${n}) AND ($${n + 1} IS NULL OR ${DAY} <= $${n + 1})`;
@@ -32,6 +37,9 @@ function mapCandidate(row: Row): MeetingCandidate {
     pageId: String(row.page_id) as Uuid,
     title: String(row.title ?? ""),
     at: new Date(String(row.at)),
+    createdBy: String(row.created_by),
+    recordedBy: row.recorded_by ? String(row.recorded_by) : null,
+    transcriptPrivate: Number(row.transcript_private) === 1,
   };
 }
 
@@ -67,6 +75,8 @@ export interface MeetingDays {
 export interface MeetingSearch {
   /** KH-2: the meeting and its page, live, by id. Null when there is none. */
   byId(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<MeetingCandidate | null>>;
+  /** Those of the meetings that are there and on a live page. */
+  byIds(orgId: Uuid, meetingIds: readonly string[]): Promise<MeetingsResult<MeetingCandidate[]>>;
   /** KH-2: of these pages, the ones in the teamspace. */
   inTeamspace(orgId: Uuid, pageIds: readonly string[], teamspaceId: Uuid): Promise<MeetingsResult<Set<string>>>;
   /** KH-2: whether the page is in the trash. Ask only about one the member may open. */
@@ -74,7 +84,12 @@ export interface MeetingSearch {
   /** KH-2: the meeting's first lines with one of the terms. Its page must be open to the member: ask first. */
   matchingLines(orgId: Uuid, meetingId: Uuid, terms: readonly string[], limit: number): Promise<MeetingsResult<MatchingLine[]>>;
   /** Meetings whose transcript holds any of the terms, best first. */
-  byTranscript(orgId: Uuid, terms: readonly string[], limit: number, days?: MeetingDays): Promise<MeetingsResult<MeetingCandidate[]>>;
+  /**
+   * With `reader`, only transcripts they may read (KW-4) count towards `limit`,
+   * and where transcripts are kept to their recorders the latest come first:
+   * the usual order weighs words by every transcript there is.
+   */
+  byTranscript(orgId: Uuid, terms: readonly string[], limit: number, days?: MeetingDays, reader?: string): Promise<MeetingsResult<MeetingCandidate[]>>;
   /** Meetings whose page (its title and its notes, enhanced ones included) holds any of the terms, best first. */
   byPage(orgId: Uuid, terms: readonly string[], limit: number, days?: MeetingDays): Promise<MeetingsResult<MeetingCandidate[]>>;
   /** The workspace's latest meetings. */
@@ -98,7 +113,7 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
   }
 
   return {
-    async byTranscript(orgId, terms, limit, days) {
+    async byTranscript(orgId, terms, limit, days, reader) {
       const match = matchAny(orgId, "body", terms);
       if (!match) return { ok: true, value: [] };
       return candidates(
@@ -108,9 +123,10 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
            JOIN kg_meetings m ON m.id = d.meeting_id AND m.org_id = $1
            ${LIVE_PAGE}
           WHERE kg_search_fts MATCH $2 AND ${inDays(4)}
-          ORDER BY bm25(kg_search_fts, 0.0, 1.0), m.id
+            AND ($6 IS NULL OR NOT ${TRANSCRIPT_PRIVATE} OR m.created_by = $6 OR m.recorded_by = $6)
+          ORDER BY CASE WHEN $6 IS NOT NULL AND ${TRANSCRIPT_PRIVATE} THEN 0 ELSE bm25(kg_search_fts, 0.0, 1.0) END, at DESC, m.id
           LIMIT $3`,
-        [orgId, match, limit, days?.from ?? null, days?.to ?? null],
+        [orgId, match, limit, days?.from ?? null, days?.to ?? null, reader ?? null],
       );
     },
 
@@ -133,6 +149,11 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
     async byId(orgId, meetingId) {
       const found = await candidates(`SELECT ${CANDIDATE} FROM kg_meetings m ${LIVE_PAGE} WHERE m.org_id = $1 AND m.id = $2`, [orgId, meetingId]);
       return found.ok ? { ok: true, value: found.value[0] ?? null } : found;
+    },
+
+    async byIds(orgId, meetingIds) {
+      if (meetingIds.length === 0) return { ok: true, value: [] };
+      return candidates(`SELECT ${CANDIDATE} FROM kg_meetings m ${LIVE_PAGE} WHERE m.org_id = $1 AND m.id IN (SELECT value FROM json_each($2))`, [orgId, JSON.stringify(meetingIds)]);
     },
 
     async inTeamspace(orgId, pageIds, teamspaceId) {
