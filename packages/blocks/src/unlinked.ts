@@ -117,6 +117,11 @@ function editsOf(root: Root, source: string): Edit[] {
           // `[Owner]: Sam` is one too. Its words stay, and define nothing.
           edits.push({ from, to, text: `${/^\[(?:\\[^]|[^\]\\])*\]/.exec(whole)?.[0] ?? words(node.label ?? "")}\\: ${words([node.url, node.title ?? ""].join(" ").trim())}` });
           return;
+        case "footnoteDefinition":
+          // It would count for the whole text, whatever piece it is in: a
+          // call takes up what is between its brackets, a backtick too.
+          edits.push({ from, to: from + 1, text: "\\[" });
+          break;
         case "html":
           // A line break in a table is the one a model writes.
           if (/^<br\s{0,3}\/?>$/i.test(whole)) edits.push({ from, to, text: " " });
@@ -184,12 +189,17 @@ function changed(source: string, code: ReadonlyArray<[number, number]>, change: 
   return out + change(source.slice(at));
 }
 
-const ITEM_RE = /^[-*+] /;
+/** An item with something in it: an empty one does not end the paragraph before it. */
+const ITEM_RE = /^[-*+] +[^\s]/;
+/** So does a number, unless what is before it is such a list. */
+const NUMBERED_RE = /^\d{1,9}[.)] +[^\s]/;
+/** The marker of the item a text starts with, or "". */
+const markerOf = (text: string): string => (ITEM_RE.test(text) || NUMBERED_RE.test(text) ? /^\S+ /.exec(text)![0] : "");
 
 /**
  * A text in pieces of about PIECE characters that together are the text, cut
  * where a block ends: before a line at the margin that follows an empty one,
- * and before a list's item. Not inside a fence, as far as can be told by
+ * and before an item of a list. Not inside a fence, as far as can be told by
  * looking: `closed` makes sure.
  */
 function pieces(markdown: string): string[] {
@@ -205,7 +215,7 @@ function pieces(markdown: string): string[] {
     block = "";
   };
   for (const line of markdown.split(/(?<=\n)/)) {
-    if (!fence && block && (empty ? /^\S/.test(line) : ITEM_RE.test(line))) keep();
+    if (!fence && block && (empty ? /^\S/.test(line) : ITEM_RE.test(line) || (NUMBERED_RE.test(line) && NUMBERED_RE.test(block)))) keep();
     block += line;
     empty = line.trim() === "";
     const mark = /^[ \t]*(?:[-*+][ \t]+)?(```|~~~)/.exec(line)?.[1];
@@ -215,10 +225,23 @@ function pieces(markdown: string): string[] {
   return out;
 }
 
+/** One block of code at the margin, from its fence to the end of it: known without the parser, however long. */
+function isFence(piece: string): boolean {
+  const lines = piece.split("\n");
+  const mark = /^(`{3,}|~{3,})[^`\r]*$/.exec(lines[0]!)?.[1];
+  if (!mark || lines.length < 2 || piece.includes("\r")) return false;
+  const closes = (line: string): boolean => {
+    const end = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+    return end !== undefined && end[0] === mark[0] && end.length >= mark.length;
+  };
+  return lines.findIndex((line, i) => i > 0 && closes(line)) === lines.length - 1;
+}
+
 /** Whether what comes after `text` starts a block of its own, whatever is in `text`. */
 function closed(text: string, next: string): boolean {
+  if (isFence(text.trimEnd())) return true;
   try {
-    const last = parse(`${text}${ITEM_RE.test(next) ? next.slice(0, 2) : ""}zz`).children.at(-1);
+    const last = parse(`${text}${markerOf(next)}zz`).children.at(-1);
     const block = last?.type === "list" ? last.children.at(-1) : last;
     return (last?.type === "list" || last?.type === "paragraph") && block?.position?.start.offset === text.length;
   } catch {
@@ -255,6 +278,7 @@ function flat(piece: string, change: Change): string {
 
 /** One piece with its Markdown kept, or null when it is past what is parsed. */
 function clean(piece: string, change: Change): string | null {
+  if (piece.length > PIECE_MAX && isFence(piece)) return withoutAddresses(piece);
   try {
     let source = piece;
     for (let pass = 0; pass < PASSES; pass++) {
@@ -291,6 +315,8 @@ function clean(piece: string, change: Change): string | null {
 export function withoutLinks(markdown: string, change: Change = (text) => text): string {
   const all = pieces(markdown);
   let out = "";
+  // Whether an item may follow without an empty line between.
+  let open = false;
   for (const [i, piece] of all.entries()) {
     const body = piece.trimEnd();
     const space = piece.slice(body.length);
@@ -300,8 +326,10 @@ export function withoutLinks(markdown: string, change: Change = (text) => text):
     // from the one before: then the whole reads as its pieces do.
     if (text !== null && next !== undefined && !closed(text + space, next)) text = null;
     if (text !== null && i > 0 && /^\s/.test(text)) text = null;
+    const plain = text === null;
     text ??= i > 0 ? flat(body, change).trimStart() : flat(body, change);
-    if (i > 0 && !/\n[ \t\r]*\n[ \t\r]*$/.test(out.slice(-1_000)) && !ITEM_RE.test(text)) out += "\n";
+    if (i > 0 && !(open && markerOf(text) !== "" && markerOf(text) === markerOf(piece)) && !/\n[ \t\r]*\n[ \t\r]*$/.test(out.slice(-1_000))) out += "\n";
+    open = !plain;
     out += text + space;
   }
   return out;

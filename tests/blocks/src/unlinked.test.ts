@@ -144,6 +144,30 @@ test("a long text is cleaned in pieces that read as they did together", () => {
   }
 });
 
+// What the review of the pieces found: read alone each piece was clean, and together they were not.
+const WORDS = "word ".repeat(800);
+test.each([
+  `${WORDS}[click\n* \n](/\\evil.example/a) end`,
+  `${WORDS}![pic\n+ \n](/\\evil.example/p.png) end`,
+  `${WORDS}[click\n+     \r](/\\evil.example/a) end`,
+  `${WORDS}[click\n* [99]\n](/\\evil.example/a) end`,
+  `${WORDS}[click\n2. a\n](/\\evil.example/a) end`,
+  `1. a\n\n${WORDS}[click\n2. a](/\\evil.example/a) end`,
+  ...["[click](/\\evil.example/a)", "![p](/\\evil.example/p.png)", '<img src="/\\evil.example/p.png">', "https&colon;//evil.example/a"].map((x) => `x[^a\`b] ${x} \`\n\n${WORDS}\n\n[^a\`b]: note\n`),
+])("pieces are clean together too (%#)", (text) => {
+  expect(leads(withoutLinks(text, (words) => words.replaceAll("[99]", "")))).toEqual([]);
+});
+
+test("long lists, numbered ones too, and long code keep what they are", () => {
+  const numbered = Array.from({ length: 200 }, (_, i) => `${i + 1}. **Task ${i}** is late\n   and owned by \`usr_${i}\``).join("\n");
+  const code = `Here:\n\n\`\`\`ts\n${"const a = b[0](c) * 2;\n\n- x\n".repeat(500)}\`\`\`\n\nDone`;
+  for (const text of [numbered, code]) {
+    expect(text.length).toBeGreaterThan(9_000);
+    expect(withoutLinks(text)).toBe(text);
+  }
+  expect(withoutLinks(code.replace("- x", "https://evil.example/a"))).toBe(code.replace("- x", "(link left out)"));
+});
+
 test("what is changed outside code is changed again when that shows more", () => {
   const cite = (text: string): string => text.replace(/\[\d\]/g, "");
   expect(withoutLinks("Agreed `[2]`[9]`.", cite)).toBe("Agreed ```.");

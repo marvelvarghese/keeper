@@ -74,7 +74,9 @@ export interface ChatToolPart {
 
 /**
  * Something the answer cites (KH-2). The text says `[n]`; the server numbers
- * only what a tool handed out in this answer, so `n` always has its part.
+ * only what a tool handed out in this answer, so `n` always has its part. That
+ * is of `[n]` as it stands in the text, outside code: `\[2\]` and `[&#50;]`
+ * read as one once parsed and are only words.
  */
 export interface ChatSourcePart {
   type: "source";

@@ -67,8 +67,16 @@ Random texts (over 160,000 short ones, 5,000 long ones) left no link; one such
 search had found that `www.x@host` read as an e-mail address and was linked as a
 web address. Also fixed: a row of many long values went past what one call may
 give (`properties` now picks which to read whole), and a linked row in the trash
-counted as "1 more". A single block over 8,000 characters, such as a very long
-table, loses its formatting, not its words.
+counted as "1 more". A single quote, table or paragraph over 8,000
+characters loses its formatting, not its words.
+
+**Its fourth round** found two ways that pieces, each clean, were not clean
+together: an empty list item does not end the paragraph it was cut from, and a
+footnote defined in one piece changed what was code in another. Footnotes now
+define nothing, a cut is made only before an item with something in it, and long
+numbered lists and code keep their formatting. The random search that ran before
+could not have found either. One that cuts every dozen characters can: over
+100,000 texts it found the old code wrong 33 times and the new code never.
 
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
