@@ -52,7 +52,7 @@ export {
 export type { DocReminder, RemindersRepository, StoredReminder } from "./reminders.js";
 export { REMINDER_MAX_ATTEMPTS, createRemindersRepository, reminderStatements } from "./reminders.js";
 export type { ChainEntry, ChainGrant, GrantRole, GuestSummary, PageGrant, SharedPage, SharingRepository } from "./sharing.js";
-export { createSharingRepository } from "./sharing.js";
+export { createSharingRepository, restrictStatements } from "./sharing.js";
 
 export type { Teamspace, TeamspaceAccess, TeamspaceChanges, TeamspaceDefaultRole, TeamspacesRepository } from "./teamspaces.js";
 export { createTeamspacesRepository } from "./teamspaces.js";

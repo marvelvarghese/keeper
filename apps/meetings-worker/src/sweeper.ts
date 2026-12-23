@@ -15,11 +15,13 @@
 //   6. finished meetings whose notes are due → written (KV-5);
 //   7. transcripts kept as long as was chosen → deleted (KV-6);
 //   8. audio kept for telling speakers apart → the pass asked for again, given
-//      up 24 hours after Stop at the latest, and deleted (KV-8).
+//      up 24 hours after Stop at the latest, and deleted (KV-8);
+//   9. chat answers whose run is gone → failed; the conversations of people
+//      removed from the workspace → deleted (KH-1, risk KH-F).
 
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
+import { createChatRepository, createLiveTranscriptRepository, createMeetingSearch, createMeetingsRepository, createSpeechRepository } from "@saas/db/meetings";
 import { AUTO_NOTES_MIN_SPEECH_MS, AUTO_NOTES_WITHIN_MS, requestAutoNotes } from "./auto-notes.js";
 import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
@@ -41,6 +43,9 @@ export const SWEEP_MAX_NOTES = 20;
 export const SWEEP_MAX_EXPIRED = 50;
 /** A meeting is indexed once nothing about it has changed for this long. */
 export const SWEEP_INDEX_AFTER_MS = 60_000;
+/** Longer than any answer: 13 turns of at most five minutes, each tried three times, never take this long. */
+export const SWEEP_CHAT_STALE_MS = 4 * 60 * 60_000;
+export const SWEEP_MAX_CHATS = 200;
 /** Stop taking new chunks after this much of a run: a cron run is not a queue. */
 export const SWEEP_BUDGET_MS = 60_000;
 
@@ -54,10 +59,11 @@ export interface SweepSummary {
   indexed: number;
   notes: number;
   expired: number;
+  chats: number;
 }
 
 export async function sweep(env: Env, now: () => Date = () => new Date()): Promise<SweepSummary> {
-  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0 };
+  const summary: SweepSummary = { transcribed: 0, deferred: 0, failed: 0, ready: 0, failedMeetings: 0, purged: 0, indexed: 0, notes: 0, expired: 0, chats: 0 };
   if (!env.PLATFORM_DB) return summary;
   const repo = createMeetingsRepository(createSqlExecutor(env.PLATFORM_DB));
   const store = resolveAudioStore(env);
@@ -154,6 +160,12 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
     // eslint-disable-next-line no-console -- structured operational line; an id only
     console.warn(JSON.stringify({ level: "warn", msg: "meetings.index.failed", meetingId }));
   }
+
+  // 9. The chat.
+  const chats = createChatRepository(createSqlExecutor(env.PLATFORM_DB));
+  const stale = await chats.failStale(new Date(now().getTime() - SWEEP_CHAT_STALE_MS));
+  const former = await chats.removeFormerMembers(SWEEP_MAX_CHATS);
+  summary.chats = (stale.ok ? stale.value : 0) + (former.ok ? former.value : 0);
 
   return summary;
 }

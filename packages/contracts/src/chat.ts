@@ -1,0 +1,212 @@
+// The chat over a workspace (keeper-chat KH-1, design §1).
+//
+//   GET    /v1/organizations/{org}/chats                    the member's conversations
+//   POST   /v1/organizations/{org}/chats                    { title?, scope? }
+//   GET    /v1/organizations/{org}/chats/{chat}             it and its messages
+//   PATCH  /v1/organizations/{org}/chats/{chat}             { title?, scope? }
+//   DELETE /v1/organizations/{org}/chats/{chat}
+//   POST   /v1/organizations/{org}/chats/{chat}/messages    { text, scope?, day? } → 202
+//   POST   /v1/organizations/{org}/chats/{chat}/stop
+//   GET    /v1/organizations/{org}/chats/{chat}/live        Upgrade: websocket
+//
+// A conversation is one member's: anyone else, an agent and an API key
+// included, gets 404. A question is a request, checked and counted as any
+// other; the socket only carries the answer, and is authenticated as the live
+// transcript's is (`keeper.v1` and `bearer.<token>` subprotocols).
+
+/** The socket's subprotocol, the live transcript's. */
+export { MEETING_LIVE_PROTOCOL as CHAT_LIVE_PROTOCOL } from "./meetings-live.js";
+
+/** The longest question, in characters. */
+export const CHAT_TEXT_MAX_LENGTH = 8_000;
+export const CHAT_TITLE_MAX_LENGTH = 120;
+/** Steps that may use tools in one answer; the turn after the last must answer. */
+export const CHAT_MAX_STEPS = 12;
+/** Tool calls run in one step: each may cost six of the 32 Worker invocations a step has. */
+export const CHAT_MAX_CALLS_PER_STEP = 3;
+
+/** What a conversation asks over. */
+export type ChatScope =
+  | { kind: "all" }
+  /** `pg_<32 hex>`: this page first. */
+  | { kind: "page"; pageId: string }
+  /** `prj_<32 hex>`: the pages of one teamspace. */
+  | { kind: "teamspace"; teamspaceId: string };
+
+export type ChatMessageRole = "user" | "assistant";
+export type ChatMessageStatus = "running" | "done" | "stopped" | "failed";
+
+/** Why an answer failed. */
+export const CHAT_RUN_ERRORS = [
+  /** The model declined. */
+  "refusal",
+  /** The answer reached the output limit; what was written is kept. */
+  "output_too_long",
+  "rate_limited",
+  "auth_failed",
+  "provider_error",
+  "empty_output",
+  /** The run was cut off more than once and given up. */
+  "interrupted",
+] as const;
+export type ChatRunError = (typeof CHAT_RUN_ERRORS)[number];
+
+export interface ChatTextPart {
+  type: "text";
+  text: string;
+}
+
+/** Something the answer looked at, in the order it did. */
+export interface ChatToolPart {
+  type: "tool";
+  id: string;
+  name: string;
+  /** What it looks for or reads, as the member would say it. */
+  label: string;
+  status: "running" | "done" | "failed";
+}
+
+/** One step of a scripted run (never on prod): what the platform was asked to do in one invocation. */
+export interface ChatTraceStep {
+  step: number;
+  ms: number;
+  /** Tool calls run. */
+  calls: number;
+  /** Requests to other Workers this step made itself; each makes more of its own. */
+  bindingCalls: number;
+  /** The status of each, or the error it threw. */
+  results: string[];
+}
+
+export interface ChatTracePart {
+  type: "trace";
+  steps: ChatTraceStep[];
+}
+
+export type ChatPart = ChatTextPart | ChatToolPart | ChatTracePart;
+
+export interface PublicChatMessage {
+  /** `msg_<32 hex>` */
+  id: string;
+  seq: number;
+  role: ChatMessageRole;
+  parts: ChatPart[];
+  status: ChatMessageStatus;
+  error: ChatRunError | null;
+  tokens: number;
+  createdAt: string;
+}
+
+export interface PublicChat {
+  /** `chat_<32 hex>` */
+  id: string;
+  title: string;
+  scope: ChatScope;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateChatRequest {
+  title?: string;
+  scope?: ChatScope;
+}
+export interface UpdateChatRequest {
+  title?: string;
+  scope?: ChatScope;
+}
+export interface ChatResponse {
+  chat: PublicChat;
+}
+export interface ListChatsResponse {
+  chats: PublicChat[];
+  nextCursor: string | null;
+}
+export interface GetChatResponse {
+  chat: PublicChat;
+  messages: PublicChatMessage[];
+}
+
+/**
+ * A run written in advance, for the platform probe and for checking the tools
+ * where no model key is set. Refused on prod. Its calls run as the member, with
+ * the access they have, exactly as the model's would.
+ */
+export interface ChatScript {
+  steps: Array<{ calls: Array<{ tool: string; input: Record<string, unknown> }> }>;
+  answer: string;
+  /** Pause between the answer's words, to watch it stream. */
+  delayMs?: number;
+  /** Run every call of a step, past CHAT_MAX_CALLS_PER_STEP: the probe's control. */
+  uncapped?: boolean;
+}
+
+export interface SendChatMessageRequest {
+  text: string;
+  /** Changes what the conversation asks over from here on. */
+  scope?: ChatScope;
+  /** The member's own day, YYYY-MM-DD, for "today" and "last week". UTC's without it. */
+  day?: string;
+  script?: ChatScript;
+}
+/** 202: the question, and the answer that is being written. */
+export interface SendChatMessageResponse {
+  question: PublicChatMessage;
+  answer: PublicChatMessage;
+}
+/** False when nothing was running. */
+export interface StopChatResponse {
+  stopped: boolean;
+}
+
+export const CHAT_ERROR_CODES = {
+  /** 503: no model key in this environment. */
+  LLM_NOT_CONFIGURED: "llm_not_configured",
+  /** 409: the last question is still being answered. */
+  CHAT_BUSY: "chat_busy",
+} as const;
+
+// ── The socket, server to client ─────────────────────────────
+// The client sends nothing. A socket opened while an answer runs gets it whole
+// so far, then what is added; so one that dropped just opens another.
+
+/** The answer as it stands: replaces what the client has. The last one has a final status. */
+export interface ChatLiveMessage {
+  type: "message";
+  message: PublicChatMessage;
+}
+/** Text added to the answer's last text part (a new one when the last part is not text). */
+export interface ChatLiveText {
+  type: "text";
+  messageId: string;
+  text: string;
+}
+/** Nothing is running: read the conversation instead. The socket closes. */
+export interface ChatLiveIdle {
+  type: "idle";
+}
+export type ChatLiveServerMessage = ChatLiveMessage | ChatLiveText | ChatLiveIdle;
+
+/** The server closes the socket with this once the answer is over. */
+export const CHAT_LIVE_CLOSE_DONE = 4000;
+
+const PAGE_ID_RE = /^pg_[0-9a-f]{32}$/;
+const PROJECT_ID_RE = /^prj_[0-9a-f]{32}$/;
+
+/** The scope as it came in a request, or null when it is not one. */
+export function parseChatScope(value: unknown): ChatScope | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (raw.kind === "all") return { kind: "all" };
+  if (raw.kind === "page" && typeof raw.pageId === "string" && PAGE_ID_RE.test(raw.pageId)) return { kind: "page", pageId: raw.pageId };
+  if (raw.kind === "teamspace" && typeof raw.teamspaceId === "string" && PROJECT_ID_RE.test(raw.teamspaceId)) {
+    return { kind: "teamspace", teamspaceId: raw.teamspaceId };
+  }
+  return null;
+}
+
+/** `parts` with text added, as both ends add it. */
+export function appendChatText(parts: readonly ChatPart[], text: string): ChatPart[] {
+  const last = parts[parts.length - 1];
+  if (last?.type === "text") return [...parts.slice(0, -1), { type: "text", text: last.text + text }];
+  return [...parts, { type: "text", text }];
+}

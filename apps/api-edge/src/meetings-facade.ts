@@ -56,6 +56,14 @@ const ORG_MEETING_DEVICE_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\
 // KG-6.
 const ORG_MEETING_LIVE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/live$`);
 
+// KH-1: the chat. A member's conversations, a question to one, Stop, and the
+// socket its answer comes on (meetings-live.ts, as the live transcript's).
+const ORG_CHATS_RE = new RegExp(`^${ORG}\\/chats$`);
+const ORG_CHAT_ID_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+$`);
+const ORG_CHAT_MESSAGES_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/messages$`);
+const ORG_CHAT_STOP_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/stop$`);
+const ORG_CHAT_LIVE_RE = new RegExp(`^${ORG}\\/chats\\/[^/]+\\/live$`);
+
 /** Each route with the methods meetings-worker answers on it. */
 const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> = [
   { pattern: ORG_MEETINGS_RE, methods: new Set(["GET", "POST"]) },
@@ -80,6 +88,11 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_IMPORTS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_TODO_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
   { pattern: ORG_MEETING_EVENT_PREFS_RE, methods: new Set(["PUT"]) },
+  { pattern: ORG_CHATS_RE, methods: new Set(["GET", "POST"]) },
+  { pattern: ORG_CHAT_ID_RE, methods: new Set(["GET", "PATCH", "DELETE"]) },
+  { pattern: ORG_CHAT_MESSAGES_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_CHAT_STOP_RE, methods: new Set(["POST"]) },
+  { pattern: ORG_CHAT_LIVE_RE, methods: new Set(["GET"]) },
 ];
 
 const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms", "x-meeting-names"];
@@ -110,9 +123,21 @@ export function isMeetingLive(pathname: string, method: string): boolean {
   return method === "GET" && ORG_MEETING_LIVE_RE.test(pathname);
 }
 
+/** A question to the chat (KH-1): several LLM calls each. */
+export function isChatQuestion(pathname: string, method: string): boolean {
+  return method === "POST" && ORG_CHAT_MESSAGES_RE.test(pathname);
+}
+
+/** The chat's socket (KH-1). */
+export function isChatLive(pathname: string, method: string): boolean {
+  return method === "GET" && ORG_CHAT_LIVE_RE.test(pathname);
+}
+
 /** The rate-limit family a meetings request is counted under. */
 export function meetingsRouteFamily(pathname: string, method: string): RouteFamily {
   if (isMeetingLive(pathname, method)) return "meetings_live";
+  if (isChatLive(pathname, method)) return "chat_live";
+  if (isChatQuestion(pathname, method)) return "chat_ask";
   if (isMeetingAudioUpload(pathname, method)) return "meetings_audio";
   if (isMeetingEnhance(pathname, method) || isMeetingQuestion(pathname, method)) return "meetings_enhance";
   return "meetings";
@@ -129,6 +154,7 @@ export async function handleMeetingsRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
   if (isMeetingLive(pathname, request.method)) return handleMeetingLive(request, env, requestId, pathname);
+  if (isChatLive(pathname, request.method)) return handleMeetingLive(request, env, requestId, pathname, undefined, "chat_live");
   const audioUpload = isMeetingAudioUpload(pathname, request.method);
 
   // Creating a meeting is an unsafe POST that makes a page: it keeps the
@@ -189,6 +215,7 @@ export async function handleMeetingsRoute(
       return errorResponse("internal_error", "Meetings service unavailable", 503, requestId);
     }
     // An answer is written from what this member may open now: it is never
-    // stored, nor replayed to whoever sends the same key.
-  }, isMeetingQuestion(pathname, request.method) ? { idempotency: "off" } : {});
+    // stored, nor replayed to whoever sends the same key. A question to the
+    // chat is the member's own words: kept in their conversation only.
+  }, isMeetingQuestion(pathname, request.method) || isChatQuestion(pathname, request.method) ? { idempotency: "off" } : {});
 }
