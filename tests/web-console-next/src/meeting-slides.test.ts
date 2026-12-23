@@ -1,4 +1,5 @@
 // KY-1: which moments of a shared tab are slides, what is said of it, and how they go up.
+import { readFileSync } from "node:fs";
 import { slideRefusal, SlideQueue, type Slide } from "@/lib/meetings/slide-queue";
 import { fitWithin, hashOf, maySample, SlideWatcher, slidesLine, surfaceOf, THUMB_HEIGHT, THUMB_WIDTH, toGrey, withSlides } from "@/lib/meetings/slides";
 import { noticeText } from "@/lib/meetings/notice";
@@ -60,6 +61,19 @@ describe("which moments are slides", () => {
     expect(first).toBe(0);
     expect(second).toBeGreaterThan(50_000);
   });
+});
+
+/** The table the desktop app's rules are tested on too (keeper-snap, src/rules.rs). */
+it("decides as the desktop app does", () => {
+  const cases = JSON.parse(readFileSync(new URL("../../../apps/desktop/slide-cases.json", import.meta.url), "utf8")) as Array<{ name: string; samples: Array<{ grey: number; boxes: number[][]; hash: string; kept: number | null }> }>;
+  for (const { name, samples } of cases) {
+    const watcher = new SlideWatcher();
+    samples.forEach((look, i) => {
+      const grey = new Uint8Array(THUMB_WIDTH * THUMB_HEIGHT).fill(look.grey);
+      for (const [x, y, w, h, v] of look.boxes as Array<[number, number, number, number, number]>) for (let row = y; row < y + h; row += 1) grey.fill(v, row * THUMB_WIDTH + x, row * THUMB_WIDTH + x + w);
+      expect([name, i, hashOf(grey), watcher.sample(grey, i * 5_000)]).toEqual([name, i, look.hash, look.kept]);
+    });
+  }
 });
 
 describe("the small picture", () => {

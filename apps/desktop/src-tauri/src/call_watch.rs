@@ -220,6 +220,7 @@ pub fn start(app: AppHandle, base: Url, audio: AudioState, watch: Arc<CallWatch>
                 let settings = watch.settings();
                 if !settings.watch {
                     tracker = CallTracker::new();
+                    audio.note_call(None);
                     continue;
                 }
                 let recording = audio.is_recording();
@@ -243,7 +244,10 @@ pub fn start(app: AppHandle, base: Url, audio: AudioState, watch: Arc<CallWatch>
                 } else {
                     calls::call_app(users.iter())
                 };
-                match tracker.observe(now_ms, app_now) {
+                let changed = tracker.observe(now_ms, app_now);
+                // KY-3: whose window may be looked at.
+                audio.note_call(tracker.active().cloned());
+                match changed {
                     Some(CallEvent::Started(call)) => {
                         if !recording {
                             let handle = app.clone();

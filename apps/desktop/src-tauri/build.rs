@@ -51,6 +51,9 @@ fn main() {
             "dictation_start",
             "dictation_stop",
             "dictation_cancel",
+            // KY-3: the slides of the call's window (src/slides.rs).
+            "slides_start",
+            "slides_stop",
         ]),
     ))
     .expect("tauri-build failed")

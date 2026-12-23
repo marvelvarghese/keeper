@@ -45,6 +45,7 @@ import {
 import { recordingRefusal, type RecordingRefusal } from "@/lib/meetings/rules";
 import { deferRecording, isNetworkError, onRecordingRefused, maxPendingSeq, overlayMeeting } from "@/lib/meetings/offline-meeting";
 import { SlideQueue } from "@/lib/meetings/slide-queue";
+import { nativeSlides } from "@/lib/meetings/native-slides";
 import type { SlideCapture } from "@/lib/meetings/slide-capture";
 import type { SlidesState } from "@/lib/meetings/slides";
 import { UploadQueue, type ChunkView, type RecordedChunk } from "@/lib/meetings/upload-queue";
@@ -571,6 +572,27 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       let oneSource = false;
       // KV-9: who Google Meet shows speaking, where the extension is there to say.
       let meetNames: MeetNamesReader | null = null;
+      /** KY-1: where slides go, and what is said when none are kept any more. */
+      const openSlides = () => {
+        const none = (why: Extract<SlidesState, { kind: "none" }>["why"]) => {
+          slideCapture?.stop();
+          setSlides({ kind: "none", why, kept: slideQueue?.kept ?? 0 });
+        };
+        const sending = new SlideQueue(
+          async (slide) => {
+            await client.meetings.addSnapshot(orgId, meetingId, slide.picture, { atMs: slide.atMs, hash: slide.hash }, { idempotencyKey: `slide-${meetingId}-${nonce}-${slide.atMs}` });
+          },
+          {
+            kept: (kept) => {
+              setSlides((now) => (now.kind === "off" ? now : { ...now, kept }));
+              void qc.invalidateQueries({ queryKey: qk.snapshots(orgId, meetingId) });
+            },
+            refused: (why) => none(why === "over" ? "refused" : why),
+          },
+          () => browserOnline() && !mustGoFirst(outboxFor(orgId), meetingId),
+        );
+        return { queue: sending, none };
+      };
       const sources = () => (oneSource ? { oneSource: true as const } : {});
       if (nativeNow && bridge) {
         // Native (KG-11): the shell captures and chunks; its chunks join the queue.
@@ -615,6 +637,17 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         recorder = { start: () => undefined, stop: () => started.stop() };
         tabAudio = started.hasSystemAudio;
         oneSource = !tabAudio;
+        // KY-3: of the call's window, where the shell offers it.
+        if (shareTab && keepSlides && nativeNow.slides) {
+          const { queue: sending, none } = openSlides();
+          slideQueue = sending;
+          slideCapture = nativeSlides(bridge, meetingId, {
+            slide: (slide) => sending.add(slide),
+            window: (there) => setSlides((now) => (now.kind === "on" ? { kind: "on", kept: now.kept, looking: !there } : now)),
+            over: none,
+          });
+          setSlides({ kind: "on", kept: 0, looking: true });
+        }
         // Screen Recording may have been granted (or refused) just now.
         void nativeAudioStatus(bridge).then((fresh) => {
           if (fresh) setNativeStatus(fresh);
@@ -648,23 +681,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           onError: () => toast("A part of the recording failed. Recording goes on."),
         });
         if (shareTab && keepSlides) {
-          const none = (why: Extract<SlidesState, { kind: "none" }>["why"]) => {
-            slideCapture?.stop();
-            setSlides({ kind: "none", why, kept: slideQueue?.kept ?? 0 });
-          };
-          const sending = new SlideQueue(
-            async (slide) => {
-              await client.meetings.addSnapshot(orgId, meetingId, slide.picture, { atMs: slide.atMs, hash: slide.hash }, { idempotencyKey: `slide-${meetingId}-${nonce}-${slide.atMs}` });
-            },
-            {
-              kept: (kept) => {
-                setSlides((now) => (now.kind === "off" ? now : { ...now, kept }));
-                void qc.invalidateQueries({ queryKey: qk.snapshots(orgId, meetingId) });
-              },
-              refused: (why) => none(why === "over" ? "refused" : why),
-            },
-            () => browserOnline() && !mustGoFirst(outboxFor(orgId), meetingId),
-          );
+          const { queue: sending, none } = openSlides();
           slideQueue = sending;
           // What has gone up may still be told apart from what is shared now.
           slideCapture = browserCapture.slides({ slide: (slide) => sending.add(slide), over: none });

@@ -233,6 +233,31 @@ desktop app):
   build runs on any CPU of its architecture (and the universal macOS build
   can cross-compile its x86_64 half).
 
+## Slides of a call's window (KY-3): off
+
+The slides shown in a call can be kept beside its transcript, as the browser
+keeps those of a shared tab (KY-1). **Nobody is offered it yet**: only an app
+started with `KEEPER_SLIDES=1` is, to try it in real calls (the list is in
+`specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md`). On a Mac:
+`KEEPER_SLIDES=1 /Applications/Memorize.app/Contents/MacOS/memorize`. On
+Windows, in PowerShell: `$env:KEEPER_SLIDES=1; & "<where it is>\memorize.exe"`.
+
+- `keeper-snap` looks at one window every 5 seconds and hands over a picture
+  that changed and stood, as WebP. The rules are the browser's, written again in
+  Rust; both are tested on `slide-cases.json`. No picture is written to disk.
+- **Which window** is asked again before every look (`keeper-snap/src/window.rs`):
+  the largest of the call the app noticed (KG-20), whose title says it is the
+  meeting: Zoom, Teams, or a browser with Meet, Zoom or Teams in the tab in
+  front. Zoom's home, Teams' chats and any other tab are not looked at, and
+  other call apps keep no slides. Never a whole screen, never Keeper itself.
+- macOS 14 and later, through ScreenCaptureKit, with the permission the call's
+  audio has already asked for. Windows 10 1903 and later, through
+  Windows.Graphics.Capture, which draws a border around the window. Linux is not
+  offered it.
+- `src/slides.rs` has the page's commands, `slides_start` and `slides_stop`, and
+  sends `slides://slide` and `slides://window`. It looks only while the meeting
+  it was asked for is recorded.
+
 ## Voice typing (KY-4)
 
 Hold **Ctrl+Shift+Space** in a page, or press the microphone at its foot,
