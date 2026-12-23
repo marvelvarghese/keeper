@@ -23,11 +23,12 @@ import { MEETING_AUDIO_SECONDS_METRIC } from "@saas/contracts/meetings";
 import { labelSegments, parseActivity } from "@saas/contracts/meetings-activity";
 import type { Uuid } from "@saas/db/ids";
 import type { AudioChunk, LiveTranscriptRepository, MeetingsRepository, SpeechRepository, SpeechSettings, TranscriptSegmentRow } from "@saas/db/meetings";
+import { hideNumbers, type HideOptions } from "./hide-numbers.js";
 import type { AudioStore } from "./audio/store.js";
 import { meetingPublicId } from "./ids.js";
 import { useSpokenNames } from "./spoken-names.js";
 import { coveredShare, LIVE_COVERAGE_THRESHOLD } from "./live/coverage.js";
-import type { Transcriber } from "./stt/transcriber.js";
+import type { TranscribedSegment, Transcriber } from "./stt/transcriber.js";
 
 /**
  * Whether a transcribed chunk's audio is kept. Design §2 makes this a
@@ -84,6 +85,12 @@ export function speechOptions(settings: SpeechSettings | null): { language?: str
   };
 }
 
+/** KW-5: what was said, without the numbers in it; what held nothing else goes. */
+export function withoutNumbers<T extends { text: string }>(said: readonly T[], options?: HideOptions): T[] {
+  const texts = hideNumbers(said.map((segment) => segment.text), options);
+  return said.map((segment, i) => ({ ...segment, text: texts[i]! })).filter((segment, i) => segment.text !== "" || said[i]!.text === "");
+}
+
 export async function transcribeChunk(
   deps: TranscriptionDeps,
   chunk: AudioChunk,
@@ -135,8 +142,10 @@ export async function transcribeChunk(
 
   // KV-2: Me and Them, for a recording of two sources.
   const activity = object.activity === null ? null : parseActivity(object.activity, chunk.durationMs);
-  const heard = activity ? labelSegments(result.segments, activity) : result.segments;
-  const segments: TranscriptSegmentRow[] = heard.slice(0, SEGMENTS_PER_CHUNK).map((segment, index) => ({
+  const heard: ReadonlyArray<Omit<TranscribedSegment, "speaker"> & { speaker?: string | null }> = activity ? labelSegments(result.segments, activity) : result.segments;
+  // KW-5: a chunk is cut from the talk by the clock, so a number may be cut too.
+  const kept = settings.value?.hideNumbers ? withoutNumbers(heard, { cutAtStart: chunk.seq > 0, cutAtEnd: true }) : heard;
+  const segments: TranscriptSegmentRow[] = kept.slice(0, SEGMENTS_PER_CHUNK).map((segment, index) => ({
     seq: chunk.seq * SEGMENTS_PER_CHUNK + index,
     startMs: offset.value.offsetMs + segment.startMs,
     endMs: offset.value.offsetMs + Math.max(segment.startMs, segment.endMs),

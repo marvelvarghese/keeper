@@ -92,6 +92,8 @@ export interface StartRun {
   question: string;
   /** The meeting on the page asked about, when it was being recorded as the question was asked (KH-6). */
   liveMeetingId?: string;
+  /** KE-8: the member's About me, when they let the chat read it. */
+  about?: string;
   /** KH-7: as the member asked, or the workspace fixed. */
   depth?: ChatDepth;
   script?: ChatScript;
@@ -339,7 +341,7 @@ export class Conversation {
     try {
       turn = await model.turn({
         system: CHAT_SYSTEM,
-        context: chatContext({ day: run.day, scope: run.scope, memberId: run.actor.subjectId, memberName: run.memberName, liveMeetingId: run.liveMeetingId ?? null }),
+        context: chatContext({ day: run.day, scope: run.scope, memberId: run.actor.subjectId, memberName: run.memberName, liveMeetingId: run.liveMeetingId ?? null, about: run.about ?? null }),
         tools: CHAT_TOOLS,
         messages,
         mayUseTools: run.step < CHAT_MAX_STEPS,

@@ -5,10 +5,27 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KX1 — the follow-up | | |
+| KX1 — the follow-up | KX-1 in review | |
 | KX2 — it files and posts itself | | |
 | KX3 — other tools | | |
 
 ## Departures from the design
 
-None yet.
+- **KX-1: an event also names the meeting** (`meetingId`), and its page's title
+  where everyone in the workspace may know it. A page that is restricted, or in
+  a teamspace that is not open, gives no title, as KU-3 and KT-2 have it, and
+  the name is asked for again when a webhook is sent.
+- **KX-1: `meeting.notes_ready` is sent for every run that wrote notes**, so
+  enhancing again sends it again, with the new run's id. A run that failed
+  sends nothing.
+- **KX-1: `meeting.recording_stopped` is sent at Stop**, when no more audio is
+  taken; the last of the transcript can come minutes later. It is also sent when
+  someone in the meeting stops it (KW-2), naming no one. A meeting stopped
+  without having been recorded sends none.
+- **KX-1: these events have no audit entry.** The page's own is there already,
+  and the audit log is for what shapes the workspace.
+- **KX-1: `meeting.shared` is in the catalogue, and nothing sends it before
+  KX-4**, which is where notes can first be shared with attendees.
+- **KX-1: the automation trigger *notes are ready* comes with KX-6.** Automations
+  belong to a database today (KU-4); one on a teamspace or a series has nothing
+  to do until it can post somewhere.

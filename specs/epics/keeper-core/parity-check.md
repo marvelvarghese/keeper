@@ -61,7 +61,7 @@ request that closes the milestone updates this file.
 | 49 | open a person or company and see their meetings, notes and tasks | KE |  |
 | 50 | find meeting action items among all other tasks | KE |  |
 | 51 | send a follow-up and share notes with attendees | KX |  |
-| 52 | let participants see and stop a recording; set workspace recording rules | KW |  |
+| 52 | let participants see and stop a recording; set workspace recording rules | KW | stage 2026-12-23 (KW-2, KW-3) · prod blocked (owner sign-in, KR1) |
 | 53 | keep slides shown in a call; type by voice | KY |  |
 
 ## Against the references

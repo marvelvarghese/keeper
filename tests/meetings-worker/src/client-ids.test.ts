@@ -174,10 +174,13 @@ describe("POST /meetings with a client id and a page (KG-10)", () => {
   it("is a replay when the same create lands twice at once", async () => {
     const pageId = await makePage();
     const id = clientMeetingId();
-    // The other copy of the request inserts between this one's read and its insert.
+    // The other copy of the request inserts between this one's read and its
+    // insert: before the batch, not in it, or it would roll back with it.
     let raced = false;
-    world.database.intercept = (query) => {
-      if (!raced && query.includes("INSERT INTO kg_meetings")) {
+    const binding = world.database.binding as unknown as { batch(statements: unknown[]): Promise<unknown> };
+    const batch = binding.batch.bind(binding);
+    binding.batch = (statements) => {
+      if (!raced) {
         raced = true;
         const now = new Date().toISOString();
         world.database.db
@@ -187,13 +190,15 @@ describe("POST /meetings with a client id and a page (KG-10)", () => {
           )
           .run(uuidOf(id), ORG_A, uuidOf(pageId), OWNER_ID, now, now);
       }
+      return batch(statements);
     };
     const res = await world.call("POST", "/meetings", { body: { id, pageId } });
-    world.database.intercept = null;
+    binding.batch = batch;
     expect(raced).toBe(true);
     expect(res.status).toBe(200);
     expect(res.body.data.meeting).toMatchObject({ id, pageId });
     expect(world.database.count("kg_meetings")).toBe(1);
+    expect(world.database.count("events_event_log")).toBe(0);
   });
 
   it("answers 503 and never trashes the client's page when the row cannot be written", async () => {

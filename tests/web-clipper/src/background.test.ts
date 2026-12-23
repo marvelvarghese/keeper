@@ -41,7 +41,7 @@ const names = {
   },
 };
 (globalThis as Record<string, unknown>).chrome = {
-  runtime: { id: "me", onInstalled: { addListener: (f: () => void) => void (heard.installed = f) }, getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
+  runtime: { getManifest: () => ({}), id: "me", onInstalled: { addListener: (f: () => void) => void (heard.installed = f) }, getURL: (p: string) => `chrome-extension://me/${p}`, onMessage: { addListener: (f: typeof listener) => void (listener = f) } },
   storage: {
     local: {
       get: async (keys: string[]) => Object.fromEntries(keys.filter((k) => k in stored).map((k) => [k, structuredClone(stored[k])])),
@@ -301,5 +301,56 @@ describe("names from Google Meet", () => {
     expect(await send({ type: "names-off" })).toEqual({ ok: true, value: false });
     expect([registered, granted]).toEqual([[], false]);
     expect(await send({ type: "names" })).toEqual({ ok: true, value: false });
+  });
+});
+
+describe("names and the notice share one access, and nothing else (KW-6)", () => {
+  const scripts = () => registered.map((s) => s.id);
+  const both = async () => [(await send({ type: "names" })) as Reply, (await send({ type: "notice" })) as Reply].map((r) => r.value);
+  beforeEach(() => {
+    granted = false;
+    registered = [];
+    open = [];
+  });
+
+  test("the access given for one never turns on the other, though the popup closed while the browser asked", async () => {
+    await send({ type: "notice-asked", other: false });
+    granted = true;
+    heard.added!();
+    await new Promise((r) => setTimeout(r, 30));
+    expect([await both(), scripts()]).toEqual([[false, true], ["recording-notice"]]);
+    await send({ type: "names-asked", other: true });
+    await send({ type: "names-set" });
+    expect([await both(), scripts()]).toEqual([[true, true], ["meet", "names-bridge", "recording-notice"]]);
+  });
+
+  test("a notice that was refused does not come on later, with names", async () => {
+    await send({ type: "notice-asked", other: false });
+    await send({ type: "names-asked", other: false });
+    granted = true;
+    await send({ type: "names-set" });
+    expect(await both()).toEqual([true, false]);
+  });
+
+  test("turning one off leaves the other; turning off both gives the access back", async () => {
+    granted = true;
+    stored = { meet: { names: true, notice: true } };
+    await send({ type: "names-off" });
+    expect([await both(), granted]).toEqual([[false, true], true]);
+    await send({ type: "notice-off" });
+    expect([await both(), granted, scripts()]).toEqual([[false, false], false, []]);
+  });
+
+  test("names that were on before there was a choice stay on, alone", async () => {
+    granted = true;
+    expect(await both()).toEqual([true, false]);
+  });
+
+  test("disconnecting the account changes neither", async () => {
+    granted = true;
+    stored = { token: TOKEN, meet: { names: false, notice: true }, notices: { mtg_1: 1 } };
+    await send({ type: "disconnect" });
+    expect(stored).toEqual({ meet: { names: false, notice: true }, notices: { mtg_1: 1 } });
+    expect(await both()).toEqual([false, true]);
   });
 });

@@ -60,6 +60,7 @@ function describe(changes: Partial<WorkspaceMeetingPrefs>): string {
   if (changes.transcriptSharing !== undefined) {
     parts.push(changes.transcriptSharing === "page" ? "let everyone who can open a meeting's page read its transcript" : "kept transcripts to who made or recorded the meeting");
   }
+  if (changes.hideNumbers !== undefined) parts.push(`turned hiding card, bank and ID numbers in transcripts ${on(changes.hideNumbers)}`);
   if (changes.chatDepth !== undefined) parts.push(changes.chatDepth === null ? "let each member choose Fast or Deep in the chat" : `set the chat to ${changes.chatDepth === "deep" ? "Deep" : "Fast"} for everyone`);
   if (changes.noticeRequired !== undefined) parts.push(changes.noticeRequired ? "had the recording notice offered at every recording" : "left the recording notice to each member");
   if (changes.noticeText !== undefined) parts.push(changes.noticeText === null ? "removed the workspace's recording notice" : "changed the workspace's recording notice");

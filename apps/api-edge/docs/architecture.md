@@ -35,6 +35,15 @@ two ways:
   a retry needs no replay store — and a stored answer would be a stale `seq`
   and diff of up to a megabyte, at one KV write per save.
 
+## Replays
+
+`replayOrExecute` (`src/idempotency.ts`) keeps the answer to a write that has an
+`Idempotency-Key` for 24 hours. The key belongs to the caller (KR-18): the edge
+resolves who asks first, and looks up by caller, method, address and key. A
+caller who is not signed in gets a 401 with nothing looked up or kept. The
+facade then asks for the same request and has the answer already. An answer
+that is a secret, such as a GitHub token, is made fresh each time.
+
 ## Meetings routes
 
 `src/meetings-facade.ts` forwards `/v1/organizations/{org}/meetings` (`GET`,
@@ -73,8 +82,7 @@ response would drop its socket). Nothing logs the token.
 
 `src/auth-facade.ts` passes `{ idempotency: "off" }` for everything under
 `/v1/auth`: an `Idempotency-Key` header is ignored, not validated and not
-forwarded, and no answer is stored. The store finds an answer by key and path,
-not by caller or body, and these answers hold session tokens, codes and
+forwarded, and no answer is stored: these hold session tokens, codes and
 profiles. A retried sign-in therefore runs again: a second `login/start` sends
 a second code, and a second `login/complete` is told the code was used.
 

@@ -1,4 +1,5 @@
 import type { Captured } from "./capture.js";
+import { hasNames } from "./has-names.js";
 import { newPageId } from "./messages.js";
 import type { Place, PopupRequest, Reply, Saved, State } from "./messages.js";
 
@@ -162,30 +163,45 @@ $("disconnect").addEventListener("click", () => {
     .catch((err: Error) => say(err.message));
 });
 
-// ── Names from Google Meet ────────────────────────────────────
+// ── In Google Meet: who speaks, and the recording notice ──────
 
-const names = $<HTMLInputElement>("names-on");
-names.addEventListener("change", () => {
-  // Asked first thing, right after the click, as Connect does.
-  const work = names.checked
-    ? chrome.permissions.request({ origins: chrome.runtime.getManifest().optional_host_permissions ?? [] }).then((granted) => granted && ask<boolean>({ type: "names-set" }))
-    : ask<boolean>({ type: "names-off" });
-  work.then(
-    (on) => void (names.checked = on),
-    (err: Error) => {
-      say(err.message);
-      // As it is, not as it was: the permission may have been given.
-      void showNames();
-    },
-  );
-});
-async function showNames(): Promise<void> {
-  // Not in Firefox: a tab's sound can't be recorded there, so names are never asked for.
-  if (!chrome.runtime.getManifest().optional_host_permissions) return;
-  names.checked = await ask<boolean>({ type: "names" });
-  $("names").hidden = false;
+const meetUses = { names: $<HTMLInputElement>("names-on"), notice: $<HTMLInputElement>("notice-on") };
+type MeetUse = keyof typeof meetUses;
+/** As last clicked, or as the background worker said: what the other one is when one is clicked. */
+const on: Record<MeetUse, boolean> = { names: false, notice: false };
+
+async function showUse(use: MeetUse): Promise<void> {
+  meetUses[use].checked = on[use] = await ask<boolean>({ type: use });
 }
-void showNames().catch(() => undefined);
+for (const use of ["names", "notice"] as const) {
+  meetUses[use].addEventListener("change", () => {
+    const box = meetUses[use];
+    on[use] = box.checked;
+    let work: Promise<boolean>;
+    if (box.checked) {
+      // Sent before the browser asks, which may close this popup; and not waited
+      // for, since a browser may ask only right after the click.
+      const noted = ask<void>({ type: `${use}-asked`, other: on[use === "names" ? "notice" : "names"] });
+      work = chrome.permissions
+        .request({ origins: chrome.runtime.getManifest().optional_host_permissions ?? [] })
+        .then((granted) => noted.then(() => ask<boolean>({ type: granted ? `${use}-set` : `${use}-off` })));
+    } else work = ask<boolean>({ type: `${use}-off` });
+    work.then(
+      (now) => void (box.checked = on[use] = now),
+      (err: Error) => {
+        say(err.message);
+        // As it is, not as it was: the permission may have been given.
+        void showUse(use);
+      },
+    );
+  });
+}
+async function showMeet(): Promise<void> {
+  await Promise.all([showUse("names"), showUse("notice")]);
+  $("names").hidden = !hasNames();
+  $("meet").hidden = false;
+}
+void showMeet().catch(() => undefined);
 
 /** Reads the tab. Null where a clipper may not: the browser's own pages, and its shop. */
 async function captureTab(): Promise<Captured | null> {

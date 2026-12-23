@@ -36,7 +36,16 @@ function setup(data: unknown = { state: "recording", recorderId: USER, since: "2
   return { meetings, identity, call };
 }
 
-beforeEach(() => __resetRateLimitMemoryForTest());
+// The limits refill by the second: on a slow machine a request more would pass.
+const realNow = Date.now;
+beforeEach(() => {
+  __resetRateLimitMemoryForTest();
+  const frozen = realNow();
+  Date.now = () => frozen;
+});
+afterEach(() => {
+  Date.now = realNow;
+});
 
 describe("the page of a recording (KW-2)", () => {
   it("puts the name in the place of the id, and is kept and indexed nowhere", async () => {

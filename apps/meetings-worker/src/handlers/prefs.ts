@@ -25,7 +25,7 @@ const EVENT_KEY_RE = /^(google|microsoft):.{1,1024}$/;
 const EVENTS_MAX = 100;
 
 function toPublicPrefs(prefs: MemberPrefs): PublicMeetingPrefs {
-  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief, language: prefs.language, autoEnhance: prefs.autoEnhance, transcriptDays: prefs.transcriptDays, noticeOffer: prefs.noticeOffer, noticeText: prefs.noticeText };
+  return { autoRecord: prefs.autoRecord, defaultTemplateId: prefs.defaultTemplateId, dayBrief: prefs.dayBrief, language: prefs.language, autoEnhance: prefs.autoEnhance, transcriptDays: prefs.transcriptDays, noticeOffer: prefs.noticeOffer, noticeText: prefs.noticeText, hideNumbers: prefs.hideNumbers };
 }
 
 function toPublicEvent(prefs: EventPrefs): PublicEventPrefs {
@@ -109,7 +109,7 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
       fields[key] = [`Must be one of ${TRANSCRIPT_DAYS_CHOICES.join(", ")}, or null`];
     }
   }
-  for (const key of ["noticeOffer", "workspaceNoticeRequired", "workspaceAiNotes", "workspaceAiChat", "workspaceSnapshots"] as const) {
+  for (const key of ["noticeOffer", "workspaceNoticeRequired", "workspaceAiNotes", "workspaceAiChat", "workspaceSnapshots", "hideNumbers", "workspaceHideNumbers"] as const) {
     if (body[key] !== undefined && typeof body[key] !== "boolean") fields[key] = ["Must be true or false"];
   }
   if (body.workspaceTranscriptSharing !== undefined && !(TRANSCRIPT_SHARING as readonly unknown[]).includes(body.workspaceTranscriptSharing)) {
@@ -136,6 +136,7 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
     ...(body.workspaceAiChat !== undefined ? { aiChat: body.workspaceAiChat as boolean } : {}),
     ...(body.workspaceSnapshots !== undefined ? { snapshots: body.workspaceSnapshots as boolean } : {}),
     ...(body.workspaceTranscriptSharing !== undefined ? { transcriptSharing: body.workspaceTranscriptSharing as TranscriptSharing } : {}),
+    ...(body.workspaceHideNumbers !== undefined ? { hideNumbers: body.workspaceHideNumbers as boolean } : {}),
     ...(body.workspaceChatDepth !== undefined ? { chatDepth: body.workspaceChatDepth as ChatDepth | null } : {}),
     ...(typeof workspaceNoticeText === "object" ? { noticeText: workspaceNoticeText.text } : {}),
   };
@@ -166,6 +167,7 @@ export async function handleUpdatePrefs(ctx: RouteContext): Promise<Response> {
         ...(body.transcriptDays !== undefined ? { transcriptDays: body.transcriptDays as number | null } : {}),
         ...(body.noticeOffer !== undefined ? { noticeOffer: body.noticeOffer as boolean } : {}),
         ...(typeof noticeText === "object" ? { noticeText: noticeText.text } : {}),
+        ...(body.hideNumbers !== undefined ? { hideNumbers: body.hideNumbers as boolean } : {}),
         ...(body.autoEnhance !== undefined ? { autoEnhance: body.autoEnhance as boolean } : {}),
         ...(body.language !== undefined ? { language: body.language as string | null } : {}),
       },

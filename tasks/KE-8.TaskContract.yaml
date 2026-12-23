@@ -14,6 +14,11 @@ spec:
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
     - "default/keeper/contracts"
+    - "default/keeper/db"
+    - "default/keeper/sdk"
+    - "default/keeper/api-edge"
+    - "default/keeper/api-edge-tests"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-knowledge/IMPLEMENTATION-STATUS.md"
     - "tasks/KE-8.TaskContract.yaml"
   doneWhen:

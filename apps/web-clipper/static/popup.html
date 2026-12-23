@@ -41,9 +41,15 @@
         <a id="open" class="primary" target="_blank" rel="noopener">Open</a>
       </section>
 
-      <section id="names" hidden>
-        <label class="check"><input id="names-on" type="checkbox" aria-describedby="names-about" /> Names from Google Meet</label>
-        <p id="names-about">While Memorize records a call in this browser, it is told who Google Meet shows speaking, and when. Nothing else is read.</p>
+      <section id="meet" aria-label="In Google Meet" hidden>
+        <div id="names">
+          <label class="check"><input id="names-on" type="checkbox" aria-describedby="names-about" /> Names from Google Meet</label>
+          <p id="names-about">While Memorize records a call in this browser, it is told who Google Meet shows speaking, and when. Nothing else is read.</p>
+        </div>
+        <div>
+          <label class="check"><input id="notice-on" type="checkbox" aria-describedby="notice-about" /> Post the recording notice in Google Meet</label>
+          <p id="notice-about">When you record a call in Memorize in this browser, with its sound, the notice is posted once in the chat of the Google Meet call you have open. The chat is not read.</p>
+        </div>
       </section>
 
       <p id="message" role="status"></p>

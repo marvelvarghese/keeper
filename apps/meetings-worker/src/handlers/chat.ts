@@ -3,6 +3,7 @@
 // request for it answers 404, the same as one that does not exist. The answer
 // itself is run by the conversation's Durable Object (src/chat/conversation.ts).
 
+import { aboutMe } from "../pages-client.js";
 import {
   CHAT_DEPTHS,
   CHAT_ERROR_CODES,
@@ -247,7 +248,7 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
     const [history, names] = await Promise.all([ctx.chats.messages(ctx.owner, id, HISTORY_MESSAGES + 1), ctx.chats.memberNames(ctx.orgId, [ctx.owner.userId])]);
     if (!history.ok) return false;
     const over = scope ?? (mine.value.scope as ChatScope);
-    const live = await liveMeeting(ctx, over);
+    const [live, about] = await Promise.all([liveMeeting(ctx, over), ctx.env.PAGES_WORKER ? aboutMe(ctx.env.PAGES_WORKER, ctx.orgPublicId, ctx.actor, requestId) : null]);
     const run: StartRun = {
       orgId: ctx.orgId,
       orgPublicId: ctx.orgPublicId,
@@ -263,6 +264,7 @@ async function sendMessage(ctx: ChatContext, id: Uuid): Promise<Response> {
       ...(live ? { liveMeetingId: live } : {}),
       depth: chosen.value.chatDepth ?? (body.depth as ChatDepth | undefined) ?? "fast",
       question: text,
+      ...(about ? { about } : {}),
       ...(script ? { script } : {}),
     };
     const response = await object.fetch(`${CONVERSATION_HOST}/start`, { method: "POST", body: JSON.stringify(run) });

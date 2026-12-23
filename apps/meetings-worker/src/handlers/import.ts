@@ -13,12 +13,16 @@ import {
   MEETING_TITLE_MAX_LENGTH,
   type CreateMeetingResponse,
 } from "@saas/contracts/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
-import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
+import { createSpeechRepository } from "@saas/db/meetings";
+import { eventBy, isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parsePagePublicId } from "../ids.js";
 import { parseTranscript } from "../import/parse.js";
+import { hideNumbers } from "../hide-numbers.js";
 import { createPage, trashPage } from "../pages-client.js";
+import { withoutNumbers } from "../transcription.js";
 import { toPublicMeeting } from "../present.js";
 import { cleanLine } from "../text.js";
 import { readJsonObject, unavailable, withRepository, type RouteContext } from "./meetings.js";
@@ -44,6 +48,16 @@ export async function handleImportTranscript(ctx: RouteContext): Promise<Respons
   const parsed = parseTranscript(text);
   if (!parsed.ok) return refused(parsed.reason);
 
+  // KW-5: someone who dialled in is named by their number.
+  const hide = await createSpeechRepository(createSqlExecutor(bindings.db)).hidesNumbers(orgId, [actor.subjectId]);
+  if (!hide.ok) return unavailable(requestId);
+  const transcript = hide.value
+    ? {
+        segments: withoutNumbers(parsed.value.segments),
+        speakers: parsed.value.speakers.map(({ key, name }) => ({ key, name: hideNumbers([name])[0]! })),
+      }
+    : parsed.value;
+
   const created = await createPage(bindings.pages, ctx.orgPublicId, actor, requestId, {
     title: cleanLine(title ?? "") || "Imported transcript",
   });
@@ -53,7 +67,7 @@ export async function handleImportTranscript(ctx: RouteContext): Promise<Respons
 
   const id = crypto.randomUUID() as Uuid;
   const response = await withRepository(bindings.db, requestId, async (repo) => {
-    const made = await repo.importMeeting({ id, orgId, pageId, actor: actor.subjectId, at: new Date(), ...parsed.value });
+    const made = await repo.importMeeting({ id, orgId, pageId, actor: actor.subjectId, at: new Date(), by: eventBy(ctx), ...transcript });
     if (!made.ok || !made.value) return unavailable(requestId);
     const meeting = await repo.getMeetingById(orgId, id);
     if (!meeting.ok) return unavailable(requestId);

@@ -10,6 +10,7 @@ import type { Uuid } from "@saas/db/ids";
 import { isPageAllowedForAgent } from "../agent-scope.js";
 import { atLeast, filterReadable, resolveAccess } from "../access.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
+import { openCursor, sealCursor } from "../cursor-seal.js";
 import { successResponse, validationError } from "../http.js";
 import { parseTeamspacePublicId } from "../ids.js";
 import { toPublicPage } from "../present.js";
@@ -20,6 +21,8 @@ export const SEARCH_PAGE_SIZE = 20;
 /** Candidates read a round; up to three rounds fill a page when some are out of scope. */
 const SEARCH_CANDIDATES = 60;
 const SEARCH_ROUNDS = 3;
+/** KG-32: the later rounds of a search that gives no cursor look further. */
+const SEARCH_MEETING_CANDIDATES = 300;
 const BACKLINKS_MAX = 100;
 
 export async function handleSearch(ctx: RouteContext): Promise<Response> {
@@ -30,7 +33,9 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
   const q = url.searchParams.get("q") ?? "";
   if (q.length > 1000) return validationError(requestId, { q: ["Must be at most 1000 characters"] });
   const rawCursor = url.searchParams.get("cursor");
-  const start = rawCursor === null ? 0 : decodeSearchCursor(rawCursor);
+  // KR-19: sealed, as the other lists' cursors are.
+  const opened = rawCursor === null ? null : await openCursor(ctx.env, orgId, "search", rawCursor);
+  const start = rawCursor === null ? 0 : opened === null ? null : decodeSearchCursor(opened);
   if (start === null) return validationError(requestId, { cursor: ["Is not a cursor this search issued"] });
 
   // KH-2, for the chat: one teamspace's pages, and pages with any of the words
@@ -39,6 +44,12 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
   const teamspaceId = rawTeamspace === null ? null : parseTeamspacePublicId(rawTeamspace);
   if (rawTeamspace !== null && !teamspaceId) return validationError(requestId, { teamspace: ["Must be a teamspace id"] });
   const orAny = url.searchParams.get("any") === "1" && rawCursor === null;
+
+  // KG-32: only meetings' pages, the best 20 of them, in one page.
+  const rawOnly = url.searchParams.get("only");
+  if (rawOnly !== null && rawOnly !== "meetings") return validationError(requestId, { only: ["Must be meetings"] });
+  const onlyMeetings = rawOnly === "meetings";
+  if (onlyMeetings && rawCursor !== null) return validationError(requestId, { cursor: ["Not with only=meetings, which has one page"] });
 
   return withDatabase(bindings.db, requestId, async (repo) => {
     if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
@@ -52,7 +63,8 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     let more = false;
     let rounds = SEARCH_ROUNDS;
     for (let round = 0; round < rounds && results.length < SEARCH_PAGE_SIZE; round += 1) {
-      const found = await repo.searchPages(orgId, match, SEARCH_CANDIDATES, offset, teamspaceId);
+      const candidates = onlyMeetings && offset > 0 ? SEARCH_MEETING_CANDIDATES : SEARCH_CANDIDATES;
+      const found = await repo.searchPages(orgId, match, candidates, offset, teamspaceId, onlyMeetings);
       if (!found.ok) return unavailable(requestId);
       // KS-4: only pages the caller may open.
       const levels = await resolveAccess(bindings, actor, orgId, found.value.map((h) => h.page.id), requestId);
@@ -70,7 +82,14 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
         if (results.length === SEARCH_PAGE_SIZE) break;
       }
       offset += used;
-      more = found.value.length === SEARCH_CANDIDATES || used < found.value.length;
+      // Another page, when one of these is for it, or when there are more to read.
+      more = found.value.length === candidates;
+      for (const hit of more ? [] : found.value.slice(used)) {
+        if (!atLeast(levels.get(hit.page.id) ?? "none", "view")) continue;
+        if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, hit.page.id as Uuid))) continue;
+        more = true;
+        break;
+      }
       if (!more || round === rounds - 1) {
         // Nothing the caller can open has every word: once more, for any of them.
         const any = orAny && results.length === 0 && rounds === SEARCH_ROUNDS ? buildMatch(orgId, q, "any") : null;
@@ -83,7 +102,8 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     }
     // KS-6 (review L3): a page of nothing the caller can open ends the search,
     // so a cursor never says that hidden pages matched.
-    const body: SearchPagesResponse = { results, nextCursor: !orAny && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
+    const next = !orAny && !onlyMeetings && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET;
+    const body: SearchPagesResponse = { results, nextCursor: next ? await sealCursor(ctx.env, orgId, "search", encodeSearchCursor(offset)) : null };
     return successResponse(body, requestId);
   });
 }

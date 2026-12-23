@@ -4,17 +4,18 @@ import {
   type CreateMeetingResponse,
   type GetMeetingResponse,
   type ListMeetingsResponse,
+  type MeetingFiledUnder,
 } from "@saas/contracts/meetings";
 import { READABLE_PAGES_MAX, type CreatePageRequest } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
 import type { Uuid } from "@saas/db/ids";
 import { createMeetingsRepository, type Meeting, type MeetingRef, type MeetingsRepository, type MeetingsResult } from "@saas/db/meetings";
 import { agentListLimit } from "../agent.js";
-import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
+import { eventBy, isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { parseMeetingPublicId, pagePublicId, parsePagePublicId } from "../ids.js";
-import { canEditPage, canReadPage, createPage, filterReadable, trashPage } from "../pages-client.js";
+import { canEditPage, canReadPage, createPage, filterReadable, readablePageIds, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
 import { parseMeetingCalendarEvent } from "../calendar-event.js";
@@ -232,6 +233,7 @@ export async function handleCreateMeeting(ctx: RouteContext): Promise<Response> 
       actor: actor.subjectId,
       createdAt: now,
       ...(calendar ? { calendarEvent: calendar } : {}),
+      by: eventBy(ctx),
     });
     if (!inserted.ok) {
       // A client id taken meanwhile (here, or in another organization).
@@ -288,6 +290,7 @@ async function attachMeeting(
       actor: actor.subjectId,
       createdAt: new Date(),
       ...(calendar ? { calendarEvent: calendar } : {}),
+      by: eventBy(ctx),
     });
     if (inserted.ok) {
       const data: CreateMeetingResponse = { meeting: toPublicMeeting(inserted.value, actor.subjectId) };
@@ -358,13 +361,12 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
   // say, which answers 503: an empty list would read as "there are none".
   const visible = <T extends { pageId: string }>(meetings: T[]): Promise<T[] | null> =>
     filterReadable(bindings.pages, ctx.orgPublicId, meetings, pagePublicId, actor, requestId);
-  const answer = (meetings: Meeting[], nextCursor: string | null): Response =>
-    successResponse({ meetings: meetings.map((m) => toPublicMeeting(m, actor.subjectId)), nextCursor } satisfies ListMeetingsResponse, requestId);
   /** A list of zero or one: a meeting looked up by what it belongs to. */
   const zeroOrOne = async (found: MeetingsResult<Meeting>): Promise<Response> => {
-    if (!found.ok) return found.error.kind === "not_found" ? answer([], null) : unavailable(requestId);
-    const items = await visible([found.value]);
-    return items ? answer(items, null) : unavailable(requestId);
+    if (!found.ok && found.error.kind !== "not_found") return unavailable(requestId);
+    const items = await visible(found.ok ? [found.value] : []);
+    if (!items) return unavailable(requestId);
+    return successResponse({ meetings: items.map((m) => toPublicMeeting(m, actor.subjectId)), nextCursor: null } satisfies ListMeetingsResponse, requestId);
   };
 
   const calendarParam = new URL(ctx.request.url).searchParams.get("calendarEvent");
@@ -389,6 +391,12 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     return withRepository(bindings.db, requestId, async (repo) => zeroOrOne(await repo.getMeetingByPageId(orgId, pageUuid)));
   }
 
+  // KG-32: only what the caller made or recorded. An agent acts as its member,
+  // so `actor.subjectId` is the member's.
+  const mineParam = new URL(ctx.request.url).searchParams.get("mine");
+  if (mineParam !== null && mineParam !== "1") return validationError(requestId, { mine: ["Must be 1"] });
+  const mine = mineParam === "1" ? { mineOf: actor.subjectId } : {};
+
   // KG-24: a window by when the meeting happened, at most 31 days.
   const window = parseWindow(new URL(ctx.request.url));
   if (!window.ok) return validationError(requestId, { [window.field]: [window.reason] });
@@ -405,7 +413,7 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     let cursor = params.value.cursor;
     let more = true;
     for (const size of [limit + 1, ...LIST_FILL_SIZES]) {
-      const listed = await repo.listMeetingRefs(orgId, { ...window.value, limit: size, cursor });
+      const listed = await repo.listMeetingRefs(orgId, { ...window.value, ...mine, limit: size, cursor });
       if (!listed.ok) return unavailable(requestId);
       const items = await visible(listed.value.items);
       if (!items) return unavailable(requestId);
@@ -419,7 +427,28 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     const last = shown.at(-1);
     const meetings = await repo.listMeetingsByIds(orgId, shown.map((m) => m.id));
     if (!meetings.ok) return unavailable(requestId);
-    return answer(meetings.value, last && (kept.length > limit || more) ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null);
+
+    // KG-32: the page each is filed under. A page can be open to someone who
+    // cannot open the one above it, so that one is asked about too, and its
+    // title is read only once it is known to be open to them.
+    const parentOf = new Map(shown.flatMap((m) => (m.parentPageId ? [[m.id, m.parentPageId] as const] : [])));
+    const parents = [...new Set(parentOf.values())];
+    const open = await readablePageIds(bindings.pages, ctx.orgPublicId, parents.map(pagePublicId), actor, requestId);
+    if (!open) return unavailable(requestId);
+    const titles = await repo.getPageTitles(orgId, parents.filter((id) => open.has(pagePublicId(id))));
+    if (!titles.ok) return unavailable(requestId);
+    const filedUnder = (meetingId: string): MeetingFiledUnder | null => {
+      const parent = parentOf.get(meetingId);
+      const title = parent === undefined ? undefined : titles.value.get(parent);
+      return parent === undefined || title === undefined ? null : { pageId: pagePublicId(parent), title };
+    };
+    return successResponse(
+      {
+        meetings: meetings.value.map((m) => ({ ...toPublicMeeting(m, actor.subjectId), filedUnder: filedUnder(m.id) })),
+        nextCursor: last && (kept.length > limit || more) ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null,
+      } satisfies ListMeetingsResponse,
+      requestId,
+    );
   });
 }
 

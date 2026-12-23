@@ -6,8 +6,8 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KH1 — ask everything | KH-1, KH-2 and KH-3 shipped | #188, #210, #217 |
-| KH2 — act when asked | KH-4 and KH-5 in review | #231, #232 |
-| KH3 — in the meeting, and good enough to trust | KH-6 and KH-7 in review | |
+| KH2 — act when asked | KH-4 and KH-5 shipped | #231, #232 |
+| KH3 — in the meeting, and good enough to trust | KH-6 and KH-7 in review | #233, #234 |
 
 ## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
 
@@ -109,7 +109,7 @@ back to the model as that chat's history; the transcript is not read again.
 **For KH-3 (a gate):** the text of an answer still being written has not been
 through `withoutLinks`. The screen must not load or link anything in it.
 
-## KH-3 — the panel (PR #217)
+## KH-3 — the panel (PR #217, on stage since 2026-12-23)
 
 Opens from the sidebar and cmd-J, and from Ask your meetings, which starts a
 chat over everything with the question. The scope is above the input: this page
@@ -121,8 +121,16 @@ the answer's sources. A test draws hostile text and looks at every node, and in 
 browser such an answer, still being written, had no link or image and made no
 request.
 
-**Seen in a browser against a stand-in for the API** (2026-12-23), not yet on
-stage: empty, looking, streaming, done with sources, nothing found, stopped,
+**On stage** (2026-12-23), in a browser, as a throwaway member, with `script` for the
+model: cmd-J opens it; an answer came over the live socket with its sources; a
+hostile answer had no image and no link but the sources, and asked nothing outside;
+a page source opened the page and a transcript source its line; a question without a
+script said that chat isn't set up; the chat was there after a reload; with AI
+questions off there was no input; on a phone nothing was wider than the screen. The
+meeting bar's buttons stuck out of it with the transcript and the chat both open at
+1440px or less: fixed in KH-5, by page margins that shrink with the page.
+
+**Seen in a browser against a stand-in for the API** (2026-12-23): empty, looking, streaming, done with sources, nothing found, stopped,
 failed with *Ask again*, over the limit, not set up, offline, a dropped socket
 that picks the answer up again, history opened and deleted, a source on the page
 already open, 390px, 1100px and 1440px, light and dark.
@@ -133,7 +141,7 @@ already open, 390px, 1100px and 1440px, light and dark.
 - **`POST …/meetings/ask` stays** for the SDK; the app no longer calls it.
 - **Guests have no chat**: they see pages only.
 
-## KH-4 — changing
+## KH-4 — changing (PR #231, on stage since 2026-12-23)
 
 Five tools propose: `propose_append`, `propose_replace`, `propose_page`,
 `propose_rows`, `propose_row_changes`. None writes. A proposal is kept in the
@@ -159,6 +167,13 @@ and Apply sends only its id.
   if a member. The card says when a public link or a guest can open the place, and it
   is shown again when that became so after it was proposed.
 
+**On stage** (2026-12-23), as two throwaway members, with `script` for the model: each
+kind was applied and undone; a page changed since, or made public since, was shown
+again first; a page closed since was left alone; a closed page got no proposal; Undo
+worked in a database under a public page and left a block with a comment; only the
+member who asked could apply. In the app the open page showed each change at once and
+the card said who else can read it.
+
 **The independent review** (2026-12-23) found no write without a click and no way
 past access. It did find that a proposed code block could be drawn as a diagram the
 member was not shown; that Undo could take away what others had written since, after a
@@ -177,14 +192,15 @@ are fixed, with tests.
 **What Undo of rows costs.** Each row's page is asked to save what is being typed, so
 undoing ten added rows is about 31 calls between Workers, by the reviewer's count; the
 documented limit is 32 for one request. Over it, Undo would answer that it could not
-be done and write nothing. Not measured on stage yet.
+be done and write nothing. On stage ten rows were added, and undone, without meeting
+it. Each took 16 seconds, one row after another; since KH-5 five are written at once.
 
 **Restricted transcripts.** A proposal made before a workspace restricts its
 transcripts can still be applied after, like any words a member copies from an answer
 they already have. The owner decided that saved answers stay; that Apply can put those
 words where others read them was not asked about.
 
-## KH-5 — saved prompts
+## KH-5 — saved prompts (PR #232)
 
 `GET`/`POST …/chat-prompts`, `PATCH`/`DELETE …/chat-prompts/{id}`; migration
 `750_meetings_chat_prompts`. A member's own are theirs alone and go when they are

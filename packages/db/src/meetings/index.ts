@@ -40,6 +40,9 @@ export type {
 
 export { createMeetingsRepository } from "./repository.js";
 
+// KX-1: what a meeting's events say, and who did it.
+export { meetingEventStatement, type MeetingEventBy, type MeetingEventInput, type MeetingEventType } from "./events.js";
+
 // KG-17: the candidates for a question across meetings.
 export type { MatchingLine, MeetingCandidate, MeetingSearch } from "./ask.js";
 export { createMeetingSearch } from "./ask.js";

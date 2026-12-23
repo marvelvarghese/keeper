@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { AUTO_RECORD_OPTIONS } from "@/lib/meeting-prefs";
 import { DETECT, languageOptions } from "@/lib/meetings/vocabulary";
-import { AI_NOTES_OFF } from "@/lib/meetings/workspace-choices";
+import { AI_NOTES_OFF, HIDE_NUMBERS_HELP } from "@/lib/meetings/workspace-choices";
 import { keptFor } from "@/lib/meetings/retention";
 import { CalendarSection } from "./calendar-section";
 import { DeviceTranscription } from "./device-transcription";
@@ -32,6 +32,7 @@ export function MeetingsSection() {
   const update = useUpdateMeetingPrefs(orgId);
   const current = prefs.data?.prefs;
   const workspaceRule = prefs.data?.workspace;
+  const hideRequired = workspaceRule?.hideNumbers === true;
   const notesOff = workspaceRule?.aiNotes === false;
 
   return (
@@ -122,6 +123,23 @@ export function MeetingsSection() {
           </Field>
 
           {prefs.data ? <RecordingNoticeSettings orgId={orgId} data={prefs.data} /> : null}
+
+          <Field label="Numbers in transcripts">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={hideRequired || current.hideNumbers === true}
+                disabled={hideRequired}
+                onChange={(e) => update.mutate({ hideNumbers: e.target.checked })}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              Hide card, bank and ID numbers in the meetings I make or record
+            </label>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              {hideRequired ? "Your workspace hides them in every meeting. " : ""}
+              {HIDE_NUMBERS_HELP}
+            </p>
+          </Field>
 
           <RetentionField
             label="Delete transcripts"

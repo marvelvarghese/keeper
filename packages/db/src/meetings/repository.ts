@@ -1,6 +1,7 @@
 import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";
 import { isUniqueViolation } from "../d1/errors.js";
 import type { Uuid } from "../ids/index.js";
+import { meetingEventStatement, recordingStopped } from "./events.js";
 import type {
   CreateMeetingTemplateInput,
   EventPrefs,
@@ -72,6 +73,10 @@ function listWhere(orgId: Uuid, params: ListMeetingsParams): { extra: string; va
     values.push(params.to.toISOString());
     extra += ` AND COALESCE(m.started_at, m.created_at) < $${values.length}`;
   }
+  if (params.mineOf !== undefined) {
+    values.push(params.mineOf);
+    extra += ` AND (m.created_by = $${values.length} OR m.recorded_by = $${values.length})`;
+  }
   return { extra, values };
 }
 
@@ -115,7 +120,7 @@ function mapMeeting(row: Row): Meeting {
 }
 
 function mapMemberPrefs(row: Row | undefined): MemberPrefs {
-  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, transcriptDays: null, noticeOffer: true, noticeText: null, updatedAt: null };
+  if (!row) return { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: true, transcriptDays: null, noticeOffer: true, noticeText: null, hideNumbers: false, updatedAt: null };
   return {
     autoRecord: row.auto_record === "accepted" ? "accepted" : "off",
     defaultTemplateId: text(row.default_template_id),
@@ -125,6 +130,7 @@ function mapMemberPrefs(row: Row | undefined): MemberPrefs {
     transcriptDays: days(row.transcript_days),
     noticeOffer: Number(row.notice_offer ?? 1) === 1,
     noticeText: text(row.notice_text),
+    hideNumbers: Number(row.hide_numbers ?? 0) === 1,
     updatedAt: date(row.updated_at),
   };
 }
@@ -296,15 +302,15 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       try {
         // The page check rides in the insert: a page trashed or purged, or one
         // of another organization, gets no meeting row.
-        const inserted = await executor.execute<Row>(
-          `INSERT INTO kg_meetings
+        const [inserted] = await executeBatch(executor, [{
+          text: `INSERT INTO kg_meetings
              (id, org_id, page_id, state, created_by, calendar_event, calendar_event_key, created_at, updated_at)
            SELECT $1, $2, $3, 'idle', $4, $6, $7, $5, $5
            WHERE EXISTS (
              SELECT 1 FROM kp_pages WHERE org_id = $2 AND id = $3 AND trashed_at IS NULL
            )
            RETURNING id`,
-          [
+          params: [
             input.id,
             input.orgId,
             input.pageId,
@@ -313,8 +319,9 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
             input.calendarEvent ? JSON.stringify(input.calendarEvent.event) : null,
             input.calendarEvent ? input.calendarEvent.key : null,
           ],
-        );
-        if (inserted.rowCount === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
+        }, meetingEventStatement({ type: "meeting.created", by: input.by, // As the insert has it: a page in the trash may hold the meeting this create already made.
+          where: "m.org_id = $6 AND m.id = $7 AND m.page_id = $8 AND p.trashed_at IS NULL", params: [input.orgId, input.id, input.pageId] })]);
+        if ((inserted?.rowCount ?? 0) === 0) return { ok: false, error: { kind: "conflict", entity: "page" } };
       } catch (err) {
         if (isUniqueViolation(err)) return { ok: false, error: { kind: "conflict", entity: "meeting" } };
         return internal("Failed to create meeting");
@@ -367,13 +374,18 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       try {
         const { extra, values } = listWhere(orgId, params);
         const result = await executor.execute<Row>(
-          `SELECT m.id, m.page_id, m.created_at FROM kg_meetings m JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id
+          `SELECT m.id, m.page_id, m.created_at, p.parent_id FROM kg_meetings m JOIN kp_pages p ON p.org_id = m.org_id AND p.id = m.page_id
            WHERE m.org_id = $1 AND p.trashed_at IS NULL${extra}
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT $2`,
           values,
         );
-        const items = result.rows.map((row) => ({ id: String(row.id), pageId: String(row.page_id), createdAt: new Date(String(row.created_at)) }));
+        const items = result.rows.map((row) => ({
+          id: String(row.id),
+          pageId: String(row.page_id),
+          parentPageId: text(row.parent_id),
+          createdAt: new Date(String(row.created_at)),
+        }));
         return { ok: true, value: { items: items.slice(0, params.limit), more: items.length > params.limit } };
       } catch {
         return internal("Failed to list meetings");
@@ -395,12 +407,26 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       }
     },
 
+    async getPageTitles(orgId, pageIds): Promise<MeetingsResult<Map<string, string>>> {
+      if (pageIds.length === 0) return { ok: true, value: new Map() };
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT id, title FROM kp_pages
+           WHERE org_id = $1 AND id IN (SELECT value FROM json_each($2)) AND trashed_at IS NULL`,
+          [orgId, JSON.stringify(pageIds)],
+        );
+        return { ok: true, value: new Map(result.rows.map((row) => [String(row.id), String(row.title ?? "")])) };
+      } catch {
+        return internal("Failed to read page titles");
+      }
+    },
+
     // ── Settings (KG-25) ──
 
     async getMemberPrefs(orgId, userId): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const result = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, hide_numbers, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         return { ok: true, value: mapMemberPrefs(result.rows[0]) };
@@ -412,7 +438,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async putMemberPrefs(orgId, userId, patch, at): Promise<MeetingsResult<MemberPrefs>> {
       try {
         const current = await executor.execute<Row>(
-          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
+          `SELECT auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, hide_numbers, updated_at FROM kg_member_prefs WHERE org_id = $1 AND user_id = $2`,
           [orgId, userId],
         );
         const before = mapMemberPrefs(current.rows[0]);
@@ -425,10 +451,11 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           transcriptDays: patch.transcriptDays !== undefined ? patch.transcriptDays : before.transcriptDays,
           noticeOffer: patch.noticeOffer ?? before.noticeOffer,
           noticeText: patch.noticeText !== undefined ? patch.noticeText : before.noticeText,
+          hideNumbers: patch.hideNumbers ?? before.hideNumbers,
         };
         await executor.execute(
-          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          `INSERT INTO kg_member_prefs (org_id, user_id, auto_record, default_template_id, day_brief, language, auto_enhance, transcript_days, notice_offer, notice_text, hide_numbers, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
            ON CONFLICT (org_id, user_id) DO UPDATE SET
              auto_record = excluded.auto_record,
              default_template_id = excluded.default_template_id,
@@ -438,8 +465,9 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
              transcript_days = excluded.transcript_days,
              notice_offer = excluded.notice_offer,
              notice_text = excluded.notice_text,
+             hide_numbers = excluded.hide_numbers,
              updated_at = excluded.updated_at`,
-          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, next.autoEnhance ? 1 : 0, next.transcriptDays, next.noticeOffer ? 1 : 0, next.noticeText, at.toISOString()],
+          [orgId, userId, next.autoRecord, next.defaultTemplateId, next.dayBrief ? 1 : 0, next.language, next.autoEnhance ? 1 : 0, next.transcriptDays, next.noticeOffer ? 1 : 0, next.noticeText, next.hideNumbers ? 1 : 0, at.toISOString()],
         );
         return { ok: true, value: { ...next, updatedAt: at } };
       } catch {
@@ -922,17 +950,20 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       }
     },
 
-    async stopMeeting(orgId, meetingId, at) {
+    async stopMeeting(orgId, meetingId, at, by) {
       let stopped = false;
       try {
-        const result = await executor.execute<Row>(
-          `UPDATE kg_meetings
-           SET state = 'transcribing', ended_at = $3, updated_at = $3
-           WHERE org_id = $1 AND id = $2 AND state IN ('idle', 'recording')
-           RETURNING id`,
-          [orgId, meetingId, at.toISOString()],
-        );
-        stopped = result.rowCount > 0;
+        const [, result] = await executeBatch(executor, [
+          recordingStopped(by, "m.org_id = $6 AND m.id = $7", [orgId, meetingId]),
+          {
+            text: `UPDATE kg_meetings
+                   SET state = 'transcribing', ended_at = $3, updated_at = $3
+                   WHERE org_id = $1 AND id = $2 AND state IN ('idle', 'recording')
+                   RETURNING id`,
+            params: [orgId, meetingId, at.toISOString()],
+          },
+        ]);
+        stopped = (result?.rowCount ?? 0) > 0;
       } catch {
         return internal("Failed to stop meeting");
       }
@@ -1128,6 +1159,14 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     async succeedEnhanceRun(input: SucceedEnhanceRunInput): Promise<MeetingsResult<boolean>> {
       const now = input.now.toISOString();
       const statements: SqlStatement[] = [
+        // While the run is still `running`, so it is said once, by whoever finishes it.
+        meetingEventStatement({
+          type: "meeting.notes_ready",
+          by: input.by,
+          where: "m.org_id = $6 AND m.id = $7 AND EXISTS (SELECT 1 FROM kg_enhance_runs r WHERE r.org_id = $6 AND r.id = $8 AND r.meeting_id = m.id AND r.state = 'running')",
+          params: [input.orgId, input.meetingId, input.runId],
+          data: { runId: "'enh_' || replace($8, '-', '')" },
+        }),
         {
           text: `UPDATE kg_enhance_runs
                  SET state = 'succeeded', model = $3, input_tokens = $4, output_tokens = $5,
@@ -1172,7 +1211,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       ];
       try {
         const results = await executeBatch(executor, statements);
-        return { ok: true, value: (results[0]?.rowCount ?? 0) > 0 };
+        return { ok: true, value: (results[1]?.rowCount ?? 0) > 0 };
       } catch {
         return internal("Failed to finish enhance run");
       }

@@ -41,9 +41,9 @@ describe("the notice's settings", () => {
     await set({ workspaceNoticeText: "We record." }, ADMIN);
     // One at a time, and retention's row is the same one: none undoes another.
     await set({ workspaceTranscriptDays: 30 }, OWNER);
-    expect((await seen(BUILDER)).workspace).toEqual({ transcriptDays: 30, noticeRequired: true, noticeText: "We record.", hasRecordingRules: false, aiNotes: true, aiChat: true, snapshots: true, transcriptSharing: "page", chatDepth: null, canEdit: false });
+    expect((await seen(BUILDER)).workspace).toEqual({ transcriptDays: 30, noticeRequired: true, noticeText: "We record.", hasRecordingRules: false, aiNotes: true, aiChat: true, snapshots: true, transcriptSharing: "page", hideNumbers: false, chatDepth: null, canEdit: false });
     await set({ workspaceNoticeText: null, workspaceNoticeRequired: false }, OWNER);
-    expect((await seen(BUILDER)).workspace).toEqual({ transcriptDays: 30, noticeRequired: false, noticeText: null, hasRecordingRules: false, aiNotes: true, aiChat: true, snapshots: true, transcriptSharing: "page", chatDepth: null, canEdit: false });
+    expect((await seen(BUILDER)).workspace).toEqual({ transcriptDays: 30, noticeRequired: false, noticeText: null, hasRecordingRules: false, aiNotes: true, aiChat: true, snapshots: true, transcriptSharing: "page", hideNumbers: false, chatDepth: null, canEdit: false });
   });
 
   it("refuses what is not a text or a switch", async () => {

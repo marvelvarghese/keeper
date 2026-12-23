@@ -97,6 +97,8 @@ export async function handleRemoveMember(
       }
       const result = await removeFromOrganization(env, executor, requestId, actor, orgUuid, member.value.subjectId, now, {
         description: `Member ${memberPublicId(memberUuid)} removed from organization`,
+        // KR-16: asked again in the batch that removes them.
+        keepOwner: !byOwner,
         genId,
       });
       if ("error" in result) {
@@ -104,6 +106,7 @@ export async function handleRemoveMember(
           return errorResponse("not_found", "Member not found", 404, requestId);
         }
         if (result.error === "last_owner") {
+          if (!byOwner) return ownersOnly();
           return errorResponse("precondition_failed", "Cannot remove the last active owner", 422, requestId);
         }
         return errorResponse("internal_error", "An unexpected error occurred", 500, requestId);
