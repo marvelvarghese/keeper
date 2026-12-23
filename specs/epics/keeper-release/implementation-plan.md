@@ -30,13 +30,11 @@ the task is done when the owner has acted and the result is observable.
 - `https://prod.<domain>` and `https://stage.<domain>` serve the console, and sign-in works from both
 - `ai/context/deployment.md` lists the custom-domain URLs, written by the docs phase
 - `github.com/marvelvarghese/notepool`, the notepool Workers' workers.dev URLs and the notepool workspace answer 404, and its D1 databases are gone
-- sign-in history older than 12 months is deleted every day, and the privacy page can say so
 
 Tasks:
 - KR-1 (owner): prod sign-in by email from a verified sending domain, and/or Google OAuth
 - KR-2 (owner): the custom domain for the console, by the "Setting the domain later" procedure
 - KR-3 (owner): the owner deletes the leftover notepool build
-- KR-11: sign-in history older than 12 months is deleted (design §12); no owner step, and it does not wait for KR-1
 
 ## KR2 — import, export and templates
 
