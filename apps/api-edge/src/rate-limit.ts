@@ -70,6 +70,8 @@ export type RouteFamily =
   | "meetings_audio"
   | "meetings_enhance"
   | "meetings_live"
+  | "chat_ask"
+  | "chat_live"
   | "pages_room"
   | "pages_room_socket"
   | "files"
@@ -221,6 +223,21 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 10, windowSec: 60 },
     org: { limit: 200, windowSec: 60 },
   },
+  // `POST …/chats/{id}/messages` (KH-1): a question to the chat, up to 13 model
+  // calls and 36 page reads each. One conversation answers one at a time, so
+  // 10 a minute per token is already faster than answers come; the org bucket
+  // is ten people at that rate.
+  chat_ask: {
+    identity: { limit: 10, windowSec: 60 },
+    org: { limit: 100, windowSec: 60 },
+  },
+  // `GET …/chats/{id}/live` with `Upgrade: websocket` (KH-1): one per answer,
+  // and one per reconnect. Counted in the durable limiter: each holds a
+  // Durable Object awake while it streams.
+  chat_live: {
+    identity: { limit: 30, windowSec: 60 },
+    org: { limit: 300, windowSec: 60 },
+  },
   // `POST …/pages/{id}/room-ticket` (KC-2): one ticket per socket the app
   // opens — on opening a page, and on each reconnect (1 s, 2 s, 4 s … 30 s).
   // 60 a minute per token is a person flicking through pages in a few tabs
@@ -304,7 +321,7 @@ const PUBLIC_FORM_SLUG_RE = /^\/v1\/public\/forms\/([A-Za-z0-9_-]{24})(?:\/|$)/;
 /** Families counted on the client IP alone, with no per-organization bucket (the org in their path is unauthenticated). */
 const NO_ORG_BUCKET_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["pages_room_socket", "scim_ip"]);
 
-const DURABLE_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["oauth", "meetings_live", "pages_room_socket"]);
+const DURABLE_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["oauth", "meetings_live", "chat_live", "pages_room_socket"]);
 
 // PERF5 Stage A: only mutating methods pay the durable cross-isolate KV
 // limiter. Safe reads use the in-isolate limiter below. Mirrors the
