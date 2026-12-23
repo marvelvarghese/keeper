@@ -11,6 +11,7 @@
 
 import { executeBatch, type SqlExecutor } from "../d1/executor.js";
 import type { Uuid } from "../ids/index.js";
+import { PARTICIPANT_STOPPED } from "./participant-links.js";
 import type { MeetingsResult } from "./types.js";
 
 /** A final live segment, offsets on the meeting's audio clock. */
@@ -38,7 +39,7 @@ export interface LiveTranscriptRepository {
   /**
    * Insert live segments (one D1 batch), only for a meeting of the
    * organization; a seq already taken is left as it is. Returns how many
-   * were written.
+   * were written. None once someone in the meeting has stopped it (KW-2).
    */
   storeLiveSegments(orgId: Uuid, meetingId: Uuid, rows: LiveSegmentRow[], at: Date): Promise<MeetingsResult<number>>;
   /** Whether the meeting has any live segment (markers included). */
@@ -74,7 +75,8 @@ export function createLiveTranscriptRepository(executor: SqlExecutor): LiveTrans
         text: `INSERT INTO kg_transcript_segments
                  (meeting_id, seq, org_id, start_ms, end_ms, speaker, text, source, created_at)
                SELECT $2, $3, $1, $4, $5, $6, $7, 'live', $8
-               WHERE EXISTS (SELECT 1 FROM kg_meetings WHERE org_id = $1 AND id = $2 AND transcript_deleted_at IS NULL AND state IN ('idle', 'recording', 'transcribing'))
+               WHERE EXISTS (SELECT 1 FROM kg_meetings m WHERE m.org_id = $1 AND m.id = $2 AND m.transcript_deleted_at IS NULL
+                               AND m.state IN ('idle', 'recording', 'transcribing') AND NOT ${PARTICIPANT_STOPPED})
                ON CONFLICT (meeting_id, seq) DO NOTHING
                RETURNING seq`,
         params: [orgId, meetingId, row.seq, row.startMs, row.endMs, row.speaker, row.text, at.toISOString()],

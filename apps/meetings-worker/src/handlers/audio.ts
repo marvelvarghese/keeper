@@ -14,6 +14,7 @@ import {
   MEETING_AUDIO_MAX_DURATION_MS,
   MEETING_AUDIO_MAX_SEQ,
   MEETING_AUDIO_SOURCES_PARAM,
+  MEETING_ERROR_CODES,
   TRANSCRIPT_DEFAULT_LIMIT,
   TRANSCRIPT_MAX_LIMIT,
   type GetTranscriptResponse,
@@ -38,6 +39,7 @@ import {
 import { requestAutoNotes, type AutoNotesMember } from "../auto-notes.js";
 import { audioKey, resolveAudioStore, type AudioStore } from "../audio/store.js";
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
+import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { pagePublicId } from "../ids.js";
 import { speakerPassOn } from "../final-pass.js";
@@ -67,7 +69,16 @@ function toPublicChunk(chunk: AudioChunk): PublicAudioChunk {
   };
 }
 
-function meetingClosed(requestId: string, meeting: Meeting): Response {
+/** Whether the meeting takes no recording now; what refuses it if so. */
+export function refusesRecording(requestId: string, meeting: Meeting): Response | null {
+  if (TAKES_AUDIO.has(meeting.state) && !meeting.participantStopped) return null;
+  return meetingClosed(requestId, meeting);
+}
+
+export function meetingClosed(requestId: string, meeting: Meeting): Response {
+  if (meeting.participantStopped) {
+    return errorResponse(MEETING_ERROR_CODES.RECORDING_STOPPED, "Someone in the meeting stopped this recording", 409, requestId, { state: meeting.state });
+  }
   return errorResponse("conflict", "The meeting is not recording", 409, requestId, { state: meeting.state });
 }
 
@@ -144,8 +155,8 @@ export async function noteRecorder(db: D1Database, meeting: Meeting, actor: Acto
   if (noted.ok) meeting.recordedBy = actor.subjectId;
 }
 
-function transcriptionDeps(db: D1Database, store: AudioStore, ctx: RouteContext): TranscriptionDeps | null {
-  const transcriber = resolveTranscriber(ctx.env);
+export function transcriptionDeps(db: D1Database, store: AudioStore, env: Env): TranscriptionDeps | null {
+  const transcriber = resolveTranscriber(env);
   if (!transcriber) return null;
   return {
     repo: createMeetingsRepository(createSqlExecutor(db)),
@@ -203,7 +214,8 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
     const meeting = await accessibleMeeting(ctx, bindings, repo, meetingId, "write");
     if (meeting === "not_found") return notFoundResponse(requestId);
     if (meeting === "unavailable") return unavailable(requestId);
-    if (!TAKES_AUDIO.has(meeting.state)) return meetingClosed(requestId, meeting);
+    const refused = refusesRecording(requestId, meeting);
+    if (refused) return refused;
 
     const existing = await repo.getAudioChunk(orgId, meetingId, seq);
     if (!existing.ok) return unavailable(requestId);
@@ -266,7 +278,7 @@ export async function handleUploadAudio(ctx: RouteContext, meetingId: Uuid, rawS
       await store.delete([existing.value.r2Key]).catch(() => undefined);
     }
 
-    const deps = transcriptionDeps(bindings.db, store, ctx);
+    const deps = transcriptionDeps(bindings.db, store, ctx.env);
     if (deps) {
       ctx.waitUntil(transcribeUploadedChunk(deps, chunk).catch(() => undefined));
     }
@@ -322,7 +334,7 @@ export async function handleStopMeeting(ctx: RouteContext, meetingId: Uuid): Pro
       // so the pass below sees every live segment it will skip chunks for.
       await stopLiveSession(ctx.env, meetingId, LIVE_STOP_BUDGET_MS);
       const store = resolveAudioStore(ctx.env);
-      const deps = store ? transcriptionDeps(bindings.db, store, ctx) : null;
+      const deps = store ? transcriptionDeps(bindings.db, store, ctx.env) : null;
       if (deps) {
         await transcribePending(deps, orgId, meetingId, STOP_TRANSCRIBE_BUDGET_MS);
       } else {

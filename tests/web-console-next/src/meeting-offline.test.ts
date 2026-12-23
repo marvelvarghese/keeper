@@ -23,6 +23,7 @@ import {
   deferRecording,
   hasPendingEnhance,
   isNetworkError,
+  isRecordingStopped,
   maxPendingSeq,
   meetingRefusalMessage,
   overlayMeeting,
@@ -426,6 +427,20 @@ describe("a refused meeting op", () => {
     expect(h.server.calls.at(-1)).toMatchObject({ what: "page.create", id: other });
     expect(await h.audio.usage()).toEqual({ count: 0, bytes: 0, durationMs: 0 });
     expect(await h.store.list()).toEqual([]);
+  });
+
+  test("KW-2: a recording someone in the meeting stopped says so once, however many parts went with it", () => {
+    const meetingId = newClientMeetingId();
+    const pageId = newClientPageId();
+    const e = (seq: number, op: OutboxOp): OutboxEntry => ({ seq, op, idempotencyKey: `k${seq}`, createdAt: 0, attempts: 0, lastError: null, context: { label: "Weekly" } });
+    const chunk = (seq: number) => e(seq, { kind: "audio.upload", id: meetingId, pageId, seq, durationMs: 1, contentType: "audio/webm" });
+    const error = httpError(409, "recording_stopped", { state: "ready" });
+    expect(isRecordingStopped(error)).toBe(true);
+    expect(isRecordingStopped(httpError(409, "conflict"))).toBe(false);
+    expect(classifyEntryError(chunk(1), error, 1)).toMatchObject({ kind: "refused" });
+    expect(meetingRefusalMessage(chunk(1), dependentsOf(chunk(1), [chunk(2), chunk(3)], 409), error)).toBe(
+      "Someone in the meeting stopped the recording of 'Weekly'. What hadn't been sent wasn't kept",
+    );
   });
 
   test("a chunk refused with 409 takes the later chunks, not Stop; a 422 only itself", () => {

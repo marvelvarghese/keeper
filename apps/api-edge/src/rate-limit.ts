@@ -83,6 +83,9 @@ export type RouteFamily =
   // KA-7: the public form routes, no session: per client IP, and per form.
   | "public_forms"
   | "public_page"
+  // KW-2: the page of a recording, no session: per client IP, then (to read it) per token.
+  | "public_recording"
+  | "public_recording_token"
   // KU-1: the OpenAPI document, no session, per client IP.
   | "docs";
 
@@ -304,6 +307,19 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 600, windowSec: 60 },
   },
+  // `/v1/public/recordings/{token}[/stop]` (KW-2): opened by the people in one
+  // meeting, a few at a time. 30 a minute from one address (an office behind
+  // it). Reading is also 120 a minute per token, asked only once the address
+  // has passed, so one address cannot use it up. Stop is not: whoever has the
+  // link could otherwise keep the others from stopping.
+  public_recording: {
+    identity: { limit: 30, windowSec: 60 },
+    org: { limit: 30, windowSec: 60 },
+  },
+  public_recording_token: {
+    identity: { limit: 120, windowSec: 60 },
+    org: { limit: 120, windowSec: 60 },
+  },
   // `GET /v1/openapi.json` (KU-1): one static document a client fetches once.
   docs: {
     identity: { limit: 60, windowSec: 60 },
@@ -314,6 +330,7 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
 const KV_PREFIX = "rl:v1";
 const KV_TTL_SECONDS = 600;
 const ORG_PATH_RE = /^\/(?:v1\/organizations|scim\/v2)\/([^/]+)/;
+const PUBLIC_RECORDING_TOKEN_RE = /^\/v1\/public\/recordings\/([0-9A-Za-z]{22})(?:\/|$)/;
 const PUBLIC_FORM_SLUG_RE = /^\/v1\/public\/forms\/([A-Za-z0-9_-]{24})(?:\/|$)/;
 
 // Families counted in the durable limiter whatever their method: the OAuth
@@ -761,6 +778,10 @@ async function deriveIdentityKey(
   request: Request,
   routeFamily: RouteFamily,
 ): Promise<string> {
+  if (routeFamily === "public_recording_token") {
+    // By its hash: a token that still works is kept nowhere.
+    return `token:${await sha256Hex(PUBLIC_RECORDING_TOKEN_RE.exec(new URL(request.url).pathname)?.[1] ?? "")}`;
+  }
   // IP-only families (public signed file downloads and the companion `/mcp`
   // per-IP guard) ignore Authorization so a caller cannot rotate arbitrary
   // Bearer headers to bypass the IP limit.
@@ -772,7 +793,8 @@ async function deriveIdentityKey(
     routeFamily !== "scim_ip" &&
     routeFamily !== "pages_room_socket" &&
     routeFamily !== "public_forms" &&
-    routeFamily !== "public_page"
+    routeFamily !== "public_page" &&
+    routeFamily !== "public_recording"
   ) {
     const auth = request.headers.get("authorization");
     if (auth) {
