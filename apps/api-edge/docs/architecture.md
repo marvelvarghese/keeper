@@ -79,6 +79,28 @@ a redirect is given to the browser rather than followed. `src/org-facade.ts`
 forwards `/v1/organizations/{org}/domains…` and `…/sso/connections…` to
 identity-worker with the actor headers. Solo mode answers all of them 404.
 
+## SCIM
+
+`src/scim-facade.ts` answers `/scim/v2/{org}/…` for a workspace's identity
+provider (keeper-teams KT-7). It takes a SCIM token (`scim_…`) and nothing
+else, and `src/resolve-actor.ts` refuses that token on every other route.
+
+1. Counted by client address (`scim_ip`, 1,200 a minute), before the token is
+   looked up.
+2. The token is asked of identity-worker (`POST /v1/internal/scim/resolve`) on
+   every request, never cached: revoking one stops it at once. Unknown is 401;
+   identity-worker being down is 503.
+3. The workspace in the path must be the token's, or the answer is 404.
+4. Counted by token (`scim`, 300 a minute; 600 for the workspace).
+5. `Users` goes to identity-worker, `Groups` to membership-worker, with the
+   token as the actor (`x-actor-subject-type: scim`). `ServiceProviderConfig`,
+   `ResourceTypes` and `Schemas` are answered here.
+
+Errors have SCIM's shape. There is no CORS: a provider's server calls this.
+Settings' own routes, `/v1/organizations/{org}/scim/tokens…`, are in
+`src/org-facade.ts`; the answer that has a new token is never kept for
+idempotency. Solo mode answers all of it 404.
+
 ## Boundaries
 
 This Worker owns its bounded context: its data, its invariants, its

@@ -43,6 +43,10 @@ const SSO_ROUTES: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
   [/^\/v1\/organizations\/[^/]+\/sso\/connections\/sso_[0-9a-f]{32}$/, ["GET", "PATCH", "DELETE"]],
 ];
 
+// KT-7: the tokens its identity provider provisions people with (./scim-facade.ts takes them).
+const SCIM_TOKENS_RE = /^\/v1\/organizations\/[^/]+\/scim\/tokens$/;
+const SCIM_TOKEN_ID_RE = /^\/v1\/organizations\/[^/]+\/scim\/tokens\/scim_[0-9a-f]{32}$/;
+
 const FORWARDED_HEADERS = [
   "content-type",
   "x-request-id",
@@ -51,7 +55,7 @@ const FORWARDED_HEADERS = [
 ];
 
 export function isOrgRoute(pathname: string): boolean {
-  return pathname in ORG_ROUTES || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || TEAMSPACE_MEMBERS_RE.test(pathname) || TEAMSPACE_MEMBER_ID_RE.test(pathname) || GROUP_ROUTES.some(([re]) => re.test(pathname)) || SSO_ROUTES.some(([re]) => re.test(pathname));
+  return pathname in ORG_ROUTES || ORG_ID_RE.test(pathname) || ORG_MEMBERS_RE.test(pathname) || ORG_MEMBER_ID_RE.test(pathname) || ORG_INVITATIONS_ACCEPT_RE.test(pathname) || ORG_INVITATIONS_RE.test(pathname) || ORG_INVITATION_ID_RE.test(pathname) || ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || TEAMSPACE_MEMBERS_RE.test(pathname) || TEAMSPACE_MEMBER_ID_RE.test(pathname) || GROUP_ROUTES.some(([re]) => re.test(pathname)) || SSO_ROUTES.some(([re]) => re.test(pathname)) || SCIM_TOKENS_RE.test(pathname) || SCIM_TOKEN_ID_RE.test(pathname);
 }
 
 export async function handleOrgRoute(
@@ -111,6 +115,11 @@ export async function handleOrgRoute(
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
   }
 
+  const scimToken = SCIM_TOKENS_RE.test(pathname) ? ["GET", "POST"] : SCIM_TOKEN_ID_RE.test(pathname) ? ["DELETE"] : undefined;
+  if (scimToken && !scimToken.includes(request.method)) {
+    return errorResponse("unsupported", "Method not allowed", 405, requestId);
+  }
+
   // GET reads an organization; PATCH renames it (KP-6).
   if (ORG_ID_RE.test(pathname) && !ORG_API_KEYS_RE.test(pathname) && !ORG_API_KEY_ID_RE.test(pathname) && request.method !== "GET" && request.method !== "PATCH") {
     return errorResponse("unsupported", "Method not allowed", 405, requestId);
@@ -120,8 +129,8 @@ export async function handleOrgRoute(
   // and does not spend the caller's `org` one.
   const family = pathname === INVITATION_PREVIEW_PATH ? "invitation" : "org";
   // KU-2: creating a key answers with its secret, once. The replay store keeps
-  // answers in KV for a day, so that answer never goes in it.
-  const idempotency = ORG_API_KEYS_RE.test(pathname) && request.method === "POST" ? "off" : "replay";
+  // answers in KV for a day, so that answer never goes in it. Nor a SCIM token's.
+  const idempotency = (ORG_API_KEYS_RE.test(pathname) || SCIM_TOKENS_RE.test(pathname)) && request.method === "POST" ? "off" : "replay";
   return replayOrExecute(request, requestId, env, family, async () => {
 
     if (!env.IDENTITY_WORKER) {
@@ -168,7 +177,7 @@ export async function handleOrgRoute(
     }
 
     const url = new URL(request.url);
-    const isIdentityRoute = ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || sso !== undefined;
+    const isIdentityRoute = ORG_API_KEYS_RE.test(pathname) || ORG_API_KEY_ID_RE.test(pathname) || sso !== undefined || scimToken !== undefined;
     const targetWorker = isIdentityRoute ? env.IDENTITY_WORKER! : env.MEMBERSHIP_WORKER!;
     const targetHost = isIdentityRoute ? "https://identity.internal" : "https://membership.internal";
     const target = new URL(pathname + url.search, targetHost);

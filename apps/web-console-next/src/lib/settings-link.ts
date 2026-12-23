@@ -6,12 +6,13 @@
 
 export const SETTINGS_PARAM = "settings";
 
-export const SETTINGS_SECTIONS = ["account", "meetings", "workspace", "members", "groups", "teamspaces", "security", "audit", "agents", "integrations", "api", "webhooks", "import"] as const;
+export const SETTINGS_SECTIONS = ["account", "meetings", "knowledge", "workspace", "members", "groups", "teamspaces", "security", "audit", "agents", "integrations", "api", "webhooks", "import"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export const SETTINGS_LABELS: Record<SettingsSection, string> = {
   account: "My account",
   meetings: "Meetings and calendars",
+  knowledge: "People and tasks",
   workspace: "Workspace",
   members: "Members",
   groups: "Groups",

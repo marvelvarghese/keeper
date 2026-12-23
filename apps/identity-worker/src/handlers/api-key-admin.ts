@@ -8,7 +8,7 @@ import { servicePrincipalSubjectId } from "@saas/contracts/service-principal";
 import { fetchAuthorizationContext } from "../membership-client.js";
 import { authorizeViaPolicy } from "../policy-client.js";
 import { successResponse, errorResponse, validationError } from "../http.js";
-import { parseOrgPublicId, parseSubjectUuid, parseProjectPublicId } from "../ids.js";
+import { parseOrgPublicId, parseSubjectUuid, parseProjectPublicId, userPublicId } from "../ids.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -459,6 +459,14 @@ export async function handleListApiKeys(
       });
     }
 
+    // `created_by` is a bare UUID, of a person or of the key that made this one.
+    const makers = new Map<string, string>();
+    for (const id of new Set(items.map((k) => String(k.createdBy)))) {
+      const sp = await identityRepo.getServicePrincipalById(id);
+      if (!sp.ok && sp.error.kind !== "not_found") return errorResponse("internal_error", "Service unavailable", 503, requestId);
+      makers.set(id, sp.ok ? servicePrincipalSubjectId(id) : userPublicId(id));
+    }
+
     // Enrich items with SP + binding details
     const enriched = await Promise.all(items.map(async (apiKey) => {
       const spSubjId = servicePrincipalSubjectId(apiKey.servicePrincipalId);
@@ -494,6 +502,7 @@ export async function handleListApiKeys(
         expiresAt: apiKey.expiresAt ? apiKey.expiresAt.toISOString() : null,
         lastUsedAt: apiKey.lastUsedAt ? apiKey.lastUsedAt.toISOString() : null,
         revokedAt: apiKey.revokedAt ? apiKey.revokedAt.toISOString() : null,
+        createdBy: makers.get(String(apiKey.createdBy))!,
         servicePrincipal: {
           id: apiKey.servicePrincipalId,
           subjectId: spSubjId,

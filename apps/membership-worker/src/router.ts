@@ -1,5 +1,5 @@
 import type { Env } from "./env.js";
-import { handleInternalJoin } from "./handlers/internal-members.js";
+import { handleInternalJoin, handleInternalRemove, handleMembersStanding } from "./handlers/internal-members.js";
 import { handleOrganizationSummary } from "./handlers/organization-summary.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleCreateOrganization } from "./handlers/create-organization.js";
@@ -20,6 +20,7 @@ import { handleResolveBillingParent } from "./handlers/resolve-billing-parent.js
 import { handleCreateServicePrincipalBinding, handleListServicePrincipalBindings, handleRevokeServicePrincipalBinding } from "./handlers/service-principal-bindings.js";
 import { handleInternalSetProjectMember, handleListProjectMembers, handleRemoveProjectMember, handleSetProjectMember } from "./handlers/project-members.js";
 import { handleCreateGroup, handleDeleteGroup, handleGetGroup, handleListGroups, handleLookupGroups, handleRemoveGroupMember, handleRemoveTeamspaceGroup, handleSetGroupMember, handleSetTeamspaceGroup, handleUpdateGroup } from "./handlers/groups.js";
+import { handleScimGroups, isScimGroupsPath } from "./handlers/scim-groups.js";
 import { errorResponse, notFound, methodNotAllowed } from "./http.js";
 import { generateRequestId } from "./ids.js";
 
@@ -116,6 +117,15 @@ export async function route(request: Request, env: Env): Promise<Response> {
       if (request.method === "POST") return handleInternalJoin(request, env, requestId);
       return methodNotAllowed(requestId);
     }
+
+    // KT-7: identity-worker asks who is a member, and takes out whom the directory did.
+    if (url.pathname === "/v1/internal/membership/members/standing" || url.pathname === "/v1/internal/membership/members/remove") {
+      if (request.method !== "POST") return methodNotAllowed(requestId);
+      return url.pathname.endsWith("/standing") ? handleMembersStanding(request, env, requestId) : handleInternalRemove(request, env, requestId);
+    }
+
+    // KT-7: groups for an identity provider's SCIM client, from api-edge.
+    if (isScimGroupsPath(url.pathname)) return handleScimGroups(request, env, requestId);
 
     // KT-4: pages-worker asks which groups a page can be shared with, or still is.
     if (url.pathname === INTERNAL_GROUPS_LOOKUP_PATH) {

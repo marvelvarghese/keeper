@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KT1 — teamspaces | KT-1, KT-2 and KT-3 merged | [#170](https://github.com/marvelvarghese/keeper/pull/170), [#174](https://github.com/marvelvarghese/keeper/pull/174), [#177](https://github.com/marvelvarghese/keeper/pull/177) |
 | KT2 — groups, audit log and admin settings | KT-4 and KT-5 merged | [#179](https://github.com/marvelvarghese/keeper/pull/179), [#183](https://github.com/marvelvarghese/keeper/pull/183) |
-| KT3 — single sign-on and provisioning | KT-6 in review | [#186](https://github.com/marvelvarghese/keeper/pull/186) |
+| KT3 — single sign-on and provisioning | KT-6 merged; KT-7 in progress, no pull request yet | [#186](https://github.com/marvelvarghese/keeper/pull/186) |
 
 ## Departures from the design
 
@@ -155,6 +155,39 @@ the code departed from `design.md`.
   who already has a workspace gets "Join …" in the switcher.
 - **A subdomain is a domain of its own**: verifying `acme.com` says nothing of
   `eu.acme.com`.
+
+### KT-7
+
+- **No `scim.user.provisioned` or `scim.user.deprovisioned` events.** The audit
+  log has `membership.joined` and `membership.removed` with SCIM as the actor,
+  so that everything that filters by membership sees them.
+  `scim.user.linked` says that the provider looks after somebody already here
+  from now on, `scim.user.added` that it added somebody who is turned off, and
+  `scim.user.signed_out` that a person's sessions were ended.
+- **The edge asks a route of its own whose a token is**
+  (`POST /v1/internal/scim/resolve`), not `/v1/auth/resolve`: no other facade
+  can then come to accept one by mistake.
+- **A second rate family, `scim_ip`**, counts by address before the token is
+  looked up; the design had `scim` alone.
+- **Sessions end only while the person's email is at a domain the workspace has
+  verified.** Otherwise a workspace could sign out people who are not its own.
+- **An email (`userName`) cannot be changed over SCIM** (400 `mutability`), and a
+  name only applies to an account SCIM makes: it is the person's afterwards.
+  Somebody whose address changes at the provider is refused at each of its syncs
+  until they are added anew. Turning them off works all the same.
+- **A person who is reactivated** comes back at the role someone new gets. They
+  keep their place in the provider's groups while they are off, which gives
+  them nothing until they are back. Somebody an admin removed has left those
+  groups too, until the provider sends them again.
+- **People in a pushed group who have never been in the workspace** are left
+  out, not refused.
+- **Tokens and API keys go on working when whoever made them leaves**: they are
+  the workspace's, and provisioning must not stop with an admin. So somebody
+  who kept one can let themselves back in. Settings says who made each, and
+  when that person has left, asks for it to be replaced.
+- **At most five tokens** a workspace.
+- **A signed-out session can work for up to 30 seconds more**, as long as the
+  edge keeps what it knows of one.
 
 ## KT-1 — as built
 
@@ -374,3 +407,83 @@ Kept as they are:
   through the provider. Whoever controls the domain could have an email code
   sent there just as well, and the domain is checked again each day.
 - A member who accepts an invitation keeps the role they have (409).
+
+## KT-7 — as built
+
+- Migration `710_identity_scim`: `identity_scim_tokens` (hashed) and
+  `identity_scim_users` (whom each workspace's provider looks after). Groups
+  use `membership_groups.scim_id`, there since KT-4.
+- Edge: `src/scim-facade.ts`, before anything else is routed, without CORS.
+- Users in identity-worker, Groups in membership-worker, the protocol's own
+  reading and writing in `packages/contracts/src/scim.ts`.
+- App: SCIM provisioning in Settings → Security.
+- **Checked** by a fake SCIM client that sends what Okta and Entra ID send,
+  through the real edge, identity-worker and membership-worker on one SQLite
+  (`tests/identity-worker/src/scim.test.ts`). A SCIM token is tried on every
+  route of `docs/api/openapi.yaml` and on others that document leaves out, and
+  every other kind of credential on every SCIM route
+  (`tests/api-edge/src/scim-facade.test.ts`). The screen was checked in a
+  browser against a local fake of the API (1211px and 375px).
+- **Not checked:** a real provider, and anything on stage or prod. Those need
+  an owner signed in, a verified domain and a provider account. So the
+  contract's stage check, parity row 42 (left unticked) and KT3's exit criteria
+  wait for prod sign-in (KR-1).
+- Left as it is: groups made over SCIM stay read-only in Keeper after a
+  workspace stops using SCIM.
+- **The suites were run by hand.** CI's job for a test component
+  (`quick-check`) installs it and does not run its tests, so a green check says
+  nothing of them. `tests/contracts` fails twice on `main` too: "pages
+  constants" does not know of KT-5's and other later changes.
+
+### Independent review of KT-7
+
+Three reviews, the second and third of the fixes to the one before. Each finding fixed has a
+test that failed before, in `tests/identity-worker/src/scim-review.test.ts`
+unless it says otherwise. What the providers send was read in Microsoft's and
+Okta's current documentation; no real provider was used.
+
+The first: 1 high, 4 medium, 5 low.
+
+| Finding | What was done |
+|---|---|
+| High: a deactivation was refused when the same request changed `userName`, or took an `externalId` in use | They are turned off first; what cannot be done of the rest is left as it was |
+| Medium: a removal that failed half way was called done by the retry, with the roles still there | Member, roles, groups and entries are one batch; what an older removal left is cleared, also when they come back |
+| Medium: somebody added turned off could join by their domain | They get a removed row, which only an invitation or the directory undoes |
+| Medium: off and on again lost a person their groups | They keep their place in the provider's groups |
+| Medium: two owners removed at once could leave none | Asked inside the write |
+| Low: a sign-out could be skipped for somebody let back in from Keeper | What was done is noted against the removal it was for |
+| Low: a workspace that no longer had the domain could read a person's new name | Not shown |
+| Low: the audit log said that the provider took over somebody it had added, and nothing of ended sessions | Its own entries for both |
+| Low: open pages were not asked to check again when the person had no group or teamspace | pages-worker is told who left (`tests/pages-worker/src/teamspaces.test.ts`) |
+| Low: the token dialog did not say why a sixth token failed; a comment in the SDK was on the wrong client | It does; moved. Seen in a browser, no test |
+| Found while fixing: an invitation from before a deactivation let the person back in | Revoked with it |
+| Found while fixing: a person added turned off was recorded before they were signed out | The other way round |
+| Found while fixing: a group's name could be 80 characters, a directory's 256 | 256 for the provider's groups |
+
+The second: none high, 3 medium, 8 low.
+
+| Finding | What was done |
+|---|---|
+| Medium: `GET /Groups` read every group's people by the whole workspace's index, 11.5 s for 500 groups of 1,000 | One query a page, by the group; the filter is in the SQL |
+| Medium: a token outlives its maker, who can use it to come back | Kept, and shown: see the departures (`tests/web-console-next/src/members.test.ts`) |
+| Medium: so does an API key, and an admin's can send its maker an invitation. Older than KT-7 | The same; keys now have `createdBy` (`tests/identity-worker/src/api-key-admin.test.ts`) |
+| Low: somebody who joined while they were being turned off stayed in | Taken out again |
+| Low: a group whose people could not be written was left behind, empty, and the retry refused | One batch |
+| Low: without the domain, each sync revoked an admin's new invitation | Once a removal |
+| Low: a sign-out was skipped for somebody who came back and was removed in Keeper in between | As the first review's |
+| Low: "off" was not read in a list, as a number, under the schema's name, or beside an operation that is none | It is; nothing else of such a request is done |
+| Low: the documentation said that a member the provider never added is left out of its groups | Corrected: they are not |
+| Low: a service principal who was removed was named to pages-worker, which refused it | Only people are (`tests/membership-worker/src/project-members.test.ts`) |
+| Low: a test did not know of the change to the recheck | Corrected |
+
+The third: 3 low.
+
+| Finding | What was done |
+|---|---|
+| Low: an older invitation stayed when an admin removed the person at the same moment | Done over when somebody else changed the membership meanwhile |
+| Low: after a sign-out that failed, the next try revoked an invitation sent in between | The removal is noted before the sign-out |
+| Low: a request that could not be read whole still changed `externalId` as it turned somebody off | It only turns them off |
+
+Not KT-7's, and listed as follow-ups: changing the role of the last two owners
+at once can still leave none (`update-member-role.ts` counts before it writes);
+a page shared with an email address stays open to that address (KS).

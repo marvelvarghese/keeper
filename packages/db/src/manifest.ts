@@ -517,6 +517,15 @@ export const manifest: MigrationManifest = {
         "A member's conversations with the chat over their workspace, and their messages (kh_conversations, kh_messages) (keeper-chat KH-1)",
     },
     {
+      id: "580_pages_knowledge",
+      context: "pages",
+      path: "580_pages_knowledge/up.sql",
+      checksum:
+        "63fc34b625db906df8adc1f43f822bf6c8a951df56cbcad738062d4ec151ada9",
+      description:
+        "Which databases hold a member's people, companies and tasks, and which columns Keeper fills (kp_role_databases) (keeper-knowledge KE-1)",
+    },
+    {
       id: "590_meetings_vocabulary",
       context: "meetings",
       path: "590_meetings_vocabulary/up.sql",
@@ -569,6 +578,15 @@ export const manifest: MigrationManifest = {
         "2a5a5a587afd199e237a20e316cc0694ed454a092650fd6895445c2eca2c717a",
       description:
         "A session made for an app of the person's, such as the web clipper: its label (keeper-automation KU-8)",
+    },
+    {
+      id: "710_identity_scim",
+      context: "identity",
+      path: "710_identity_scim/up.sql",
+      checksum:
+        "014e62b1b8d90a10a95a3fd7388c6252c5ffacd0af8d33c3532e5611b92d2b1b",
+      description:
+        "SCIM tokens, and the people an identity provider provisioned",
     },
   ],
 };

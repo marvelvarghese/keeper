@@ -61,6 +61,25 @@ A grant can also name a group (`{ groupId }`, KT-4): it is each of its people's
 while they are in it. The caller's groups come with their authorization context;
 when membership-worker cannot answer, pages are 503.
 
+### A member's People, Companies and Tasks (KE-1)
+
+They are ordinary databases under one page, *Knowledge*, restricted to its
+member from the moment it is made. `kp_role_databases` (migration 580) says
+which database plays which role and which property is which column, by id;
+`src/knowledge/roles.ts` reads it. Whether a database is still there and still
+the member's to edit, and which columns are left, is asked each time and never
+stored, so one restored from the trash is on again.
+
+| Route | Does |
+|---|---|
+| `GET …/knowledge` | where they are, for the caller only |
+| `POST …/knowledge` `{ roles? }` | makes them, or turns them back on |
+| `PUT …/knowledge/{role}` `{ databaseId, columns?, allowShared? }` | uses a database the member has; 409 `database_shared` when others can open it |
+| `DELETE …/knowledge/{role}` | Keeper stops filling it; the database stays |
+
+Agents and API keys get a 404. The ids of the pages and columns are written
+before the pages are made, so a set-up that stopped goes on when asked again.
+
 ### What the workspace allows (KT-5)
 
 `kp_workspace_settings` holds four settings, one row per workspace; no row
@@ -95,7 +114,7 @@ in. When the database cannot say who may open a page, the answer is 503.
 | `POST /teamspaces/{prj}/join` | an open one, with its default role | `teamspace.join` |
 | `PATCH /pages/{id}` `{ teamspaceId }` | move to the top of a section with the whole subtree: full access on every page of it, edit where it lands | |
 | `POST /readable-pages` | `{ pageIds, content? }`: which of up to 3,000 pages the caller can open, with `content` the blocks of up to 10; not public, for meetings-worker | an agent too, read-only included, but not with `content` |
-| `POST /v1/internal/pages/teamspaces/recheck` | membership-worker only: a teamspace's people changed, so the live rooms of its 200 last edited pages check again | internal |
+| `POST /v1/internal/pages/teamspaces/recheck` | membership-worker only: a teamspace's people changed, so the live rooms of its 200 last edited pages check again; with `left`, somebody who left the workspace, those of the workspace's 200 last edited pages and of the ones shared with them | internal |
 
 ## Depends on
 

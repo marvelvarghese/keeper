@@ -15,6 +15,10 @@ spec:
     - default/keeper/db-tests
     - default/keeper/db-migrate
     - default/keeper/contracts
+    - default/keeper/sdk
+    - docs/keeper/STATE.md
+    - specs/epics/README.md
+    - specs/epics/keeper-teams/
     - default/keeper/web-console-next
     - default/keeper/web-console-next-tests
     - specs/epics/keeper-core/parity-check.md
