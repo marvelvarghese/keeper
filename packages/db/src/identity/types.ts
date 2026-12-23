@@ -10,6 +10,10 @@ export type IdentityRepositoryError =
   | { kind: "wrong_code"; lastTry: boolean }
   | { kind: "too_many_tries" }
   | { kind: "address_paused" }
+  /** KR-14: the code sent has `length` digits, and this one has another number of them. */
+  | { kind: "wrong_length"; length: number }
+  /** KR-14: enough codes were asked for, for this address or from this network; room again at `retryAt`. */
+  | { kind: "too_many_codes"; scope: "address" | "network"; retryAt: Date }
   | { kind: "internal"; message: string };
 
 export type IdentityResult<T> =
@@ -80,6 +84,10 @@ export interface CreateLoginChallengeInput {
   userId: string;
   method: string;
   codeHash: string;
+  /** How many digits the code has; 6 when left out. */
+  codeLength?: number;
+  /** The client network that asked, which the limits count; null when it isn't known. */
+  clientNetwork?: string | null;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -236,11 +244,13 @@ export interface IdentityRepository {
   createAuthIdentity(input: CreateAuthIdentityInput): Promise<IdentityResult<AuthIdentity>>;
   getAuthIdentityByProviderSubject(provider: string, subject: string): Promise<IdentityResult<AuthIdentity>>;
 
+  /** KR-14: refuses with `too_many_codes` once the address or the network has asked for enough. */
   createLoginChallenge(input: CreateLoginChallengeInput): Promise<IdentityResult<LoginChallenge>>;
   getLoginChallengeById(id: string): Promise<IdentityResult<LoginChallenge>>;
   /** Whether the user's email codes are paused after too many wrong tries (KR-13). */
   loginPaused(userId: string, now: Date): Promise<IdentityResult<boolean>>;
-  consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date): Promise<IdentityResult<LoginChallenge>>;
+  /** KR-14: a code of another length than was sent is refused without counting as a try. */
+  consumeLoginChallenge(id: string, codeHash: string, consumedAt: Date, codeLength?: number): Promise<IdentityResult<LoginChallenge>>;
 
   createSession(input: CreateSessionInput): Promise<IdentityResult<Session>>;
   getSessionByTokenHash(tokenHash: string): Promise<IdentityResult<Session>>;

@@ -82,6 +82,37 @@ A sign-in through a provider takes these steps:
   `too_many_tries`, `address_paused`.
 - api-edge also limits signing in per client IP (`auth` in `rate-limit.ts`).
 
+### Length, and how many are sent (KR-14)
+
+- **A code has six or eight digits.** `SIGN_IN_CODE_LENGTH` says which is sent;
+  both are taken, each challenge knows its own (`code_length`), and
+  `delivery.codeLength` tells the app how long its field is. A code of the other length is not a
+  try: it answers 422 `wrong_code_length`, with a sentence that also tells
+  somebody with an old copy of the app, whose field holds six, to open it anew.
+- **Codes sent are limited** over an hour and a day, in the statement that
+  saves the code (`createLoginChallenge`), so requests sent together are each
+  counted:
+
+  | | An hour | A day | Why |
+  |---|---|---|---|
+  | One address | 10 | 24 | More than somebody needs whose emails go astray; a bound on what an inbox can be sent |
+  | One address, from one client network | 5 | 12 | Half, so that one network alone can't use up what somebody elsewhere needs |
+  | One client network, all addresses | 60 | 300 | An office or a class signing in from one IPv4 address on one morning |
+
+- **Past a limit** `login/start` answers 429 `too_many_codes` with when to ask
+  again (`details.retryAfterSeconds`, `Retry-After`, and in the sentence).
+  It is the same whether or not the address had an account, and codes already
+  sent go on working. The event is `login.challenge.refused` with
+  `too_many_codes_for_address` or `too_many_codes_from_network`.
+- **The client network** is an IPv4 address or an IPv6 /64, which api-edge
+  passes on in `x-client-network` for `login/start` alone. It is kept with the
+  code for the limit and cleared by the daily run once it is a day old.
+- **Known limit: codes for one address can be held up by somebody else**, for a
+  while, from several networks: by asking for codes, or by wrong tries. It ends by
+  itself and touches neither open sessions nor the other ways of signing in.
+  What would end it is a way in that doesn't share a count with strangers: a
+  passkey, or a browser that signed in before being counted apart.
+
 ## SCIM (keeper-teams KT-7)
 
 `src/handlers/scim-tokens.ts` keeps a workspace's tokens (hashed, at most

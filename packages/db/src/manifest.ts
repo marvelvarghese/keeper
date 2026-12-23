@@ -706,6 +706,15 @@ export const manifest: MigrationManifest = {
         "How many wrong codes were tried on a sign-in code (keeper-release KR-13)",
     },
     {
+      id: "790_identity_code_sends",
+      context: "identity",
+      path: "790_identity_code_sends/up.sql",
+      checksum:
+        "bb11df780605d0a5e12342a92159efac5fb840ed436ef0cfa890d6471efacaf3",
+      description:
+        "How long a sign-in code is and which client network asked for it, to limit the codes sent (keeper-release KR-14)",
+    },
+    {
       id: "800_meetings_chat_depth",
       context: "meetings",
       path: "800_meetings_chat_depth/up.sql",

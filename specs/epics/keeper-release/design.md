@@ -289,6 +289,10 @@ to say they are kept without end.
 | `identity_sessions` | a session that is over (no IP, but when somebody signed in and was last seen) | `created_at` before the cutoff **and** `expires_at` in the past |
 | `identity_login_challenges` | a sign-in code that is over | `created_at` before the cutoff **and** `expires_at` in the past |
 
+A sign-in code's row also holds the client network that asked for it (an IPv4
+address or an IPv6 /64), for the limit on codes sent (KR-14). That is cleared by
+the same daily run once it is 24 hours old, not after 365 days.
+
 A session that still works is never deleted, however old, so nobody is signed
 out. No table has a foreign key to any of the three.
 

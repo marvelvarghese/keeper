@@ -19,7 +19,8 @@ the code departed from `design.md`.
 | KR-10 Memorize name, landing, sign-up | Done | #36 |
 | KR-11 sign-in history kept 12 months | Built; not merged | Checks, the merge, and stage: a run on back-dated rows of a throwaway account. Migration `760_identity_sign_in_history` (indexes only), a daily cron on identity-worker, `src/sign-in-history.ts`. Before 2027-12-09 nothing is old enough, so every real run should count 0 |
 | KR-12 every suite runs on every pull request | In review | `.github/workflows/tests.yml`. Before it, CI ran 7 of the 24 suites under `tests/`, and those only when their own files changed; two assertions in `tests/contracts` had gone stale unnoticed |
-| KR-13 sign-in codes | In review | Stage: a normal sign-in, a used-up code refused, an expired code refused. Migration `780_identity_login_attempts` (one column, one index) |
+| KR-13 sign-in codes | Merged (#227); verified on stage | Verified on stage 2026-12-23 with throwaway accounts: a normal sign-in, the right code after one wrong try, a used-up code refused, a code tried 10 min 30 s after it was sent refused, and a new code for that address. The limits on wrong tries are checked by the tests, not on stage. Migration `780_identity_login_attempts` (one column, one index) |
+| KR-14 longer codes, and a limit on codes sent | In review | Two steps. First: everything takes codes of six and eight digits, the app asks the API for the length, and codes sent are limited per address and per client network; stage checks after the merge. Then `SIGN_IN_CODE_LENGTH` goes to `"8"` in a pull request of its own. **Both must be live before sign-in opens on prod (KR-1).** Migration `790_identity_code_sends` (two columns, one index) |
 | KR-16 who creates a workspace, who removes an owner | Merged (#240); verified on stage | Verified on stage 2026-12-23: a person creates a workspace, an API key gets 403, an admin removes a member but not an owner, an owner removes an owner, and the last owner stays. No migration |
 | KR-17 diagrams load nothing from other sites | Merged (#242); verified on stage | Verified on stage 2026-12-23, in Chromium at desktop and phone size, light and dark: 20 kinds of diagram and the flowchart builder draw, and the browser sends nothing to another site. **Not checked: Safari, Firefox, and the desktop and phone apps**. No migration |
 | KR-18 an Idempotency-Key belongs to its caller | Merged (#244); verified on stage | Verified on stage 2026-12-23: a repeat gets the first answer, another person with the same key gets their own, signed out is 401. The store's key format is new (v2). No migration |
@@ -34,6 +35,14 @@ the code departed from `design.md`.
 | KR-22 a copy brings along the files that are for the same people | Merged (#250); verified on stage | Verified on stage 2026-12-23: a template's own file and one kept on an open page come along; one kept on a restricted page stays with that page. No migration |
 | KR-8 licence and guides | Not started | The owner's yes to publishing baseline-derived code under AGPL-3.0 (KR-A) before it can merge as done |
 | KR-9 scan, name, public | Not started | The owner: the name (KR-B), approval of identity data, KS-6, and making the repository public |
+
+## Known limits
+
+- **Codes for one address can be held up by somebody else for a while**
+  (KR-13, KR-14), by asking for them or by wrong tries, from several networks.
+  It ends by itself, and open sessions and the other ways of signing in are
+  untouched. Later: a passkey, or counting a browser that signed in before
+  apart from strangers.
 
 ## Departures from the design
 

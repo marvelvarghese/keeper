@@ -1,5 +1,12 @@
 // Auth contract types for the identity-worker API surface.
 
+/** KR-14: how many digits a sign-in code may have. Anything that takes a code takes both. */
+export const SIGN_IN_CODE_LENGTHS = [6, 8] as const;
+export type SignInCodeLength = (typeof SIGN_IN_CODE_LENGTHS)[number];
+
+/** KR-14: internal, from api-edge to identity-worker: an IPv4 address or an IPv6 /64. */
+export const CLIENT_NETWORK_HEADER = "x-client-network";
+
 export interface LoginStartRequest {
   email: string;
 }
@@ -35,6 +42,8 @@ export interface LoginStartResponse {
   delivery: {
     mode: "local_debug" | "email";
     emailHint: string;
+    /** How many digits the code has. An API from before KR-14 leaves it out and sends six. */
+    codeLength?: SignInCodeLength;
     code?: string;
   };
 }

@@ -123,7 +123,8 @@ describe("an address's wrong tries", () => {
 
   it("are bounded over codes asked for first and tried together", async () => {
     const codes = [];
-    for (let i = 0; i < 30; i++) codes.push(await start());
+    // KR-14: as many codes as an address gets in an hour, which hold 50 tries.
+    for (let i = 0; i < 10; i++) codes.push(await start());
     await Promise.all(codes.flatMap(({ id, wrong }) => Array.from({ length: 5 }, () => complete(id, wrong))));
     expect(failed()).toBe(20);
   });

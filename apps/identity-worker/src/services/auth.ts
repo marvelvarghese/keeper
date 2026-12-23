@@ -1,5 +1,5 @@
 import type { IdentityRepository, IdentityResult, Session, User } from "@saas/db/identity";
-import { DELEGATED_SESSION_DAYS } from "@saas/contracts/auth";
+import { DELEGATED_SESSION_DAYS, type SignInCodeLength } from "@saas/contracts/auth";
 import { hashSha256 } from "../crypto.js";
 import {
   generateUserId,
@@ -23,6 +23,8 @@ export interface RequestContext {
   requestId?: string | null;
   ip?: string | null;
   userAgent?: string | null;
+  /** KR-14: the client network api-edge saw, which the limit on codes sent counts. */
+  clientNetwork?: string | null;
 }
 
 export interface AuthServiceDeps {
@@ -41,6 +43,8 @@ export interface AuthServiceDeps {
    * so that the provider is asked as often as without one.
    */
   ssoRequired?: (email: string) => Promise<boolean>;
+  /** KR-14: how many digits a new code has; 6 when left out. */
+  codeLength?: SignInCodeLength;
 }
 
 export interface StartLoginResult {
@@ -48,11 +52,14 @@ export interface StartLoginResult {
   expiresAt: Date;
   emailHint: string;
   rawCode: string;
+  codeLength: SignInCodeLength;
 }
 
 export interface StartLoginError {
-  error: "sign_in_paused" | "internal_error";
+  error: "sign_in_paused" | "too_many_codes" | "internal_error";
   message: string;
+  /** With `too_many_codes`: seconds until another may be asked for. */
+  retryAfterSeconds?: number;
 }
 
 export interface CompleteLoginResult {
@@ -62,7 +69,7 @@ export interface CompleteLoginResult {
 }
 
 export interface CompleteLoginError {
-  error: "not_found" | "precondition_failed" | "email_not_permitted" | "internal_error";
+  error: "not_found" | "precondition_failed" | "wrong_code_length" | "email_not_permitted" | "internal_error";
   message: string;
 }
 
@@ -138,6 +145,20 @@ const CODE_IS_DEAD = {
   error: "precondition_failed" as const,
   message: "That code has expired or can't be used any more. Ask for a new one.",
 };
+/**
+ * KR-14: also what somebody reads whose copy of the app is from before codes
+ * of eight digits and sent the six its field takes.
+ */
+const wrongLength = (length: number) => ({
+  error: "wrong_code_length" as const,
+  message: `The code has ${length} digits. If they don't all fit, this page is out of date: close it, open it again and ask for a new code.`,
+});
+/** "a minute", "23 minutes", "3 hours": rounded up, so that it is never too early. */
+function waitInWords(seconds: number): string {
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes <= 1) return "a minute";
+  return minutes <= 90 ? `${minutes} minutes` : `${Math.ceil(minutes / 60)} hours`;
+}
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const DELEGATED_TTL_MS = DELEGATED_SESSION_DAYS * 24 * 60 * 60 * 1000;
@@ -156,7 +177,7 @@ function emailHint(email: string): string {
 }
 
 export function createAuthService(deps: AuthServiceDeps) {
-  const { repo, now, ctx, permit, ssoRequired } = deps;
+  const { repo, now, ctx, permit, ssoRequired, codeLength = 6 } = deps;
   const notPermitted = { error: "email_not_permitted" as const, message: "This account can't sign in this way" };
 
   function eventBase() {
@@ -330,7 +351,7 @@ export function createAuthService(deps: AuthServiceDeps) {
         return { error: "sign_in_paused", message: "Too many wrong codes were entered for this email. Try again later, or sign in another way." };
       }
 
-      const code = generateCode();
+      const code = generateCode(codeLength);
       const codeHash = await hashSha256(code);
       const challengeUuid = generateChallengeId();
       const currentTime = now();
@@ -341,10 +362,26 @@ export function createAuthService(deps: AuthServiceDeps) {
         userId: userResult.value.id,
         method: "email_code",
         codeHash,
+        codeLength,
+        clientNetwork: ctx?.clientNetwork ?? null,
         expiresAt,
         createdAt: currentTime,
       });
 
+      if (!challengeResult.ok && challengeResult.error.kind === "too_many_codes") {
+        // KR-14: the codes already sent go on working.
+        const { scope, retryAt } = challengeResult.error;
+        await repo.recordSecurityEvent({
+          ...eventBase(),
+          eventType: "login.challenge.refused",
+          outcome: scope === "address" ? "too_many_codes_for_address" : "too_many_codes_from_network",
+          userId: userResult.value.id,
+          metadata: { method: "email_code" },
+        });
+        const retryAfterSeconds = Math.max(1, Math.ceil((retryAt.getTime() - currentTime.getTime()) / 1000));
+        const sent = scope === "address" ? "Codes were sent to this email recently." : "Many codes were asked for from your network recently.";
+        return { error: "too_many_codes", message: `${sent} You can ask for another in ${waitInWords(retryAfterSeconds)}.`, retryAfterSeconds };
+      }
       if (!challengeResult.ok) {
         return { error: "internal_error", message: "Failed to create login challenge" };
       }
@@ -367,6 +404,7 @@ export function createAuthService(deps: AuthServiceDeps) {
         expiresAt,
         emailHint: emailHint(emailLower),
         rawCode: code,
+        codeLength,
       };
     },
 
@@ -383,7 +421,7 @@ export function createAuthService(deps: AuthServiceDeps) {
       }
 
       const codeHash = await hashSha256(code);
-      const consumeResult = await repo.consumeLoginChallenge(challengeUuid, codeHash, now());
+      const consumeResult = await repo.consumeLoginChallenge(challengeUuid, codeHash, now(), code.length);
 
       if (!consumeResult.ok) {
         const outcomeMap: Record<string, string> = {
@@ -391,6 +429,7 @@ export function createAuthService(deps: AuthServiceDeps) {
           wrong_code: "invalid_code_or_challenge",
           too_many_tries: "too_many_tries",
           address_paused: "address_paused",
+          wrong_length: "wrong_length",
           expired: "expired_challenge",
           already_consumed: "already_consumed",
         };
@@ -412,6 +451,8 @@ export function createAuthService(deps: AuthServiceDeps) {
           case "too_many_tries":
           case "address_paused":
             return CODE_IS_DEAD;
+          case "wrong_length":
+            return wrongLength(consumeResult.error.length);
           default:
             return { error: "internal_error", message: "Failed to complete login" };
         }

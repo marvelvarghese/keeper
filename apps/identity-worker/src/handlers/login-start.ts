@@ -77,11 +77,14 @@ export async function handleLoginStart(
     // KT-6: before anything is made for the address, its account included.
     if (sso && (await ssoRequired(sso, email.trim()))) return ssoRequiredResponse(requestId);
     const ctx = extractRequestContext(request, requestId);
-    const auth = createAuthService({ repo, now: () => new Date(), ctx });
+    const auth = createAuthService({ repo, now: () => new Date(), ctx, codeLength: env.SIGN_IN_CODE_LENGTH === "8" ? 8 : 6 });
     const result = await auth.startLogin(email);
 
     if ("error" in result) {
-      return errorResponse(result.error, result.message, result.error === "sign_in_paused" ? 429 : 500, requestId);
+      const wait = result.retryAfterSeconds;
+      const refused = errorResponse(result.error, result.message, result.error === "internal_error" ? 500 : 429, requestId, wait ? { retryAfterSeconds: wait } : undefined);
+      if (wait) refused.headers.set("retry-after", String(wait));
+      return refused;
     }
 
     const isDebug = env.DEBUG_DELIVERY === "true";
@@ -148,6 +151,7 @@ export async function handleLoginStart(
       delivery: {
         mode: isDebug ? "local_debug" : "email",
         emailHint: result.emailHint,
+        codeLength: result.codeLength,
         ...(isDebug ? { code: result.rawCode } : {}),
       },
     };

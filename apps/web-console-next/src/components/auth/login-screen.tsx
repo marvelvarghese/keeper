@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSession, readStoredToken } from "@/lib/session";
 import { createClient, wrap } from "@/lib/api";
 import { appName } from "@/lib/app-config";
-import { CODE_LENGTH, needsNewCode, normalizeCode, signInErrorMessage } from "@/lib/auth-errors";
+import { CODE_LENGTH, enterTheCode, needsNewCode, normalizeCode, signInErrorMessage } from "@/lib/auth-errors";
 import { readAtProvider, stashAttempt, stashReturnTo, writeAtProvider } from "@/lib/local-state";
 import { isEmail } from "@/lib/members";
 import { signInIntentFor } from "@/lib/redirect";
@@ -33,12 +33,14 @@ interface Challenge {
   email: string;
   /** The code itself, which only an API running with debug delivery returns. */
   devCode: string | null;
+  /** How many digits the code has (KR-14). */
+  codeLength: number;
   /** Asked for from the code step, to replace one that was no use any more. */
   renewed?: boolean;
 }
 
 /**
- * Sign in: an email, then the six-digit code sent to it. There are no
+ * Sign in: an email, then the code of digits sent to it. There are no
  * passwords, so signing up is the same flow: a new email is a new account.
  * `/signup` shows this screen with words for somebody new. Providers the API
  * reports as configured get a button above the email field.
@@ -99,14 +101,14 @@ export function LoginScreen({ mode = "login" }: { mode?: "login" | "signup" }) {
     mode === "signup"
       ? {
           heading: "Create your account",
-          sub: `Start a ${name} workspace with your email. There's no password: we send you a six-digit code.`,
+          sub: `Start a ${name} workspace with your email. There's no password: we email you a code.`,
           switchPrompt: "Already have an account?",
           switchLabel: "Log in",
           switchHref: `${LOGIN_PATH}${keepNext}`,
         }
       : {
           heading: "Welcome back",
-          sub: `Log in to ${name} with your email. We'll send you a six-digit code.`,
+          sub: `Log in to ${name} with your email. We'll email you a code.`,
           switchPrompt: `New to ${name}?`,
           switchLabel: "Create an account",
           switchHref: `${SIGNUP_PATH}${keepNext}`,
@@ -246,6 +248,7 @@ function EmailStep({
       id: r.data.challengeId,
       email: address,
       devCode: r.data.delivery.code ?? null,
+      codeLength: r.data.delivery.codeLength ?? CODE_LENGTH,
     });
   };
 
@@ -303,7 +306,7 @@ function CodeStep({
   // KR-13: the code can't be used any more, so a new one is offered.
   const [dead, setDead] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
-  // The code a request is in flight for, so typing the sixth digit and
+  // The code a request is in flight for, so typing the last digit and
   // pressing Enter do not both send it.
   const sending = React.useRef<string | null>(null);
 
@@ -315,8 +318,8 @@ function CodeStep({
   }, [error]);
 
   const submit = async (value: string) => {
-    if (value.length !== CODE_LENGTH) {
-      setError("Enter the six-digit code.");
+    if (value.length !== challenge.codeLength) {
+      setError(enterTheCode(challenge.codeLength));
       return;
     }
     if (sending.current === value) return;
@@ -329,7 +332,7 @@ function CodeStep({
     if (!r.ok) {
       sending.current = null;
       setBusy(false);
-      setError(signInErrorMessage(r.error, "code"));
+      setError(signInErrorMessage(r.error, "code", challenge.codeLength));
       setDead(needsNewCode(r.error));
       return;
     }
@@ -349,7 +352,7 @@ function CodeStep({
     setError(null);
     const r = await wrap(() => client.auth.loginStart({ email: challenge.email }));
     if (r.ok) {
-      onChallenge({ id: r.data.challengeId, email: challenge.email, devCode: r.data.delivery.code ?? null, renewed: true });
+      onChallenge({ id: r.data.challengeId, email: challenge.email, devCode: r.data.delivery.code ?? null, codeLength: r.data.delivery.codeLength ?? CODE_LENGTH, renewed: true });
       return;
     }
     setBusy(false);
@@ -374,19 +377,19 @@ function CodeStep({
         inputMode="numeric"
         autoComplete="one-time-code"
         pattern="[0-9]*"
-        maxLength={CODE_LENGTH}
+        maxLength={challenge.codeLength}
         autoFocus
         className="mt-2 font-mono tracking-[0.3em]"
-        placeholder="000000"
+        placeholder={"0".repeat(challenge.codeLength)}
         value={code}
         disabled={busy}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? "code-error" : challenge.devCode ? "dev-code" : undefined}
         onChange={(e) => {
-          const value = normalizeCode(e.target.value);
+          const value = normalizeCode(e.target.value, challenge.codeLength);
           setCode(value);
           if (error) setError(null);
-          if (value.length === CODE_LENGTH) void submit(value);
+          if (value.length === challenge.codeLength) void submit(value);
         }}
       />
       <FieldError id="code-error">{error}</FieldError>

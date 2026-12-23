@@ -33,8 +33,8 @@ one row per thing a Notion user does, is
   connection, workers.dev subdomain `cookpool`.
 - Built from `cirrus-baseline` `baseline-v29`.
 
-**Signing in.** There are no passwords: sign-in is a six-digit email code,
-or OAuth. On **stage**, `DEBUG_DELIVERY` is on: no email is sent, and the
+**Signing in.** There are no passwords: sign-in is an email code
+(six digits; eight once `SIGN_IN_CODE_LENGTH` says so, KR-14), or OAuth. On **stage**, `DEBUG_DELIVERY` is on: no email is sent, and the
 API returns the code (the app shows "Dev code: …" under the field). On
 **prod** no email can be delivered yet (`EMAIL_FROM_ADDRESS` is the
 `example.com` placeholder) and no OAuth client secret is set, so **nobody can
