@@ -14,6 +14,18 @@ Revert the offending commit on `main`; the next convergence applies the
 previous desired state. There is no out-of-band mutation to undo — the
 repo is the source of truth.
 
+**Back past KU-8** (delegated sessions, on 2026-12-23), end those sessions
+first, here and before rolling back api-edge: without that change the token of
+a web clipper is a full sign-in. An operator runs, on that environment's
+database:
+
+```sql
+UPDATE identity_sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+ WHERE label IS NOT NULL AND revoked_at IS NULL;
+```
+
+Migration 700 stays: older code does not read the column.
+
 ## Verify
 
 The deploy lane's own verify/smoke is the gate. End-to-end behavior is
