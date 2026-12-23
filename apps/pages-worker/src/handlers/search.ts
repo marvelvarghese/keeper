@@ -11,6 +11,7 @@ import { isPageAllowedForAgent } from "../agent-scope.js";
 import { atLeast, filterReadable, resolveAccess } from "../access.js";
 import { denied, isAllowed, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
+import { parseTeamspacePublicId } from "../ids.js";
 import { toPublicPage } from "../present.js";
 import { SEARCH_MAX_OFFSET, bareWord, buildMatch, decodeSearchCursor, encodeSearchCursor, searchWords } from "../search.js";
 import { pageNotFound, unavailable, withDatabase, type RouteContext } from "./shared.js";
@@ -32,9 +33,16 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
   const start = rawCursor === null ? 0 : decodeSearchCursor(rawCursor);
   if (start === null) return validationError(requestId, { cursor: ["Is not a cursor this search issued"] });
 
+  // KH-2, for the chat: one teamspace's pages, and pages with any of the words
+  // when none has them all.
+  const rawTeamspace = url.searchParams.get("teamspace");
+  const teamspaceId = rawTeamspace === null ? null : parseTeamspacePublicId(rawTeamspace);
+  if (rawTeamspace !== null && !teamspaceId) return validationError(requestId, { teamspace: ["Must be a teamspace id"] });
+  const orAny = url.searchParams.get("any") === "1" && rawCursor === null;
+
   return withDatabase(bindings.db, requestId, async (repo) => {
     if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
-    const match = buildMatch(orgId, q);
+    let match = buildMatch(orgId, q);
     if (!match) return successResponse({ results: [], nextCursor: null } satisfies SearchPagesResponse, requestId);
     const firstWord = bareWord(searchWords(q)[0]!);
     const rootPageId = actor.agent?.rootPageId ?? null;
@@ -42,7 +50,8 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
     const results: PublicSearchResult[] = [];
     let offset = start;
     let more = false;
-    for (let round = 0; round < SEARCH_ROUNDS && results.length < SEARCH_PAGE_SIZE; round += 1) {
+    let rounds = SEARCH_ROUNDS;
+    for (let round = 0; round < rounds && results.length < SEARCH_PAGE_SIZE; round += 1) {
       const found = await repo.searchPages(orgId, match, SEARCH_CANDIDATES, offset);
       if (!found.ok) return unavailable(requestId);
       // KS-4: only pages the caller may open.
@@ -51,6 +60,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
       for (const hit of found.value) {
         used += 1;
         if (!atLeast(levels.get(hit.page.id) ?? "none", "view")) continue;
+        if (teamspaceId && hit.page.teamspaceId !== teamspaceId) continue;
         if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, hit.page.id as Uuid))) continue;
         const block = await repo.firstBlockContaining(orgId, hit.page.id as Uuid, firstWord);
         results.push({
@@ -62,11 +72,19 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
       }
       offset += used;
       more = found.value.length === SEARCH_CANDIDATES || used < found.value.length;
-      if (!more) break;
+      if (!more || round === rounds - 1) {
+        // Nothing the caller can open has every word: once more, for any of them.
+        const any = orAny && results.length === 0 && rounds === SEARCH_ROUNDS ? buildMatch(orgId, q, "any") : null;
+        if (!any || any === match) break;
+        match = any;
+        offset = 0;
+        more = false;
+        rounds = round + 1 + SEARCH_ROUNDS;
+      }
     }
     // KS-6 (review L3): a page of nothing the caller can open ends the search,
     // so a cursor never says that hidden pages matched.
-    const body: SearchPagesResponse = { results, nextCursor: more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
+    const body: SearchPagesResponse = { results, nextCursor: !orAny && more && results.length > 0 && offset <= SEARCH_MAX_OFFSET ? encodeSearchCursor(offset) : null };
     return successResponse(body, requestId);
   });
 }

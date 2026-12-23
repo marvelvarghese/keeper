@@ -3,10 +3,11 @@
 // the member's sockets. The worker authorizes every request and hands it on
 // (src/handlers/chat.ts); nothing reaches this object any other way.
 //
-// One request may make 32 Worker invocations, and a page read costs six. So
-// each step — one model turn and the tools it asks for, at most three — runs
-// in an alarm of its own, which starts a count of its own, and everything the
-// next step needs is in storage before it is scheduled. An alarm that dies is
+// Cloudflare documents 32 Worker invocations a request, and a page read costs
+// six. So each step — one model turn and the tools it asks for, at most three —
+// runs in an alarm of its own, and everything the next step needs is in storage
+// before it is scheduled. (On stage no count was ever met in an alarm; see the
+// epic's IMPLEMENTATION-STATUS.) An alarm that dies is
 // run again by the platform: its step starts over, and after MAX_ATTEMPTS the
 // answer fails as `interrupted`.
 //
@@ -23,6 +24,7 @@ import {
   CHAT_LIVE_CLOSE_DONE,
   CHAT_LIVE_PROTOCOL,
   CHAT_MAX_CALLS_PER_STEP,
+  CHAT_MAX_PAGE_REQUESTS_PER_STEP,
   CHAT_MAX_STEPS,
   type ChatLiveServerMessage,
   type ChatPart,
@@ -44,7 +46,9 @@ import { workersRuntime, type LiveRuntime } from "../live/session.js";
 import { ChatModelError, resolveChatModel, type ChatModel, type ChatModelMessage, type ChatTurnOutput, type ChatUsage } from "./model.js";
 import { CHAT_SYSTEM, chatContext } from "./prompt.js";
 import { createScriptedModel } from "./script.js";
-import { CHAT_TOOLS, runTool, toolLabel } from "./tools.js";
+import { finishParts, Sources, withoutCitations, type Source } from "./sources.js";
+import { asData, line } from "./tool.js";
+import { CHAT_TOOLS, runTool, toolLabel, toolRequests } from "./tools.js";
 
 /** The host of the worker's calls to the object. */
 export const CONVERSATION_HOST = "https://conversation.internal";
@@ -55,6 +59,8 @@ export const TURN_TIMEOUT_MS = 5 * 60_000;
 /** Earlier messages the model is given: the latest, up to this many and this much. */
 export const HISTORY_MESSAGES = 20;
 export const HISTORY_CHARS = 60_000;
+/** What a scripted run's trace keeps of each result. */
+const TRACE_OUTPUT_MAX = 6_000;
 
 /** What the worker sends to start an answer; the rows are already in D1. */
 export interface StartRun {
@@ -67,6 +73,8 @@ export interface StartRun {
   /** The answer's own UUID. */
   answerId: Uuid;
   history: ChatModelMessage[];
+  /** The member as others see them, for "my tasks". */
+  memberName: string | null;
   /** The member's day, YYYY-MM-DD. */
   day: string;
   scope: ChatScope;
@@ -80,13 +88,19 @@ interface Run extends Omit<StartRun, "history"> {
   messages: number;
   /** The answer's parts from the steps that are over. */
   parts: ChatPart[];
+  /** What the tools handed out, by number. */
+  sources: Source[];
   tokens: number;
   trace: ChatTraceStep[];
 }
 
 const messageKey = (index: number): string => `message:${String(index).padStart(4, "0")}`;
 
-/** The conversation so far as the model reads it: text only, whole messages, the oldest left out first. */
+/**
+ * The conversation so far as the model reads it: text only, whole messages, the
+ * oldest left out first. What an answer cited goes before the next question,
+ * as data, so "and who owns that?" can look at it again.
+ */
 export function historyMessages(messages: readonly ConversationMessage[]): ChatModelMessage[] {
   const out: ChatModelMessage[] = [];
   let room = HISTORY_CHARS;
@@ -99,7 +113,14 @@ export function historyMessages(messages: readonly ConversationMessage[]): ChatM
     // The question itself always fits: it is shorter than the room.
     if (text.length > room) break;
     room -= text.length;
-    out.unshift({ role: message.role, content: text });
+    if (message.role === "assistant") {
+      out.unshift({ role: "assistant", content: withoutCitations(text) || "…" });
+      const cited = (message.parts as ChatPart[]).flatMap((part) => (part.type === "source" ? [`${line(part.title || "Untitled")} — ${part.kind}, ${part.pageId}${part.meetingId ? `, ${part.meetingId}` : ""}`] : []));
+      const next = out[1];
+      if (cited.length > 0 && next?.role === "user") {
+        out[1] = { role: "user", content: `${asData({ kind: "cited in your last answer" }, [...new Set(cited)].join("\n"))}\n\n${String(next.content)}` };
+      }
+    } else out.unshift({ role: "user", content: text });
   }
   // The first message must be the member's.
   while (out[0]?.role === "assistant") out.shift();
@@ -142,7 +163,7 @@ export class Conversation {
     this.abort?.abort();
     await this.stepping?.catch(() => undefined);
     const { history, ...rest } = input;
-    const run: Run = { ...rest, step: 0, attempt: 0, messages: history.length, parts: [], tokens: 0, trace: [] };
+    const run: Run = { ...rest, step: 0, attempt: 0, messages: history.length, parts: [], sources: [], tokens: 0, trace: [] };
     await this.state.storage.deleteAll();
     const entries: Record<string, unknown> = { run };
     history.forEach((message, i) => (entries[messageKey(i)] = message));
@@ -213,7 +234,7 @@ export class Conversation {
     try {
       turn = await model.turn({
         system: CHAT_SYSTEM,
-        context: chatContext(run.day, run.scope),
+        context: chatContext({ day: run.day, scope: run.scope, memberId: run.actor.subjectId, memberName: run.memberName }),
         tools: CHAT_TOOLS,
         messages,
         mayUseTools: run.step < CHAT_MAX_STEPS,
@@ -244,7 +265,12 @@ export class Conversation {
       return answered ? this.finish("done", null) : this.finish("failed", "empty_output");
     }
 
-    const allowed = run.script?.uncapped ? calls.length : CHAT_MAX_CALLS_PER_STEP;
+    // The first calls that fit the step; the rest are asked for again.
+    let allowed = 0;
+    for (let requests = 0; allowed < calls.length; allowed++) {
+      requests += toolRequests(calls[allowed]!.name);
+      if (!run.script?.uncapped && (allowed >= CHAT_MAX_CALLS_PER_STEP || requests > CHAT_MAX_PAGE_REQUESTS_PER_STEP)) break;
+    }
     const base = this.parts;
     const shown: ChatToolPart[] = calls.slice(0, allowed).map((call) => ({
       type: "tool",
@@ -256,11 +282,16 @@ export class Conversation {
     this.show([...base, ...shown]);
 
     const counted = countingFetcher(pages);
+    const sources = new Sources(structuredClone(run.sources));
     const results = await Promise.all(
       calls.map(async (call, i) => {
-        if (i >= allowed) return { ok: false, content: `Only ${CHAT_MAX_CALLS_PER_STEP} at once. Ask for this one again.` };
-        const result = await runTool({ pages: counted.fetcher, db, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId }, call.name, call.input);
-        shown[i] = { ...shown[i]!, status: result.ok ? "done" : "failed" };
+        if (i >= allowed) return { ok: false, content: "Too much at once. Ask for this one again." };
+        const result = await runTool(
+          { pages: counted.fetcher, db, orgId: run.orgId, orgPublicId: run.orgPublicId, actor: run.actor, requestId: run.requestId, scope: run.scope, sources },
+          call.name,
+          call.input,
+        );
+        shown[i] = { ...shown[i]!, ...(result.label ? { label: result.label.slice(0, 120) } : {}), status: result.ok ? "done" : "failed" };
         if (this.run === run && !this.stopping) this.show([...base, ...shown]);
         return result;
       }),
@@ -275,8 +306,9 @@ export class Conversation {
       attempt: 0,
       messages: run.messages + 2,
       parts: this.parts,
+      sources: sources.list,
       trace: run.script
-        ? [...run.trace, { step: run.step, ms: this.rt.now() - started, calls: Math.min(calls.length, allowed), bindingCalls: counted.results.length, results: counted.results }]
+        ? [...run.trace, { step: run.step, ms: this.rt.now() - started, calls: Math.min(calls.length, allowed), bindingCalls: counted.results.length, results: counted.results, output: results.map((r) => r.content.slice(0, TRACE_OUTPUT_MAX)) }]
         : run.trace,
     };
     await this.state.storage.put({
@@ -328,6 +360,8 @@ export class Conversation {
     if (!run || !this.env.PLATFORM_DB) return;
     // Nothing is still being read once the answer is over.
     let parts = this.parts.map((part): ChatPart => (part.type === "tool" && part.status === "running" ? { ...part, status: "failed" } : part));
+    // Its citations as links to what was read, and no other link.
+    parts = finishParts(parts, run.sources);
     if (run.script) parts = [...parts, { type: "trace", steps: run.trace }];
     const executor = createSqlExecutor(this.env.PLATFORM_DB);
     const saved = await createChatRepository(executor).finish(run.orgId, run.answerId, { parts, status, error, tokens: run.tokens }, new Date(this.rt.now()));

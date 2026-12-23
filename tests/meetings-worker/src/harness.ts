@@ -280,7 +280,14 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       const readable = asked.pageIds.filter((id) => !stub.unreadable.has(id) && !(agentId !== undefined && agentRefuses(agentId, "GET", id)));
       return jsonResponse({
         data: asked.content
-          ? { pages: readable.map((pageId) => ({ pageId, blocks: structuredClone(stub.blocks.get(pageId) ?? []) })), failed: 0 }
+          ? { pages: readable.map((pageId) => ({
+                pageId,
+                blocks: structuredClone(stub.blocks.get(pageId) ?? []),
+                title: "Notes",
+                kind: "page",
+                databaseId: null,
+                seq: 1,
+              })), failed: 0 }
           : { pageIds: readable },
       });
     }

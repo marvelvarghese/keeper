@@ -8,15 +8,17 @@
 // `GET /pages/{id}/content` does. A page left out is not explained. The edge
 // has no such route: nothing outside reaches it.
 
-import type { ReadablePageContentsResponse, ReadablePagesResponse } from "@saas/contracts/pages";
-import { READABLE_CONTENTS_MAX, READABLE_PAGES_MAX } from "@saas/contracts/pages";
+import type { PageKind, ReadableDatabasesResponse, ReadablePageContentsResponse, ReadablePagesResponse } from "@saas/contracts/pages";
+import { READABLE_CONTENTS_MAX, READABLE_DATABASES_MAX, READABLE_PAGES_MAX } from "@saas/contracts/pages";
+import { createDatabasesRepository } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { filterReadable, workspaceAccess } from "../access.js";
 import { denied, requireBindings } from "../authz.js";
 import { successResponse, validationError } from "../http.js";
-import { pagePublicId, parsePagePublicId } from "../ids.js";
+import { pagePublicId, parsePagePublicId, parseTeamspacePublicId } from "../ids.js";
+import { searchWords } from "../search.js";
 import { readExpandedContent } from "./doc.js";
-import { readJsonBody, withDatabase, type RouteContext } from "./shared.js";
+import { readJsonBody, unavailable, withDatabase, type RouteContext } from "./shared.js";
 
 const BODY_MAX_BYTES = 262_144;
 
@@ -47,9 +49,73 @@ export async function handleReadablePages(ctx: RouteContext): Promise<Response> 
     let failed = 0;
     for (const pageId of readable) {
       const content = await readExpandedContent({ bindings, executor, repo, actor, orgId, requestId }, pageId);
-      if (content.ok) pages.push({ pageId: pagePublicId(pageId), blocks: content.value.blocks });
+      const page = content.ok ? await repo.getPage(orgId, pageId) : null;
+      if (content.ok && page?.ok) {
+        const { title, kind, databaseId } = page.value;
+        pages.push({ pageId: pagePublicId(pageId), blocks: content.value.blocks, title, kind: kind as PageKind, databaseId: databaseId ? pagePublicId(databaseId) : null, seq: content.value.seq });
+      } else if (content.ok) failed += 1;
       else if (content.error !== "not_found") failed += 1;
     }
     return successResponse({ pages, failed } satisfies ReadablePageContentsResponse, requestId);
+  });
+}
+
+/** Databases looked through, the last edited first. */
+const DATABASES_SCANNED = 2_000;
+const OPTIONS_SHOWN = 25;
+
+/**
+ * KH-2: the databases the caller may read, with what their rows hold, for the
+ * chat to choose one to query. Access is decided before anything is matched,
+ * and the answer says nothing of a database left out.
+ */
+export async function handleReadableDatabases(ctx: RouteContext): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
+  if (actor.agent) return denied(requestId);
+  const read = await readJsonBody(ctx.request, 4_096);
+  if (!read.ok) return validationError(requestId, { body: ["Must be a JSON object"] });
+  const body = (read.value ?? {}) as { query?: unknown; teamspaceId?: unknown };
+  const teamspaceId = typeof body.teamspaceId === "string" ? parseTeamspacePublicId(body.teamspaceId) : null;
+  if (body.teamspaceId !== undefined && !teamspaceId) return validationError(requestId, { teamspaceId: ["Must be a teamspace id"] });
+  const words = typeof body.query === "string" ? searchWords(body.query.toLowerCase()) : [];
+  if ((await workspaceAccess(bindings, actor, orgId, requestId)).level === "none") return denied(requestId);
+
+  return withDatabase(bindings.db, requestId, async (_repo, executor) => {
+    const rows = (
+      await executor.execute<{ id: string; title: string | null }>(
+        `SELECT id, title FROM kp_pages
+          WHERE org_id = $1 AND kind = 'database' AND trashed_at IS NULL AND ($2 IS NULL OR teamspace_id = $2)
+          ORDER BY updated_at DESC, id LIMIT ${DATABASES_SCANNED}`,
+        [orgId, teamspaceId],
+      )
+    ).rows;
+    const open = await filterReadable(bindings, actor, orgId, rows, (row) => row.id, requestId);
+    const dbs = createDatabasesRepository(executor);
+    const databases: ReadableDatabasesResponse["databases"] = [];
+    let more = false;
+    // Those named by the query first; then those with a property it names.
+    const named = open.filter((row) => words.length === 0 || words.some((w) => (row.title ?? "").toLowerCase().includes(w)));
+    const others = words.length === 0 ? [] : open.filter((row) => !named.includes(row)).slice(0, 100);
+    for (const [row, matched] of [...named.map((r) => [r, true] as const), ...others.map((r) => [r, false] as const)]) {
+      if (databases.length === READABLE_DATABASES_MAX) {
+        more = true;
+        break;
+      }
+      const listed = await dbs.listProperties(orgId, row.id as Uuid);
+      if (!listed.ok) return unavailable(requestId);
+      if (!matched && !words.some((w) => listed.value.some((p) => p.name.toLowerCase().includes(w)))) continue;
+      databases.push({
+        id: pagePublicId(row.id),
+        title: row.title ?? "",
+        properties: listed.value.map((p) => ({
+          name: p.name,
+          type: p.type,
+          ...(p.config.options?.length ? { options: p.config.options.slice(0, OPTIONS_SHOWN).map((o) => o.name) } : {}),
+        })),
+      });
+    }
+    return successResponse({ databases, more } satisfies ReadableDatabasesResponse, requestId);
   });
 }

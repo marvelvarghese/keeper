@@ -66,3 +66,49 @@ test("refuses strangers, unknown connections, other methods and bad lists", asyn
   expect((await ask({})).status).toBe(422);
   expect((await ask({ pageIds: Array.from({ length: 11 }, () => open), content: true })).status).toBe(422);
 });
+
+// KH-2: the databases a member may read, for the chat.
+describe("POST /readable-databases", () => {
+  const databases = (body: unknown, actor: Actor = BUILDER, extra: Record<string, unknown> = {}) => world.call("POST", "/readable-databases", { actor, body, ...extra });
+  async function database(title: string, property?: string, parentId?: string): Promise<string> {
+    const id = (await world.call("POST", "/pages", { body: { title, kind: "database", ...(parentId ? { parentId } : {}) } })).body.data.page.id as string;
+    if (property) expect((await world.call("POST", `/databases/${id}/properties`, { body: { name: property, type: "select", config: { options: [{ name: "Big" }] } } })).status).toBe(201);
+    return id;
+  }
+  const titles = (res: { body: { data?: { databases: { title: string }[] } } }) => res.body.data!.databases.map((d) => d.title).sort();
+
+  test("lists the ones the caller may open, by title or property, with their options", async () => {
+    const secret = await page("Secret");
+    await database("Hidden deals", "Size", secret);
+    const deals = await database("Deals", "Size");
+    await database("Books");
+    await page("A page about deals");
+    world.database.db
+      .prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) SELECT id, org_id, ?, '2026-12-22' FROM kp_pages WHERE id = ?`)
+      .run(OWNER.subjectId, pageUuid(secret));
+    expect(titles(await databases({}))).toEqual(["Books", "Deals"]);
+    expect(titles(await databases({ query: "deals" }))).toEqual(["Deals"]);
+    const bySize = await databases({ query: "size" });
+    expect(titles(bySize)).toEqual(["Deals"]);
+    expect(bySize.body.data.databases[0]).toMatchObject({ id: deals, properties: expect.arrayContaining([{ name: "Size", type: "select", options: ["Big"] }]) });
+    expect(bySize.body.data.more).toBe(false);
+    expect(titles(await databases({ query: "100%_" }))).toEqual([]);
+  });
+
+  test("refuses strangers, agents and a teamspace that is not one", async () => {
+    expect((await databases({}, OUTSIDER)).status).toBe(404);
+    const agent = (await world.call("POST", "/agent-connections", { actor: BUILDER, body: { name: "A", access: "read" } })).body.data.connection.id as string;
+    expect((await databases({}, BUILDER, { headers: { "x-agent-connection-id": agent } })).status).toBe(404);
+    expect((await databases({ teamspaceId: "nope" })).status).toBe(422);
+  });
+});
+
+test("search takes any of the words only when asked, and only when nothing open has them all (KH-2)", async () => {
+  await page("Acme plan");
+  await page("Contract list");
+  const search = async (q: string) => ((await world.call("GET", `/search?${q}`, { actor: BUILDER })).body.data.results as Array<{ page: { title: string } }>).map((r) => r.page.title).sort();
+  expect(await search("q=acme+contract")).toEqual([]);
+  expect(await search("q=acme+contract&any=1")).toEqual(["Acme plan", "Contract list"]);
+  expect(await search("q=acme+plan&any=1")).toEqual(["Acme plan"]);
+  expect((await world.call("GET", "/search?q=x&teamspace=nope", { actor: BUILDER })).status).toBe(422);
+});

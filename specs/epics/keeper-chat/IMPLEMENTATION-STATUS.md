@@ -5,10 +5,57 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KH1 — ask everything | | |
+| KH1 — ask everything | KH-1 shipped; KH-2 in review; KH-3 not started | #188 |
 | KH2 — act when asked | | |
 | KH3 — in the meeting, and good enough to trust | | |
 
+## KH-1 — the loop (PR #188, deployed to stage and prod on 2026-12-23)
+
+**The platform probe, on stage, 2026-12-23.** A scripted run (no model) made
+real page reads as a throwaway member; each read is a request to pages-worker,
+which by its code makes five more (the roles and four policy decisions), so six
+Worker invocations a read.
+
+| Run | Reads | Invocations, by that count | Result |
+|---|---|---|---|
+| 12 steps of 3 reads, four times | 36 | 18 a step, 216 a run | every read 200 |
+| control: 1 step of 4, 5, 6, 8, 12 and 16 reads | 4–16 | 24–96 in one alarm | every read 200 |
+| control: 12 steps of 16 reads | 192 | 96 a step, 1,152 a run | every read 200 |
+
+So a run of 12 steps fits, with room (KH-B). What the probe did **not** show is
+that an alarm starts a fresh count: the documented limit of 32 was never met,
+in one alarm or across a run, so nothing here says whether it is reset, counted
+another way, or not enforced in a Durable Object's alarm. The design keeps the
+cap that would fit it (three calls and five requests to pages-worker a step).
+
+Also seen on stage: text streamed over the socket, a dropped socket resumed the
+answer from where it was, Stop kept what was written, a second account got 404
+on every route and no socket, and read nothing of the first one's page.
+
+**Not verified:** a real model's answer. `MEETINGS_LLM_API_KEY` is not set on
+stage, where a question answers 503 `llm_not_configured`. On prod nobody can
+sign in, so only its deploy and health were seen.
+
+## KH-2 — reading
+
+Six tools: `search_pages`, `read_page`, `list_databases`, `query_database`,
+`search_meetings`, `read_transcript`. Checked by tests against the real
+pages-worker for two members; the stage check follows its deploy.
+
 ## Departures from the design
 
-None yet.
+- **A `script` stands in for the model** (KH-1), refused on prod: the probe, and
+  how tools are checked on an environment without a key. Its calls run as the
+  member who sent it, through the same tools and access checks.
+- **Columns the design did not list:** `org_id`, `error` on `kh_messages`.
+- **A teamspace scope narrows searches and lists, not reads by id** (KH-2). A
+  scope is what the member asked about, not what they may open.
+- **"This page" is told to the model, not enforced**: it reads that page first
+  and may look further.
+- **`search_pages` falls back to any of the words** when nothing the member can
+  open has all of them.
+- **People's names** come from the workspace's members in the same database, so
+  "my tasks" and "who owns it" can be answered without another Worker.
+- **pages-worker gained two internal answers** (KH-2): `readable-databases`,
+  and a title, kind and version beside `readable-pages`' content. Neither is at
+  the edge.

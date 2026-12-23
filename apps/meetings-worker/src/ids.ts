@@ -75,6 +75,11 @@ export function parsePagePublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "pg");
 }
 
+/** KH-2: a teamspace is a project: `prj_<32 hex>`. */
+export function parseTeamspacePublicId(publicId: string): Uuid | null {
+  return uuidFromPublicId(publicId, "prj");
+}
+
 /** A workspace meeting template's public id: `tpl_<32 hex>` (KG-8). */
 export function templatePublicId(uuid: string): string {
   return `tpl_${uuidToHex(uuid)}`;

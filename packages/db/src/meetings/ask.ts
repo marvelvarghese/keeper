@@ -48,7 +48,20 @@ function matchAny(orgId: string, columns: string, terms: readonly string[]): str
   return `org:${searchOrgToken(orgId)} AND {${columns}}: (${phrases.join(" OR ")})`;
 }
 
+/** A line of a transcript a search found. */
+export interface MatchingLine {
+  startMs: number;
+  speaker: string | null;
+  text: string;
+}
+
 export interface MeetingSearch {
+  /** KH-2: the meeting and its page, live, by id. Null when there is none. */
+  byId(orgId: Uuid, meetingId: Uuid): Promise<MeetingsResult<MeetingCandidate | null>>;
+  /** KH-2: of these pages, the ones in the teamspace. */
+  inTeamspace(orgId: Uuid, pageIds: readonly string[], teamspaceId: Uuid): Promise<MeetingsResult<Set<string>>>;
+  /** KH-2: the meeting's first lines with one of the terms. Its page must be open to the member: ask first. */
+  matchingLines(orgId: Uuid, meetingId: Uuid, terms: readonly string[], limit: number): Promise<MeetingsResult<MatchingLine[]>>;
   /** Meetings whose transcript holds any of the terms, best first. */
   byTranscript(orgId: Uuid, terms: readonly string[], limit: number): Promise<MeetingsResult<MeetingCandidate[]>>;
   /** Meetings whose page (its title and its notes, enhanced ones included) holds any of the terms, best first. */
@@ -104,6 +117,42 @@ export function createMeetingSearch(executor: SqlExecutor): MeetingSearch {
           LIMIT $3`,
         [orgId, match, limit],
       );
+    },
+
+    async byId(orgId, meetingId) {
+      const found = await candidates(`SELECT ${CANDIDATE} FROM kg_meetings m ${LIVE_PAGE} WHERE m.org_id = $1 AND m.id = $2`, [orgId, meetingId]);
+      return found.ok ? { ok: true, value: found.value[0] ?? null } : found;
+    },
+
+    async inTeamspace(orgId, pageIds, teamspaceId) {
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT id FROM kp_pages WHERE org_id = $1 AND teamspace_id = $2 AND id IN (SELECT value FROM json_each($3))`,
+          [orgId, teamspaceId, JSON.stringify(pageIds)],
+        );
+        return { ok: true, value: new Set(result.rows.map((row) => String(row.id))) };
+      } catch {
+        return { ok: false, error: { kind: "internal", message: "Failed to read pages" } };
+      }
+    },
+
+    async matchingLines(orgId, meetingId, terms, limit) {
+      if (terms.length === 0) return { ok: true, value: [] };
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT start_ms, speaker, text FROM kg_transcript_segments
+            WHERE org_id = $1 AND meeting_id = $2 AND text <> ''
+              AND EXISTS (SELECT 1 FROM json_each($3) t WHERE instr(lower(kg_transcript_segments.text), t.value) > 0)
+            ORDER BY seq LIMIT $4`,
+          [orgId, meetingId, JSON.stringify(terms.map((t) => t.toLowerCase())), limit],
+        );
+        return {
+          ok: true,
+          value: result.rows.map((row) => ({ startMs: Number(row.start_ms), speaker: row.speaker === null ? null : String(row.speaker), text: String(row.text) })),
+        };
+      } catch {
+        return { ok: false, error: { kind: "internal", message: "Failed to read the transcript" } };
+      }
     },
 
     async latest(orgId, limit) {
