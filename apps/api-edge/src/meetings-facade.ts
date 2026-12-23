@@ -28,6 +28,8 @@ const ORG_MEETING_STOP_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/stop$`);
 const ORG_MEETING_TRANSCRIPT_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/transcript$`);
 // KV-4: a speaker's name.
 const ORG_MEETING_SPEAKER_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/speakers\\/[^/]+$`);
+// KE-4: the notes' action items, as tasks.
+const ORG_MEETING_ACTION_ITEMS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/action-items$`);
 // KG-4.
 const ORG_MEETING_ENHANCE_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance$`);
 const ORG_MEETING_ENHANCE_RUNS_RE = new RegExp(`^${ORG}\\/meetings\\/[^/]+\\/enhance-runs$`);
@@ -82,6 +84,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_TRANSCRIPT_RE, methods: new Set(["GET", "DELETE"]) },
   { pattern: ORG_MEETING_SPEAKER_RE, methods: new Set(["PUT"]) },
   { pattern: ORG_MEETING_DEVICE_TRANSCRIPT_RE, methods: new Set(["PUT"]) },
+  { pattern: ORG_MEETING_ACTION_ITEMS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_MEETING_ENHANCE_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_ENHANCE_RUNS_RE, methods: new Set(["GET"]) },
   { pattern: ORG_MEETING_TEMPLATES_RE, methods: new Set(["GET", "POST"]) },
@@ -108,7 +111,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_CHAT_LIVE_RE, methods: new Set(["GET"]) },
 ];
 
-const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms"];
+const FORWARDED_HEADERS = ["content-type", "content-length", "traceparent", "idempotency-key", "x-audio-duration-ms", "x-meeting-names"];
 
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 

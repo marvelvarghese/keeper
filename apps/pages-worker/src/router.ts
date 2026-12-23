@@ -109,7 +109,8 @@ import {
   INTERNAL_TEAMSPACES_RECHECK_PATH,
 } from "./handlers/teamspaces.js";
 import { GITHUB_PULL_REQUESTS_CHANGED_PATH, handlePullRequestsChanged } from "./github/links.js";
-import { handleFillKnowledge, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
+import { handleFillKnowledge, handleFillTasks, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
+import { handleListLinked, handleRemoveLink } from "./handlers/linked.js";
 import { handleHealth } from "./handlers/health.js";
 import { handleListTemplates, handleMarkTemplate, handleUnmarkTemplate, handleUseTemplate } from "./handlers/templates.js";
 import { handleLinkPreview } from "./handlers/link-previews.js";
@@ -345,6 +346,9 @@ const READABLE_PAGES: Partial<Record<Method, CollectionHandler>> = { POST: handl
 const SEARCH: Partial<Record<Method, CollectionHandler>> = { GET: handleSearch };
 // KA-3: a formula checked against a database without saving it.
 const FORMULA_CHECK: Partial<Record<Method, CollectionHandler>> = { POST: handleCheckFormula };
+// KE-3: a person's or company's meetings and mentions; the block id slot carries the linked page's public id.
+const PAGE_LINKED: Partial<Record<Method, PageHandler>> = { GET: handleListLinked };
+const PAGE_LINK: Partial<Record<Method, PageBlockHandler>> = { DELETE: handleRemoveLink };
 const PAGE_BACKLINKS: Partial<Record<Method, PageHandler>> = { GET: handleBacklinks };
 // KB-7: the caller's reminders.
 const REMINDERS: Partial<Record<Method, CollectionHandler>> = { GET: handleListReminders };
@@ -417,6 +421,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
         return null;
       }
       if (more.length > 0) return null;
+      if (second === "linked") return { pageBlock: { handlers: PAGE_LINK, publicId: first, blockId: third } };
       if (second === "relations") return { pageBlock: { handlers: PAGE_RELATIONS, publicId: first, blockId: third } };
       if (second === "blocks") {
         let blockId: string;
@@ -443,6 +448,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (second === "comments") return { page: { handlers: PAGE_COMMENTS, publicId: first } };
     if (second === "values") return { page: { handlers: PAGE_VALUES, publicId: first } };
     if (second === "files") return { page: { handlers: PAGE_FILES, publicId: first } };
+    if (second === "linked") return { page: { handlers: PAGE_LINKED, publicId: first } };
     if (second === "backlinks") return { page: { handlers: PAGE_BACKLINKS, publicId: first } };
     if (second === "template") return { page: { handlers: PAGE_TEMPLATE, publicId: first } };
     return null;
@@ -528,7 +534,9 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (first === undefined) return { collection: KNOWLEDGE };
     if (first === "fill" && second === undefined) return { collection: { POST: handleFillKnowledge } };
     const role = second === undefined ? knowledgeRole(first) : null;
-    return role ? { collection: { PUT: (ctx: RouteContext) => handleUseDatabase(ctx, role), DELETE: (ctx: RouteContext) => handleStopKnowledge(ctx, role) } } : null;
+    // KE-4: a POST to `tasks` is meetings-worker's, with a meeting's action items.
+    const items = role === "tasks" ? { POST: handleFillTasks } : {};
+    return role ? { collection: { ...items, PUT: (ctx: RouteContext) => handleUseDatabase(ctx, role), DELETE: (ctx: RouteContext) => handleStopKnowledge(ctx, role) } } : null;
   }
   if (resource === "teamspaces") {
     if (first === undefined) return { collection: TEAMSPACES };

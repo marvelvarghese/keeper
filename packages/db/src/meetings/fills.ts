@@ -24,8 +24,8 @@ const FINISHED = `m.state IN ('ready', 'failed') AND m.ended_at IS NOT NULL AND 
 const LIVE_PAGE = `EXISTS (SELECT 1 FROM kp_pages p WHERE p.org_id = m.org_id AND p.id = m.page_id AND p.trashed_at IS NULL)`;
 
 export interface MeetingFillsRepository {
-  /** Meetings to read now: ended since `since` and never asked about, or waiting for another try. */
-  due(since: Date, now: Date, limit: number): Promise<MeetingToFill[]>;
+  /** Meetings (or `only` that one) to read now: ended since `since` and never asked about, or waiting for another try. */
+  due(since: Date, now: Date, limit: number, only?: string): Promise<MeetingToFill[]>;
   record(meeting: Pick<MeetingToFill, "id" | "orgId" | "past">, state: FillState, tries: number, nextAt: Date, now: Date): Promise<void>;
   /** The member's own: past meetings they could still use, and those waiting. */
   counts(orgId: string, member: string): Promise<{ past: number; waiting: number }>;
@@ -35,16 +35,17 @@ export interface MeetingFillsRepository {
 
 export function createMeetingFillsRepository(executor: SqlExecutor): MeetingFillsRepository {
   return {
-    async due(since, now, limit) {
+    async due(since, now, limit, only) {
+      const one = only ? " AND m.id = $3" : "";
       const select = `SELECT m.id, m.org_id, m.page_id, m.created_by, m.ended_at, m.calendar_event, f.past, f.tries FROM kg_meetings m`;
       // New ones first: a member's years of past meetings do not hold up everyone's today. Some room is kept for those that wait.
       const fresh = await executor.execute<Row>(
-        `${select} LEFT JOIN kg_meeting_fills f ON f.meeting_id = m.id WHERE f.meeting_id IS NULL AND m.ended_at >= $1 AND ${FINISHED} ORDER BY m.ended_at LIMIT $2`,
-        [since.toISOString(), Math.ceil(limit * 0.75)],
+        `${select} LEFT JOIN kg_meeting_fills f ON f.meeting_id = m.id WHERE f.meeting_id IS NULL AND m.ended_at >= $1 AND ${FINISHED}${one} ORDER BY m.ended_at LIMIT $2`,
+        [since.toISOString(), Math.ceil(limit * 0.75), ...(only ? [only] : [])],
       );
       const waiting = await executor.execute<Row>(
-        `${select} JOIN kg_meeting_fills f ON f.meeting_id = m.id WHERE f.state = 'waiting' AND f.next_at <= $1 AND ${FINISHED} ORDER BY f.past, f.next_at LIMIT $2`,
-        [now.toISOString(), limit - fresh.rows.length],
+        `${select} JOIN kg_meeting_fills f ON f.meeting_id = m.id WHERE f.state = 'waiting' AND f.next_at <= $1 AND ${FINISHED}${one} ORDER BY f.past, f.next_at LIMIT $2`,
+        [now.toISOString(), limit - fresh.rows.length, ...(only ? [only] : [])],
       );
       return [...fresh.rows, ...waiting.rows].map((r) => ({
         id: String(r.id),

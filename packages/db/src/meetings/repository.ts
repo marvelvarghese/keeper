@@ -38,6 +38,7 @@ import type {
 } from "./types.js";
 import { createFinalPassRepository } from "./final-pass.js";
 import { PARTICIPANT_STOPPED } from "./participant-links.js";
+import { createSpokenNamesRepository } from "./spoken-names.js";
 import { createTranscriptRepository, TRANSCRIPT_DAYS, TRANSCRIPT_PRIVATE } from "./transcripts.js";
 
 type Row = Record<string, unknown>;
@@ -289,6 +290,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
   return {
     ...createTranscriptRepository(executor),
     ...createFinalPassRepository(executor),
+    ...createSpokenNamesRepository(executor),
 
     async createMeeting(input: CreateMeetingInput): Promise<MeetingsResult<Meeting>> {
       try {

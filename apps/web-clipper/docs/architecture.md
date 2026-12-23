@@ -38,7 +38,35 @@ character that could start one of Keeper's own blocks or a formula is escaped,
 in pictures' descriptions too; titles of links and pictures are left out.
 `tests/web-clipper` parses the results with the parser pages-worker uses.
 
+## Names from Google Meet
+
+```
+app page ── asks, once a second, only while it records a call
+  └ names-bridge.ts ── background ── meet.ts, in the one tab with a call
+```
+
+The scripts are registered only once the member has turned names on, which
+asks the browser for `meet.google.com` and the app's pages
+(`optional_host_permissions`). `meet.ts` watches the page only while it is
+asked, and stops five seconds after the last time. Display names and times
+leave the page, to the app's own page, and nothing else is read: no captions,
+chat, addresses or pictures. No token is involved: the app sends the names
+itself, beside its audio (`x-meeting-names`).
+
+Every Meet tab is first asked only whether it shows a call. With two of them
+none is read: which one is recorded can't be told. The server also drops names
+that don't fit when the recording heard the call. Two people who show the same
+name are one speaker, and someone who calls themselves Me or Them stays Them.
+
+It is in the Chrome build only: Firefox can't record a tab's sound, so there is
+no call to name.
+
+Meet has no way to ask who speaks, so `meet-page.ts` reads what it shows, and
+is the only file to change when Meet does. It has been tried against a page
+made to its description, not yet in a real call.
+
 ## Permissions
 
-`activeTab`, `scripting`, `storage`, and the API's host. Firefox also needs the
+`activeTab`, `scripting`, `storage`, and the API's host; for names, Meet's and the app's,
+asked for when they are turned on. Firefox also needs the
 connect page's address among its hosts, and asks for both on Connect.

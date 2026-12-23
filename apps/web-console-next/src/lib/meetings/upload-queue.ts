@@ -27,6 +27,7 @@
 
 import type { DeviceTranscriptSegment } from "@saas/contracts/meetings";
 import type { AudioActivity } from "@saas/contracts/meetings-activity";
+import type { SpokenName } from "@saas/contracts/meetings-names";
 
 export type ChunkStatus = "queued" | "uploading" | "retrying" | "uploaded" | "saved" | "failed";
 
@@ -44,6 +45,8 @@ export interface RecordedChunk {
   activity?: AudioActivity[];
   /** KV-8: the recording is the microphone alone. */
   oneSource?: true;
+  /** KV-9: who the call showed speaking. */
+  names?: SpokenName[];
 }
 
 /** What the panel shows of a chunk. */

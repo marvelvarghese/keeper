@@ -39,9 +39,11 @@ import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "../ids.js";
 import { NotesModelError, resolveNotesModel, type NotesModel } from "../llm/model.js";
 import { numberImages, readImages } from "../enhance/images.js";
 import { greyBlocks, linkTimestamps } from "../enhance/provenance.js";
+import { fillBefore } from "../fill-people.js";
+import { meetingDay, tasksIn } from "./action-items.js";
 import { actionItems, itemsFor, memberFirstNames } from "../enhance/todos.js";
 import { buildEnhancePrompt, type TranscriptLine } from "../llm/prompt.js";
-import { appendPageBlocks, getPageContent } from "../pages-client.js";
+import { appendPageBlocks, getPageContent, fillTasks } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
 import { accessibleMeeting } from "./audio.js";
 import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
@@ -457,7 +459,18 @@ async function writeNotes(ctx: RouteContext, input: WriteNotesInput): Promise<"s
   if (!succeeded.ok || !succeeded.value) return fail("provider_error", usage);
   // KG-27: the action items naming the member become their to-dos, once per
   // meeting and text. A failure here costs the to-dos, never the notes.
-  const mine = itemsFor(actionItems(output.markdown), input.firstNames);
+  // KE-4: with a Tasks database they are its rows instead; the list is for those without.
+  const me = input.meeting.recordedBy === actor.subjectId;
+  const tasks = actor.agent ? [] : tasksIn(output.markdown, meetingDay(input.meeting), input.firstNames, me);
+  if (tasks.some((t) => t.mine)) {
+    await fillBefore(ctx.env, input.meeting, new Date());
+    const filled = await fillTasks(input.pages, ctx.orgPublicId, actor, requestId, { meetingPageId: input.pageId, items: tasks, add: "mine" });
+    if (filled.ok && filled.value.place) {
+      log("info", "meetings.enhance.succeeded", { meetingId, runId: runPublicId, blocks: blockIds.length, tasks: tasks.filter((t) => t.mine).length });
+      return "succeeded";
+    }
+  }
+  const mine = itemsFor(actionItems(output.markdown), input.firstNames, me);
   const added = await repo.addTodos(
     orgId,
     actor.subjectId,

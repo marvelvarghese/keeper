@@ -1,4 +1,4 @@
-import type { MeetingPeopleResponse } from "@saas/contracts/knowledge";
+import type { ActionItemsResponse, AddActionItemsRequest, MeetingPeopleResponse } from "@saas/contracts/knowledge";
 import {
   MEETING_AUDIO_DURATION_HEADER,
   MEETING_AUDIO_SOURCES_PARAM,
@@ -48,6 +48,7 @@ import {
   type TodoResponse,
   type UpdateTodoRequest,
 } from "@saas/contracts/meetings";
+import { encodeSpokenNames, MEETING_NAMES_HEADER, type SpokenName } from "@saas/contracts/meetings-names";
 import { AUDIO_ACTIVITY_PARAM, encodeActivity, type AudioActivity } from "@saas/contracts/meetings-activity";
 import type { RequestOptions, Transport } from "./transport.js";
 
@@ -197,6 +198,17 @@ export class MeetingsClient {
     return this.transport.request<DayResponse>({ method: "POST", path: `${orgPath(orgId)}/day`, body }, opts);
   }
 
+  /** GET …/meetings/{id}/action-items: the notes' action items and whether each is a task already (KE-4). `names`: what the member is called. */
+  actionItems(orgId: string, meetingId: string, names: readonly string[] = [], opts: RequestOptions = {}): Promise<ActionItemsResponse> {
+    const query = names.length > 0 ? `?${names.map((n) => `name=${encodeURIComponent(n)}`).join("&")}` : "";
+    return this.transport.request<ActionItemsResponse>({ method: "GET", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/action-items${query}` }, opts);
+  }
+
+  /** POST …/meetings/{id}/action-items: adds these to the tasks database. */
+  addActionItems(orgId: string, meetingId: string, body: AddActionItemsRequest, opts: RequestOptions = {}): Promise<ActionItemsResponse> {
+    return this.transport.request<ActionItemsResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/action-items`, body }, opts);
+  }
+
   /** GET …/meeting-people: past meetings whose people could go to the member's own databases (KE-2). */
   people(orgId: string, opts: RequestOptions = {}): Promise<MeetingPeopleResponse> {
     return this.transport.request<MeetingPeopleResponse>({ method: "GET", path: `${orgPath(orgId)}/meeting-people` }, opts);
@@ -275,6 +287,7 @@ export class MeetingsClient {
       ...(opts.headers ?? {}),
       "content-type": audio.contentType ?? "audio/webm",
       [MEETING_AUDIO_DURATION_HEADER]: String(Math.round(audio.durationMs)),
+      ...(audio.names && audio.names.length > 0 ? { [MEETING_NAMES_HEADER]: encodeSpokenNames(audio.names) } : {}),
     };
     // Copy bytes into a fresh ArrayBuffer-backed view so TS DOM BodyInit accepts it.
     const rawBody: BodyInit =
@@ -470,6 +483,8 @@ export interface UploadAudioOptions {
    * until its speakers are told apart, 24 hours at most.
    */
   oneSource?: boolean;
+  /** Who the call showed speaking (KV-9), relative to the chunk. */
+  names?: readonly SpokenName[];
 }
 
 /** Query for {@link MeetingsClient.getTranscript}. */
