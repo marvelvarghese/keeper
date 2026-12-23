@@ -622,7 +622,7 @@ export async function route(request: Request, env: Env, execution?: ExecutionCon
     // KY-1: pictures of a recording, deleted with it (meetings-worker).
     if (url.pathname === INTERNAL_FILES_DELETE_PATH) {
       if (request.method !== "POST") return methodNotAllowed(requestId);
-      return await handleDeleteFiles(request, env, requestId);
+      return await handleDeleteFiles(request, env, requestId, execution);
     }
 
     // KT-2: a teamspace's people changed (membership-worker).

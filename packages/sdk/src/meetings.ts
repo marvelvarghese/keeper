@@ -350,9 +350,13 @@ export class MeetingsClient {
     return this.transport.request<ListSnapshotsResponse>({ method: "GET", path: `${meetingPath(orgId, meetingId)}/snapshots` }, opts);
   }
 
-  /** DELETE …/meetings/:meetingId/snapshots/:snapshotId — the picture and its file, for good. */
-  deleteSnapshot(orgId: string, meetingId: string, snapshotId: string, opts: RequestOptions = {}): Promise<DeleteSnapshotResponse> {
-    return this.transport.request<DeleteSnapshotResponse>({ method: "DELETE", path: `${meetingPath(orgId, meetingId)}/snapshots/${encodeURIComponent(snapshotId)}` }, opts);
+  /**
+   * DELETE …/meetings/:meetingId/snapshots/:snapshotId — the picture and its
+   * file, for good. 409 `snapshot_in_notes` when the meeting's page shows it,
+   * unless `fromNotes` says to take it out of there too (KY-2).
+   */
+  deleteSnapshot(orgId: string, meetingId: string, snapshotId: string, fromNotes = false, opts: RequestOptions = {}): Promise<DeleteSnapshotResponse> {
+    return this.transport.request<DeleteSnapshotResponse>({ method: "DELETE", path: `${meetingPath(orgId, meetingId)}/snapshots/${encodeURIComponent(snapshotId)}${fromNotes ? "?notes=1" : ""}` }, opts);
   }
 
   /** PUT …/meetings/:meetingId/speakers/:key — name a speaker in the whole transcript (KV-4); null takes the name away. */
