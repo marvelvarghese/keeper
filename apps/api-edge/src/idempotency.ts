@@ -37,8 +37,8 @@
 //     caller's own, for one request: another caller's, another page's or
 //     another method's is another key. So the caller is resolved first, and a
 //     request that is not signed in gets its 401 from here, with nothing
-//     looked up or stored; the facade's own `resolveActor` then finds the
-//     answer in the actor cache. By who asks and not by the token, so a
+//     looked up or stored; the facade's own `resolveActor` then has the
+//     answer already. By who asks and not by the token, so a
 //     person who signs in again still gets the answer to what they sent.
 //     A route whose answer holds a secret passes `idempotency: "off"`, since
 //     it would be kept for a day; all of `/v1/auth` does.

@@ -358,6 +358,14 @@ describe("api-edge idempotency replay store (Task 0095)", () => {
         expect(await again.json()).toEqual({ data: { by: "usr_a.1" } });
       });
 
+      it("a write asks who sent it once, for the store and the route together", async () => {
+        const { fetcher: identity, calls } = createFakeFetcher(() => Response.json({ data: { actor: { actorType: "user", actorId: "usr_a" } } }));
+        const { fetcher } = createFakeFetcher();
+        const env = { IDENTITY_WORKER: identity, MEMBERSHIP_WORKER: fetcher, IDEMPOTENCY_KV: createFakeKv().binding, ENVIRONMENT: "test" } as unknown as Env;
+        await handleOrgRoute(makePost(VALID_KEY_A), env, "req_test", "/v1/organizations");
+        expect(calls).toHaveLength(1);
+      });
+
       it("two callers with the same key each get their own", async () => {
         const kv = createFakeKv();
         await send(kv, "usr_a.1", `${ORG}/invitations`);

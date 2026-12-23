@@ -41,7 +41,8 @@ two ways:
 `Idempotency-Key` for 24 hours. The key belongs to the caller (KR-18): the edge
 resolves who asks first, and looks up by caller, method, address and key. A
 caller who is not signed in gets a 401 with nothing looked up or kept. The
-facade resolves the caller again, from the 30-second actor cache.
+facade then asks for the same request and has the answer already. An answer
+that is a secret, such as a GitHub token, is made fresh each time.
 
 ## Meetings routes
 
