@@ -8,6 +8,7 @@ spec:
   affects:
     - .github/workflows/tests.yml
     - default/keeper/contracts-tests
+    - default/keeper/pages-worker-tests
     - docs/keeper/STATE.md
     - specs/epics/keeper-release/epic.yaml
     - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
