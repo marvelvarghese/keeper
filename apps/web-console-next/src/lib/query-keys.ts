@@ -10,6 +10,8 @@ export const qk = {
   /** The signed-in person's workspaces (organizations on the wire). */
   workspaces: () => ["workspaces"] as const,
   profile: () => ["profile"] as const,
+  /** KU-8: the apps signed in as this person (My account). */
+  connectedApps: () => ["connected-apps"] as const,
   members: (orgId: string) => ["members", orgId] as const,
   groups: (orgId: string) => ["groups", orgId] as const,
   group: (orgId: string, groupId: string) => ["groups", orgId, groupId] as const,

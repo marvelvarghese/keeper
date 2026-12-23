@@ -1,0 +1,25 @@
+{
+  "name": "@saas/web-clipper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:stage": "node scripts/build.mjs stage",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@saas/contracts": "workspace:*",
+    "turndown": "^7.2.0"
+  },
+  "devDependencies": {
+    "@saas/eslint-config": "workspace:*",
+    "@saas/tsconfig": "workspace:*",
+    "@types/chrome": "^0.0.300",
+    "@types/turndown": "^5.0.5",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.8.3"
+  }
+}

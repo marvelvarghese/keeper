@@ -50,6 +50,8 @@ export interface Session {
   revokedAt: Date | null;
   createdAt: Date;
   lastSeenAt: Date;
+  /** KU-8: what app the person made it for. Null for a sign-in. */
+  label: string | null;
 }
 
 export interface CreateUserInput {
@@ -84,6 +86,7 @@ export interface CreateSessionInput {
   tokenHash: string;
   expiresAt: Date;
   createdAt: Date;
+  label?: string | null;
 }
 
 export interface SecurityEvent {
@@ -240,6 +243,12 @@ export interface IdentityRepository {
    */
   getSessionWithUserByTokenHash(tokenHash: string): Promise<IdentityResult<{ session: Session; user: User }>>;
   revokeSession(id: string, revokedAt: Date): Promise<IdentityResult<Session>>;
+  /** KU-8: a person's live delegated sessions, newest first. */
+  listDelegatedSessions(userId: string, at: Date): Promise<IdentityResult<Session[]>>;
+  /** KU-8: revoke one of them. Another person's, or a sign-in, is not found. */
+  revokeDelegatedSession(userId: string, id: string, at: Date): Promise<IdentityResult<Session>>;
+  /** KU-8: "Last used" of a delegated session. */
+  touchSession(id: string, at: Date): Promise<IdentityResult<void>>;
 
   recordSecurityEvent(input: CreateSecurityEventInput): Promise<IdentityResult<SecurityEvent>>;
   querySecurityEventsByUser(params: SecurityEventPageQueryParams): Promise<IdentityResult<SecurityEventPagedResult>>;

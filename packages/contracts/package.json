@@ -20,6 +20,7 @@
     "./health": "./src/health.ts",
     "./idempotency": "./src/idempotency.ts",
     "./imports": "./src/imports.ts",
+    "./clipper": "./src/clipper.ts",
     "./integrations": "./src/integrations.ts",
     "./keeper-events": "./src/keeper-events.ts",
     "./knowledge": "./src/knowledge.ts",
