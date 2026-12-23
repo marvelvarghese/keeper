@@ -53,6 +53,11 @@ describe("what is hidden", () => {
     ["passport number X1234567", "passport number [ID number]"],
     ["national insurance number QQ 12 34 56 C", "national insurance number [ID number] C"],
     ["IBAN DE89 3704 0044 0532 0130 01", "IBAN [bank account]"],
+    ["call me on 415 and 555 0123", "call me on [phone number] and"],
+    ["call me on 415 and 555 and 0123", "call me on [phone number] and and"],
+    ["my number is 415 555, and then 0123", "my number is [phone number], and then"],
+    ["my email is jo at acme.com", "my email is [email address]"],
+    ["send it to jo at acme.com", "send it to [email address]"],
     ["email sales at stripe.com please", "email [email address] please"],
   ])("%s", (said, kept) => {
     expect(hide(said)).toBe(kept);
@@ -85,6 +90,11 @@ describe("what is hidden", () => {
     "2026-12-23 10:30:15",
     "We hired 212 and 555 and 1234 people",
     "The team at acme.com",
+    "our co-founder at stripe.com",
+    "we grew the account to 250000 users",
+    "the account of 500000 dollars",
+    "routing to 250000 requests",
+    "passport to 1200000 people",
     "Sales at stripe.com",
   ])("left alone: %s", (text) => {
     expect(hide(text)).toBe(text);
@@ -107,7 +117,7 @@ describe("over several texts", () => {
   });
 
   it("one plain amount at the edge is no piece", () => {
-    for (const text of ["we sold 25000", "in 2025, 2026", "on 2026-12-23"]) expect(hideNumbers([text], { cutAtEnd: true })).toEqual([text]);
+    for (const text of ["the budget for IT 2025 2026", "We compare DE 2023, 2024", "we sold 25000", "in 2025, 2026", "on 2026-12-23"]) expect(hideNumbers([text], { cutAtEnd: true })).toEqual([text]);
     expect(hideNumbers(["it's 1234 5678 uh"], { cutAtEnd: true })).toEqual(["it's [number] uh"]);
     expect(hideNumbers(["it's 1234 5678", "Okay."], { cutAtEnd: true })).toEqual(["it's [number]", "Okay."]);
   });

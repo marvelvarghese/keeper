@@ -59,7 +59,7 @@ const BETWEEN = new RegExp(String.raw`^[\s.,()\-\u2010-\u2015·]*(?:(?:${FILLER}
 const HEARD = "and|ok|okay|yes|yeah|yep|yup|right|sure|mm|hmm|mhm|hm|got it|go on|uh huh|alright|all right|perfect|great|lovely|cool|one moment|one sec|one second|one minute|hold on|hang on";
 const BETWEEN_LOOSE = new RegExp(String.raw`^[\s.,!?()\-\u2010-\u2015·]*(?:(?:${FILLER}|${HEARD})\b[\s.,!?-]*){0,4}$`, "i");
 const BETWEEN_MAX = 40;
-const AND = /\band\b/i;
+const LIST = /\band\b.*\band\b/is;
 
 /** Every number read out, as its parts, in order. */
 function readRuns(text: string, between = BETWEEN): Digits[][] {
@@ -181,7 +181,7 @@ function halfIban(text: string, runs: readonly Digits[][]): Span | null {
       else if (/[\s.,\-]/.test(text[pos]!)) pos += 1;
       else break;
     }
-    if (pos === text.length && iban.length >= 8 && iban.length < wanted && /^..\d\d/.test(iban)) return { start, end: text.length, label: "[number]" };
+    if (pos === text.length && iban.length >= 8 && iban.length < wanted && /^..\d\d/.test(iban) && !isDate(digits.filter((part) => part.start >= start))) return { start, end: text.length, label: "[number]" };
   }
   return null;
 }
@@ -194,19 +194,18 @@ const SAID_DOT = /\sdot\s/i;
 const NOT_A_NAME = /^(?:am|are|arrive[sd]?|available|be|been|buy|check|data|docs?|find|found|here|him|her|host(?:ed|s)?|is|it|live[sd]?|look(?:ed|ing|s)?|me|meet(?:ing|s)?|out|page|people|register|shop|sign(?:ed)?|site|start(?:s|ed)?|that|them|there|this|up|us|visit|was|were|work(?:ed|ing|s)?|you)$/i;
 
 /** "sales at stripe.com" is where someone works, unless this was said before it; "jo.smith at" is no word. */
-const SAYS_EMAIL = /\b(?:e-?mail|write to|address(?:\s+is)?|contact)[\s:,]*$/i;
-const LIKE_A_NAME = /[\d._+-]/;
+const SAYS_EMAIL = /\b(?:(?:e-?mail|address)(?:\s+is)?|write to|(?:send|mail|forward)(?:\s+\w+)?\s+to|contact|reach)[\s:,]*$/i;
+const LIKE_A_NAME = /[\d._+]/;
 
 /** What is said just before a number, that tells what it is; and only such words between the two. */
 const BEFORE = 64;
 const LEADS = String.raw`(?:[\s:,.'"#(-]|\b(?:number|numbers|no|num|code|is|it|its|s|are|was|at|on|my|our|again|still|would|be|that|for|uh|um|so|then|okay|ok|yes|yeah|right|sure|mhm|hmm)\b)*$`;
-/** `letters`: it may begin with one or two, X1234567. */
-const says = (words: string, letters = "") => new RegExp(String.raw`\b(?:${words})\b${LEADS.slice(0, -1)}${letters}$`, "i");
-const LETTERS = String.raw`(?:\b[a-z]{1,2}[\s-]?)?`;
+const says = (words: string) => new RegExp(String.raw`\b(?:${words})\b${LEADS}`, "i");
 const SAYS_CARD = says("card|visa|mastercard|amex|american express");
 const SAYS_CODE = says("cvv|cvc|cvv2|c v v|c v c|security code|verification code|pin");
-const SAYS_ID = says("social security|my social|social|ssn|s s n|passport|driver'?s licen[cs]e|tax id|national insurance|identity number|id number", LETTERS);
-const SAYS_ACCOUNT = says("account|bank account|routing|sort code|iban", LETTERS);
+const SAYS_ID = says("social security|my social|social|ssn|s s n|passport|driver'?s licen[cs]e|tax id|national insurance|identity number|id number");
+const SAYS_ACCOUNT = says("account|bank account|routing|sort code|iban");
+/** An ID or an account may begin with one or two capitals: X1234567. */
 const LETTERS_BEFORE = /(?<![A-Za-z])[A-Z]{1,2}[\s-]?$/;
 const SAYS_PHONE = says("phone|telephone|mobile|cell|whatsapp|fax|call me|text me|reach me|ring me|my number");
 const MONEY_BEFORE = /[$€£¥₹]\s*$/;
@@ -299,8 +298,8 @@ function findInRun(text: string, run: readonly Digits[], floor: number): Span[] 
   // Misheard by a digit, or only a part of it, it fails its check: the word before it is enough.
   if (all.length >= 8 && SAYS_CARD.test(before)) return span(0, run.length, "[card number]"), spans;
   if (all.length >= 3 && all.length <= 6 && SAYS_CODE.test(before)) return span(0, run.length, "[security code]"), spans;
-  if (all.length >= 6 && SAYS_ID.test(before)) return span(0, run.length, "[ID number]", true), spans;
-  if (all.length >= 6 && SAYS_ACCOUNT.test(before)) return span(0, run.length, "[bank account]", true), spans;
+  if (all.length >= 6 && SAYS_ID.test(before.replace(LETTERS_BEFORE, ""))) return span(0, run.length, "[ID number]", true), spans;
+  if (all.length >= 6 && SAYS_ACCOUNT.test(before.replace(LETTERS_BEFORE, ""))) return span(0, run.length, "[bank account]", true), spans;
 
   // A US social security number, in its three parts.
   for (let i = 0; i + 3 <= run.length; i += 1) {
@@ -343,7 +342,7 @@ function isPiece(text: string, parts: readonly Digits[], floor: number): boolean
   if (isDate(parts)) return false;
   if (length >= PIECE_MIN && (parts.length > 1 || length >= 7)) return true;
   const before = text.slice(Math.max(floor, parts[0]!.start - BEFORE), parts[0]!.start);
-  return length >= TOLD_PIECE_MIN && [SAYS_CARD, SAYS_CODE, SAYS_ID, SAYS_ACCOUNT, SAYS_PHONE].some((said) => said.test(before));
+  return length >= TOLD_PIECE_MIN && [SAYS_CARD, SAYS_CODE, SAYS_ID, SAYS_ACCOUNT, SAYS_PHONE].some((said) => said.test(before.replace(LETTERS_BEFORE, "")));
 }
 
 /** The parts of a run that none of the spans from `next` on holds. */
@@ -394,7 +393,7 @@ function find(text: string, options: HideOptions): Span[] {
       while (at < parts.length && parts[at]!.part.end <= span.end) at += 1;
       if (span.label !== "[card number]" && span.label !== "[phone number]") continue;
       // "212 and 555 and 1234 people": a list.
-      if (span.label === "[phone number]" && AND.test(text.slice(span.start, span.end))) continue;
+      if (span.label === "[phone number]" && LIST.test(text.slice(span.start, span.end)) && !SAYS_PHONE.test(text.slice(Math.max(0, span.start - BEFORE), span.start))) continue;
       let label: Span["label"] = span.label;
       for (let from = first; from < at; ) {
         let to = from + 1;

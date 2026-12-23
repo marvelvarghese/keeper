@@ -961,6 +961,18 @@ describe("live providers", () => {
       }
     });
 
+    it("a piece hidden after a silence stays hidden, unless the rest makes it a whole", async () => {
+      for (const [rest, stored] of [
+        [["let me find the rest"], ["it's [number]", "let me find the rest"]],
+        [["4242 4242 thanks"], ["it's [card number]", "thanks"]],
+      ] as const) {
+        const { meeting, socket } = await begin();
+        await talk(meeting, socket, ["it's 4242 4242", "", "", ...rest]);
+        expect(texts(meeting).filter(Boolean)).toEqual(stored);
+        expect(sentTo(socket)).not.toMatch(/4242/);
+      }
+    });
+
     it("digits without an end are in neither", async () => {
       const { meeting, socket } = await begin();
       await talk(meeting, socket, [...Array.from({ length: 45 }, () => "4242 4242"), "thanks"]);

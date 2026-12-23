@@ -67,6 +67,9 @@ export const MAX_QUEUED_MS = 6 * WINDOW_MAX_MS;
 export const SPEAKER_CUT_MIN_MS = 1_500;
 /** KV-3: how long the language and terms read are used before they are read again. */
 const SPEECH_SETTINGS_MS = 30_000;
+/** KW-5: a piece once hidden stays so, unless it is found to be a part of a whole number. */
+const bringsBack = (hidden: string, text: string): boolean =>
+  hidden.includes("[number]") && !/\[[a-z ]+\]/i.test(text) && text !== hidden.replace("[number]", "").replace(/ {2,}/g, " ").trim() && text !== "";
 /** KW-5: how much of the recording is read again with what follows it, for numbers said in pieces. */
 const RECENT_MS = 45_000;
 /** …and how long one number may take to say, with the okays between. */
@@ -840,7 +843,7 @@ export class MeetingSession {
     if (!this.meta || !this.env.PLATFORM_DB) return;
     for (const [n, row] of this.recent.entries()) {
       const text = texts[n]!;
-      if (text === row.text) continue;
+      if (text === row.text || bringsBack(row.text, text)) continue;
       const executor = createSqlExecutor(this.env.PLATFORM_DB);
       try {
         const written = await createLiveTranscriptRepository(executor).rewriteLiveSegment(this.meta.orgId as Uuid, this.meta.meetingId as Uuid, row.seq, text);
