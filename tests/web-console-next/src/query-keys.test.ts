@@ -22,6 +22,7 @@ describe("query cache keys (qk)", () => {
 
   it("holds only what the app reads", () => {
     expect(Object.keys(qk).sort()).toEqual([
+      "actionItems",
       "agents",
       "allTeamspaces",
       "apiKeys",
@@ -69,6 +70,7 @@ describe("query cache keys (qk)", () => {
       "sharedWithMe",
       "slackDestinations",
       "ssoConnections",
+      "teamspaceKnowledge",
       "teamspaceMembers",
       "teamspaces",
       "templates",

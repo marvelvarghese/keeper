@@ -19,6 +19,7 @@ import { useSession } from "@/lib/session";
 import { useMembers } from "@/lib/use-members";
 import { pagePath } from "@/lib/routes";
 import { cn } from "@/lib/cn";
+import { Linked } from "@/components/knowledge/linked";
 import { Cell } from "./cells";
 import { TYPE_ICONS } from "./table-view";
 import { useDatabase, useDatabaseActions, useRow } from "./use-database";
@@ -199,6 +200,7 @@ export function RowPeek({
               className="mb-3 mt-2 w-full bg-transparent text-2xl font-semibold outline-none placeholder:text-faint"
             />
             <RowProperties orgId={orgId} databaseId={databaseId} rowId={rowId} title={page.title} editable={canEdit} />
+            <Linked orgId={orgId} slug={slug} rowId={rowId} editable={canEdit} />
             <div className="border-t border-border pt-4">
               <PageEditor
                 key={rowId}

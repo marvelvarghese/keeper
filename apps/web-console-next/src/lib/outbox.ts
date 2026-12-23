@@ -47,6 +47,7 @@
 
 import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
 import type { AudioActivity } from "@saas/contracts/meetings-activity";
+import type { SpokenName } from "@saas/contracts/meetings-names";
 import {
   isClientMeetingId,
   type CreateMeetingRequest,
@@ -91,7 +92,7 @@ export type PageOutboxOp =
 export type MeetingOutboxOp =
   /** KG-15: `calendarEvent` when the meeting was made from a calendar event. */
   | { kind: "meeting.create"; id: string; pageId: string; calendarEvent?: MeetingCalendarEvent }
-  | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string; activity?: AudioActivity[]; oneSource?: true }
+  | { kind: "audio.upload"; id: string; pageId: string; seq: number; durationMs: number; contentType: string; activity?: AudioActivity[]; oneSource?: true; names?: SpokenName[] }
   /**
    * KG-12: a chunk transcribed on the device (the desktop app's whisper.cpp),
    * sent instead of its audio. The segments ride in the op itself (a few KB);
@@ -498,7 +499,7 @@ export interface OutboxMeetingsClient {
     meetingId: string,
     seq: number,
     body: Blob | Uint8Array | ArrayBuffer,
-    audio: { durationMs: number; contentType: string; activity?: readonly AudioActivity[]; oneSource?: boolean },
+    audio: { durationMs: number; contentType: string; activity?: readonly AudioActivity[]; oneSource?: boolean; names?: readonly SpokenName[] },
     opts: OutboxRequestOptions,
   ): Promise<UploadAudioChunkResponse>;
   stop(orgId: string, meetingId: string, opts: OutboxRequestOptions, body?: StopMeetingRequest): Promise<StopMeetingResponse>;
@@ -604,7 +605,7 @@ async function sendMeetingOp(
         op.id,
         op.seq,
         new Uint8Array(stored.bytes),
-        { durationMs: op.durationMs, contentType: op.contentType || stored.contentType, ...(op.activity ? { activity: op.activity } : {}), ...(op.oneSource ? { oneSource: true } : {}) },
+        { durationMs: op.durationMs, contentType: op.contentType || stored.contentType, ...(op.activity ? { activity: op.activity } : {}), ...(op.oneSource ? { oneSource: true } : {}), ...(op.names ? { names: op.names } : {}) },
         opts,
       );
       // The server has it: the device need not keep it. A failed delete

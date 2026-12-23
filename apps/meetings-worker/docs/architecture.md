@@ -295,6 +295,13 @@ of the organization (malformed, deleted, another workspace's) answers 422
 `unknown_template` before a run starts. A template named in the request is
 written to the meeting, so the next run and the app's picker start from it.
 
+**Action items (KE-4).** After the notes are written, the member's own items
+(their first name, or "Me" when they recorded it) go to the Tasks database
+pages-worker chooses. Without one, or when that call fails, they go to
+`kg_todos` as before. `GET`/`POST …/meetings/{id}/action-items` reads the items
+from the page as it is now and adds the ones named. `src/enhance/due.ts` sets a
+due day only when the words state one, in English.
+
 **The prompt.** The system prompt is two text blocks. The first is the fixed
 rules (the outline and how the notes and transcript are data), identical for
 every template, with the cache breakpoint on it, so changing template does

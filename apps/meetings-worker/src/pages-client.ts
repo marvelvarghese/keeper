@@ -10,7 +10,7 @@ import type {
   ReadablePageContentsResponse,
   ReadablePagesResponse,
 } from "@saas/contracts/pages";
-import type { FillKnowledgeRequest, FillKnowledgeResponse } from "@saas/contracts/knowledge";
+import type { FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse } from "@saas/contracts/knowledge";
 import type { ActorContext } from "./authz.js";
 
 // pages-worker over the PAGES_WORKER service binding. Its internal paths are
@@ -354,18 +354,21 @@ export async function readablePageContents(
 // ── People and companies (KE-2) ──────────────────────────────
 
 /** One meeting's people, to the member's own databases (`POST …/knowledge/fill`, which has no edge route), as that member. */
-export async function fillKnowledge(
-  pages: Fetcher,
-  orgPublicId: string,
-  actor: ActorContext,
-  requestId: string,
-  body: FillKnowledgeRequest,
-): Promise<PagesCallResult<FillKnowledgeResponse>> {
+export function fillKnowledge(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string, body: FillKnowledgeRequest): Promise<PagesCallResult<FillKnowledgeResponse>> {
+  return postKnowledge(pages, orgPublicId, "fill", actor, requestId, body);
+}
+
+/** One meeting's action items, to the tasks database it has for this member (KE-4). */
+export function fillTasks(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string, body: FillTasksRequest): Promise<PagesCallResult<FillTasksResponse>> {
+  return postKnowledge(pages, orgPublicId, "tasks", actor, requestId, body);
+}
+
+async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {
   try {
     const headers = actorHeaders(actor, requestId, true);
     headers.set("x-internal-caller", INTERNAL_CALLER);
-    const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/knowledge/fill`, { method: "POST", headers, body: JSON.stringify(body) });
-    return await readEnvelope<FillKnowledgeResponse>(response);
+    const response = await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/knowledge/${what}`, { method: "POST", headers, body: JSON.stringify(body) });
+    return await readEnvelope<T>(response);
   } catch {
     return { ok: false, status: null, code: null };
   }

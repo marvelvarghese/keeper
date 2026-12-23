@@ -43,3 +43,19 @@ export function fillingLine(data: KnowledgeResponse, past: MeetingPeopleResponse
   if (past.waiting > 0) return past.waiting === 1 ? "Reading a past meeting for people." : `Reading ${past.waiting} past meetings for people.`;
   return "After you record a meeting from your calendar, Keeper adds the people outside your workspace who were invited, with their name, address and company. It looks nobody up.";
 }
+
+/** KE-3: a linked page's day, short: "22 Dec", with the year when it is another. */
+export function linkedDay(at: string, now: Date): string {
+  const day = new Date(at);
+  return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", ...(day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }).format(day);
+}
+
+/** KE-4: the button under the ticked items. */
+export function addTasksLabel(count: number, title: string): string {
+  return count === 0 ? `Add to ${title || "Tasks"}` : `Add ${count} to ${title || "Tasks"}`;
+}
+
+/** How many of a meeting's items are tasks already; null for none. */
+export function thereLine(count: number): string | null {
+  return count === 0 ? null : count === 1 ? "1 is there already" : `${count} are there already`;
+}

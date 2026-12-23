@@ -30,6 +30,7 @@ import { resolveAudioStore } from "./audio/store.js";
 import type { Env } from "./env.js";
 import { deleteGivenUpAudio, FINAL_PASS_ASK_AFTER_MS, FINAL_PASS_KEEP_MS, speakerPassOn } from "./final-pass.js";
 import { resolveNotesModel } from "./llm/model.js";
+import { meetNamesOn, useSpokenNames } from "./spoken-names.js";
 import { resolveTranscriber } from "./stt/transcriber.js";
 import { transcribeChunk, transcribeIfInOrder, type ChunkOutcome, type TranscriptionDeps } from "./transcription.js";
 
@@ -37,6 +38,7 @@ export const SWEEP_CHUNK_MIN_AGE_MS = 60_000;
 export const SWEEP_STUCK_AFTER_MS = 30 * 60_000;
 /** How long a chunk waits for one missing before it: under FINAL_PASS_KEEP_MS. */
 export const SWEEP_GAP_AFTER_MS = 22 * 60 * 60_000;
+export const SWEEP_NAMES_KEEP_MS = 48 * 60 * 60_000;
 export const SWEEP_MAX_CHUNKS = 25;
 export const SWEEP_MAX_MEETINGS = 100;
 export const SWEEP_MAX_INDEXED = 20;
@@ -93,13 +95,21 @@ export async function sweep(env: Env, now: () => Date = () => new Date()): Promi
     }
   }
 
-  // 2. Finished.
+  // 2. Finished. First the names their calls showed (KV-9).
+  const named = await repo.listMeetingsToName(SWEEP_MAX_MEETINGS);
+  for (const { orgId, meetingId } of named.ok ? named.value : []) {
+    if (Date.now() - started >= SWEEP_BUDGET_MS) break;
+    await useSpokenNames(repo, orgId, meetingId, meetNamesOn(env), now());
+  }
   const ready = await repo.finishTranscribedMeetings(now(), SWEEP_MAX_MEETINGS);
   if (ready.ok) summary.ready = ready.value;
 
   // 3. Stuck.
   const stuck = await repo.failStuckMeetings(new Date(now().getTime() - SWEEP_STUCK_AFTER_MS), now(), SWEEP_MAX_MEETINGS);
   if (stuck.ok) summary.failedMeetings = stuck.value;
+
+  // KV-9: names of meetings that are over, or that nobody stopped.
+  await repo.dropSpokenNames(new Date(now().getTime() - SWEEP_NAMES_KEEP_MS));
 
   // 4. Audio is transient: a failed meeting's chunks are not kept for later.
   if (store) {

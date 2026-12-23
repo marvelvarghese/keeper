@@ -2,7 +2,9 @@
 // (kp_row_fills) and the pages a row is linked to (kp_row_page_links),
 // migration 680. What to write, and for whom, is pages-worker's decision.
 
-import type { SqlExecutor, SqlStatement } from "../d1/executor.js";
+import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";
+import { mapPage } from "../pages/repository.js";
+import type { Page } from "../pages/types.js";
 
 type Row = Record<string, unknown>;
 
@@ -72,4 +74,70 @@ export async function keysUnder(executor: SqlExecutor, orgId: string, rootId: st
     [orgId, rootId],
   );
   return rows.filter((r) => typeof r.key === "string" && r.key !== "").map((r) => ({ databaseId: String(r.database_id), key: String(r.key) }));
+}
+
+/** Whether the database is someone's People or Companies. */
+export async function holdsPeopleOrCompanies(executor: SqlExecutor, orgId: string, databaseId: string): Promise<boolean> {
+  const { rows } = await executor.execute<Row>(`SELECT 1 AS hit FROM kp_role_databases WHERE org_id = $1 AND page_id = $2 AND role IN ('people', 'companies') LIMIT 1`, [orgId, databaseId]);
+  return rows.length > 0;
+}
+
+/**
+ * The live pages a row is linked to, once each, newest first: its meetings by
+ * when they were, and the pages that mention it by when they last changed. A
+ * meeting whose notes mention it is a meeting. Who may see each is the
+ * caller's to ask.
+ */
+export async function linkedPages(executor: SqlExecutor, orgId: string, rowId: string, limit: number): Promise<Array<{ page: Page; kind: string; at: string }>> {
+  const { rows } = await executor.execute<Row>(
+    `WITH meetings AS (
+       SELECT page_id, at FROM kp_row_page_links WHERE org_id = $1 AND row_id = $2 AND kind = 'meeting' AND removed_at IS NULL
+     ), linked AS (
+       SELECT page_id, 'meeting' AS kind, at FROM meetings
+       UNION ALL
+       SELECT DISTINCT l.source_page_id, 'mention', NULL FROM kp_links l
+        WHERE l.org_id = $1 AND l.target_page_id = $2 AND l.source_page_id <> $2
+          AND l.source_page_id NOT IN (SELECT page_id FROM meetings)
+          AND NOT EXISTS (SELECT 1 FROM kp_row_page_links r WHERE r.row_id = $2 AND r.page_id = l.source_page_id AND r.removed_at IS NOT NULL)
+     )
+     SELECT p.*, k.kind AS link_kind, COALESCE(k.at, p.updated_at) AS link_at
+       FROM linked k JOIN kp_pages p ON p.id = k.page_id AND p.org_id = $1 AND p.trashed_at IS NULL
+      ORDER BY link_at DESC, p.id LIMIT $3`,
+    [orgId, rowId, limit],
+  );
+  return rows.map((r) => ({ page: mapPage(r), kind: String(r.link_kind), at: String(r.link_at) }));
+}
+
+/** Takes a page off a row for good, as a meeting and as a mention, whether or not it is linked now. */
+export async function removeLink(executor: SqlExecutor, orgId: string, rowId: string, pageId: string, now: Date): Promise<void> {
+  const at = now.toISOString();
+  await executeBatch(executor, ["meeting", "mention"].map((kind) => ({
+    // Only for a page of this workspace: an id from elsewhere is not kept.
+    text: `INSERT INTO kp_row_page_links (org_id, row_id, page_id, kind, source, at, removed_at)
+           SELECT $1, $2, $3, $4, 'person', $5, $5 WHERE EXISTS (SELECT 1 FROM kp_pages WHERE org_id = $1 AND id = $3)
+           ON CONFLICT (row_id, page_id, kind) DO UPDATE SET removed_at = excluded.removed_at`,
+    params: [orgId, rowId, pageId, kind, at],
+  })));
+}
+
+/** The rows a page is linked to by one kind, with their titles, those in the trash too. */
+export async function rowsOf(executor: SqlExecutor, orgId: string, databaseId: string, pageId: string, kind: string): Promise<Array<{ id: string; title: string; url: string | null; trashed: boolean }>> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT p.id, p.title, p.trashed_at, (SELECT json_extract(v.value, '$') FROM kp_row_values v JOIN kp_db_properties d ON d.id = v.property_id AND d.type = 'url'
+                             WHERE v.page_id = p.id AND v.org_id = $1 ORDER BY d.position LIMIT 1) AS url
+       FROM kp_row_page_links l JOIN kp_pages p ON p.org_id = l.org_id AND p.id = l.row_id
+      WHERE l.org_id = $1 AND l.page_id = $2 AND l.kind = $3 AND p.database_id = $4`,
+    [orgId, pageId, kind, databaseId],
+  );
+  return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? ""), url: r.url == null ? null : String(r.url), trashed: r.trashed_at != null }));
+}
+
+/** The same, for those not in the trash whose link was not taken away. */
+export async function liveRowsOf(executor: SqlExecutor, orgId: string, databaseId: string, pageId: string, kind: string): Promise<Array<{ id: string; title: string }>> {
+  const { rows } = await executor.execute<Row>(
+    `SELECT p.id, p.title FROM kp_row_page_links l JOIN kp_pages p ON p.org_id = l.org_id AND p.id = l.row_id
+      WHERE l.org_id = $1 AND l.page_id = $2 AND l.kind = $3 AND l.removed_at IS NULL AND p.database_id = $4 AND p.trashed_at IS NULL`,
+    [orgId, pageId, kind, databaseId],
+  );
+  return rows.map((r) => ({ id: String(r.id), title: String(r.title ?? "") }));
 }

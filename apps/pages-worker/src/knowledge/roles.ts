@@ -34,9 +34,13 @@ export interface Knowledge {
 
 export class KnowledgeUnavailable extends Error {}
 
-/** Throws KnowledgeUnavailable when something could not be read: "gone" and "not known" are not the same. */
-export async function readKnowledge(executor: SqlExecutor, bindings: PageRouteEnv, actor: ActorContext, orgId: Uuid, requestId: string): Promise<Knowledge> {
-  const rows = await createKnowledgeRepository(executor).list(orgId, actor.subjectId);
+/**
+ * The actor's own, or those of `owner`: a teamspace (KE-4), as far as the actor
+ * may edit them. Throws KnowledgeUnavailable when something could not be read: "gone" and "not known"
+ * are not the same.
+ */
+export async function readKnowledge(executor: SqlExecutor, bindings: PageRouteEnv, actor: ActorContext, orgId: Uuid, requestId: string, owner: string = actor.subjectId): Promise<Knowledge> {
+  const rows = await createKnowledgeRepository(executor).list(orgId, owner);
   if (rows.length === 0) return { home: null, roles: {} };
   const pages = createPagesRepository(executor);
   const databases = createDatabasesRepository(executor);
@@ -91,11 +95,14 @@ export async function isShared(executor: SqlExecutor, orgId: Uuid, pageId: strin
   return rows.length > 0;
 }
 
-export async function presentKnowledge(executor: SqlExecutor, orgId: Uuid, member: string, knowledge: Knowledge, canSetUp: boolean): Promise<KnowledgeResponse> {
+/** A teamspace's databases are its people's: being shared is what they are for. */
+export const isTeamspace = (owner: string) => owner.startsWith("prj_");
+
+export async function presentKnowledge(executor: SqlExecutor, orgId: Uuid, owner: string, knowledge: Knowledge, canSetUp: boolean): Promise<KnowledgeResponse> {
   const roles = {} as Record<KnowledgeRole, PublicKnowledgeRole>;
   for (const role of KNOWLEDGE_ROLES) {
     const now = knowledge.roles[role];
-    const shared = now?.live ? await isShared(executor, orgId, now.row.pageId, member) : false;
+    const shared = now?.live && !isTeamspace(owner) ? await isShared(executor, orgId, now.row.pageId, owner) : false;
     roles[role] = {
       state: !now ? "none" : now.live && now.row.on ? "on" : "off",
       databaseId: now?.live ? pagePublicId(now.row.pageId) : null,

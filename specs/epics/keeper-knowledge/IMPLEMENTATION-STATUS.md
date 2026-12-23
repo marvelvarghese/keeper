@@ -5,8 +5,8 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KE1 — people and companies fill themselves | KE-1 on stage and prod; KE-2 in review; KE-3 to do | #189 |
-| KE2 — tasks in one place | | |
+| KE1 — people and companies fill themselves | KE-1, KE-2 and KE-3 merged; KE-2's filling is off in prod | #189, #211, #214 |
+| KE2 — tasks in one place | KE-4 in review; KE-5 waits for the owner's word | |
 | KE3 — used and shared | | |
 
 ## Departures from the design
@@ -33,6 +33,36 @@ the code departed from `design.md`.
   kept when it is read. It has `at`, the meeting's end, to order by.
 - KE-2 has an edge route and app screens its contract did not list, for the
   member to agree to past meetings.
+
+- Mentions are not stored in `kp_row_page_links`: they are read from `kp_links`,
+  and only a removed one is kept there (KE-3).
+
+- With a Tasks database, the member's own items go there **instead of** the
+  to-do list, not to both. Without one the list is as it was. Agents' Enhance
+  still uses the list (KE-4).
+- Which teamspace's meetings use a teamspace database is set in the teamspace's
+  settings, by someone who can edit there, not per meeting (KE-4).
+
+## KE-4 — as built
+
+- The items offered are read from the page as it is, so one a person rewrote is
+  offered as they wrote it, and one they deleted is not offered.
+- Due is filled only when the item states a day ("by Friday", "14 January",
+  "2027-01-14"), in English. "Next Friday" is left empty: people mean two days.
+- Two items are the same task when four fifths of their words match, or when
+  they name the same moment and three tenths do. A rewording beyond that is
+  offered or added as a new task.
+- Person is set when the item's first name is one person of the meeting, or the
+  meeting had one person; Company when it had one.
+
+## KE-3 — as built
+
+- One list, at most 100, a page once: a meeting whose notes mention the person
+  is a meeting. A mention is dated by when its page last changed, since when it
+  was written is not known.
+- The list says nothing of links the reader may not open, not even how many.
+- It takes the place of the backlinks on those rows only.
+- Last met is filled by KE-2, by the same rule as every value.
 
 ## KE-2 — as built
 

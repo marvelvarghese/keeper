@@ -1,3 +1,4 @@
+import { meetNamesOn } from "../spoken-names.js";
 import { isMeetingLanguage, RECORDING_NOTICE_MAX_LENGTH, TRANSCRIPT_DAYS_CHOICES, TRANSCRIPT_SHARING, type TranscriptSharing } from "@saas/contracts/meetings";
 import type {
   GetMeetingPrefsResponse,
@@ -85,7 +86,7 @@ export async function handleGetPrefs(ctx: RouteContext): Promise<Response> {
     ]);
     if (!prefs.ok || !events.ok || !chosen.ok || !rules.ok) return unavailable(requestId);
     const workspace = { ...chosen.value, hasRecordingRules: rules.value.length > 0, canEdit };
-    const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(prefs.value), workspace, events: events.value.map(toPublicEvent) };
+    const data: GetMeetingPrefsResponse = { prefs: toPublicPrefs(prefs.value), workspace, events: events.value.map(toPublicEvent), meetNames: meetNamesOn(ctx.env) };
     return successResponse(data, requestId);
   });
 }

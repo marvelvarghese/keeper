@@ -15,6 +15,12 @@ the code departed from `design.md`.
   someone else invited offers the notice, Copy puts it on the clipboard, and
   Close takes it away. The workspace's and the member's own text, and the notice
   required for everyone, are saved and read back through the API.
+- **KW-2** (#201, 2026-12-23): the copied notice has a link; opened signed out
+  and without scripts it says who records and since when, and nothing of the
+  meeting; Stop there ended the recording in the recorder's browser in under a
+  second; a later chunk was answered 409 `recording_stopped`, and what was
+  recorded before was transcribed. Not tried: the desktop and phone apps, and a
+  recorder who is offline.
 
 ## Departures from the design
 
@@ -105,6 +111,8 @@ the code departed from `design.md`.
   waits up to 45 seconds for what follows, so it shows a little later. At the
   end of an uploaded chunk or a live session, where the audio is cut, five
   digits or more become `[number]`; a piece of up to four can stay.
+- **KW-5: names from Google Meet (KV-9) and from an import pass through too**: a
+  caller's name can be their number. Two such callers then share one label.
 - **KW-5: while the setting cannot be read, nothing is stored**; the audio is
   transcribed again later.
 - **KW-5: the audio itself is not touched.** The transcription provider hears it,

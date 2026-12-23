@@ -3,6 +3,7 @@
 // and which of its columns it may fill, by id, so a rename changes nothing.
 
 import type { PropertyType } from "./databases.js";
+import type { PublicPage } from "./pages.js";
 
 export const KNOWLEDGE_ROLES = ["people", "companies", "tasks"] as const;
 export type KnowledgeRole = (typeof KNOWLEDGE_ROLES)[number];
@@ -128,6 +129,77 @@ export interface MeetingPeopleResponse {
   past: number;
   /** Meetings waiting to be read. */
   waiting: number;
+}
+
+/** One action item of a meeting's notes, for a tasks database (KE-4). */
+export interface ActionItemInput {
+  /** As the notes name them: a first name, "Me", or "Unassigned". */
+  owner: string;
+  task: string;
+  /** The item is the member's own. */
+  mine: boolean;
+  /** The moment it was said, in milliseconds, or null. */
+  ms: number | null;
+  /** `YYYY-MM-DD` when the item says a day, else null. */
+  due: string | null;
+}
+
+/** `POST …/knowledge/tasks`, from meetings-worker only, as a member who can open the meeting. */
+export interface FillTasksRequest {
+  meetingPageId: string;
+  items: ActionItemInput[];
+  /** Which to add: the member's own, those at these places in `items`, or none (to ask how they stand). */
+  add: "mine" | "none" | number[];
+}
+
+/** new: not a task yet. there: a task already, whatever became of it. removed: it was, and a person deleted it. */
+export type ActionItemState = "new" | "there" | "removed";
+
+export interface TaskPlace {
+  databaseId: string;
+  title: string;
+  /** It is the teamspace's of the meeting, not the member's own. */
+  teamspace: boolean;
+}
+
+export interface FillTasksResponse {
+  /** Null: the member has no tasks database for this meeting. */
+  place: TaskPlace | null;
+  /** In the order of the request. */
+  states: ActionItemState[];
+}
+
+/** `GET …/meetings/{id}/action-items`, and what adding answers. */
+export interface ActionItemsResponse {
+  place: TaskPlace | null;
+  items: Array<ActionItemInput & { /** Names the item when adding it. */ key: string; state: ActionItemState }>;
+}
+
+/** `POST …/meetings/{id}/action-items`: adds these to the tasks database. */
+export interface AddActionItemsRequest {
+  keys: string[];
+  /** What the member is called, so their own are told from others'. */
+  names?: string[];
+}
+
+export type LinkedKind = "meeting" | "mention";
+
+/** `GET …/pages/{row}/linked` (KE-3): only pages the caller can open, newest first, at most 100. */
+export interface LinkedPagesResponse {
+  /** False for a row that is no one's person or company: it has backlinks, as any page has. */
+  listed: boolean;
+  links: Array<{
+    page: PublicPage;
+    kind: LinkedKind;
+    /** When the meeting was; for a mention, when the page last changed. */
+    at: string;
+  }>;
+}
+
+/** `DELETE …/pages/{row}/linked/{page}`: the page stays; the link is not put back. */
+export interface RemoveLinkResponse {
+  pageId: string;
+  removed: true;
 }
 
 interface MatchableProperty {
