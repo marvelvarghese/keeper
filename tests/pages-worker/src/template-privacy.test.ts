@@ -153,6 +153,57 @@ describe("a copy keeps the privacy of the page it was made from", () => {
     expect(await opens(await use(template, { parentId: shared }), BUILDER)).toBe(true);
   });
 
+  test("under a page shared with somebody the restricted page is shared with too, it is for the same people", async () => {
+    const above = await page("Private");
+    const template = await page("Review", { parentId: above });
+    const folder = await page("Folder", { parentId: above });
+    await restrict(above);
+    await mark(template);
+    await ok("PUT", `/pages/${above}/grants`, { principal: { userId: BUILDER.subjectId }, role: "view" });
+    await ok("PUT", `/pages/${folder}/grants`, { principal: { userId: BUILDER.subjectId }, role: "edit" });
+    const copy = await use(template, { parentId: folder }, BUILDER);
+    expect(restricted(copy)).toBe(false);
+    for (const actor of [OWNER, BUILDER]) expect(await opens(copy, actor)).toBe(true);
+  });
+
+  test("a page in a database of a published page is not on the web, and nor is its copy", async () => {
+    const above = await page("Private");
+    const web = await page("On the web", { parentId: above });
+    const table = await page("Table", { parentId: web, kind: "database" });
+    const row = (await ok("POST", `/databases/${table}/rows`, { title: "One" })).page.id as string;
+    const template = await page("Review", { parentId: row });
+    await restrict(above);
+    await ok("PUT", `/pages/${web}/public-link`, {});
+    await mark(template);
+    expect(restricted(await use(template, { parentId: web }))).toBe(true);
+    expect(restricted(await use(template, { parentId: row }))).toBe(false);
+  });
+
+  test("a restricted page inside that everyone may read is copied as open as the copy", async () => {
+    const template = await page("Weekly");
+    const sub = await page("Notes", { parentId: template });
+    await restrict(sub);
+    await ok("PUT", `/pages/${sub}/grants`, { principal: { workspace: true }, role: "view" });
+    await mark(template);
+    expect(await inside(await use(template, {}, AGENT), BUILDER)).toHaveLength(1);
+  });
+
+  test("a page moved under a restricted one while it is copied is not copied", async () => {
+    const template = await page("Weekly");
+    const sub = await page("Notes", { parentId: template });
+    const secret = await page("Private");
+    await restrict(secret);
+    await mark(template);
+    let done = false;
+    world.database.intercept = (sql) => {
+      if (done || !sql.includes("INSERT INTO kp_pages")) return;
+      done = true;
+      world.database.db.prepare(`UPDATE kp_pages SET parent_id = ? WHERE id = ?`).run(pageUuid(secret), pageUuid(sub));
+    };
+    expect((await world.call("POST", `/templates/${template}/use`, { body: {} })).status).toBe(503);
+    expect(done).toBe(true);
+  });
+
   test("a restricted template everyone may read makes a copy everyone may open", async () => {
     const template = await page("Weekly");
     await restrict(template);

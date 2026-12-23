@@ -292,11 +292,11 @@ marked as a template; a purge deletes it with the page. The routes are in
   restricted and not shared with everyone, or its teamspace is closed or
   private), the top copy starts restricted to the person copying. It does not
   when it goes inside the same restricted page or teamspace, under pages
-  shared with nobody else. A page inside with a restriction of its own keeps
+  shared with nobody the template is not shared with. A page inside with a restriction of its own keeps
   one too. Only a member holds a restricted page: for a guest or an API key
   such a page inside is left out, and a copy that would have to start
   restricted answers 403. This is asked again once the contents are read; a
-  template closed meanwhile is not copied (503).
+  template closed, moved or trashed meanwhile is not copied (503).
 
 The use is one request, not a job: 200 pages fit one Worker invocation
 (each copy is a page insert, a merge and a few statements).

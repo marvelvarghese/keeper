@@ -198,10 +198,16 @@ interface IdMaps {
   files: Map<string, string>;
 }
 
-/** Who a page is for: the restricted page or the teamspace that says so, and whom the pages below that were shared with. */
+/** Who a page is for. */
 interface Audience {
+  /** The restricted page, or the teamspace, that says so. */
   at: string;
-  sharedWith: ReadonlySet<string>;
+  /** Whom the pages below that were shared with. */
+  below: ReadonlySet<string>;
+  /** Whom that restricted page was shared with. */
+  there: ReadonlySet<string>;
+  /** It is on the web with a page above it, or itself. */
+  web: boolean;
 }
 
 /**
@@ -211,12 +217,12 @@ interface Audience {
  */
 async function audienceOf(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Promise<Audience | null> {
   const { rows } = await executor.execute<Record<string, unknown>>(
-    `WITH RECURSIVE chain(page_id, parent_id, teamspace_id, depth) AS (
-       SELECT id, parent_id, teamspace_id, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
+    `WITH RECURSIVE chain(page_id, parent_id, teamspace_id, kind, depth) AS (
+       SELECT id, parent_id, teamspace_id, kind, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
        UNION ALL
-       SELECT p.id, p.parent_id, p.teamspace_id, c.depth + 1 FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
+       SELECT p.id, p.parent_id, p.teamspace_id, p.kind, c.depth + 1 FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
         WHERE c.depth < ${MAX_DEPTH})
-     SELECT c.page_id, c.parent_id, c.teamspace_id, t.access, r.page_id AS restricted,
+     SELECT c.page_id, c.parent_id, c.teamspace_id, c.kind, t.access, r.page_id AS restricted,
             (SELECT json_group_array(g.principal) FROM kp_page_grants g WHERE g.org_id = $1 AND g.page_id = c.page_id) AS principals,
             EXISTS (SELECT 1 FROM kp_public_links l WHERE l.org_id = $1 AND l.page_id = c.page_id) AS link
        FROM chain c
@@ -229,28 +235,35 @@ async function audienceOf(executor: SqlExecutor, orgId: Uuid, pageId: Uuid): Pro
   const nearest = rows.findIndex((r) => r.restricted != null);
   const chain = nearest === -1 ? rows : rows.slice(0, nearest + 1);
   // A chain cut short has not shown who its top is for: the page stands alone.
-  if (nearest === -1 && (rows.length === 0 || rows[rows.length - 1]!.parent_id != null)) return { at: `page:${pageId}`, sharedWith: new Set() };
+  if (nearest === -1 && (rows.length === 0 || rows[rows.length - 1]!.parent_id != null)) return { at: `page:${pageId}`, below: new Set(), there: new Set(), web: false };
   if (chain.some((row) => principals(row).includes("workspace"))) return null;
   const section = rows.find((r) => r.teamspace_id != null && r.access !== "open");
   if (nearest === -1 && !section) return null;
-  const below = nearest === -1 ? chain : chain.slice(0, -1);
+  const shared = (of: typeof rows) => new Set(of.flatMap(principals));
+  // A published page shows the pages under it, not what is in a database.
+  const pages = chain.findIndex((row) => row.kind !== "page");
   return {
     at: nearest === -1 ? `teamspace:${String(section!.teamspace_id)}` : `page:${String(rows[nearest]!.page_id)}`,
-    sharedWith: new Set(below.flatMap((row) => [...principals(row), ...(Number(row.link) === 1 ? ["web"] : [])])),
+    below: shared(nearest === -1 ? chain : chain.slice(0, -1)),
+    there: shared(nearest === -1 ? [] : chain.slice(-1)),
+    web: (pages === -1 ? chain : chain.slice(0, pages)).some((row) => Number(row.link) === 1),
   };
 }
 
 /** Whether a copy at the top of the workspace, or under `parent`, is for others than `source` is. */
 async function isForOthers(executor: SqlExecutor, orgId: Uuid, source: Audience | null, parent: Uuid | null): Promise<boolean> {
   if (source === null) return false;
-  const there = parent === null ? null : await audienceOf(executor, orgId, parent);
-  return there === null || there.at !== source.at || [...there.sharedWith].some((who) => !source.sharedWith.has(who));
+  const target = parent === null ? null : await audienceOf(executor, orgId, parent);
+  return (
+    target === null || target.at !== source.at || (target.web && !source.web) || [...target.below].some((who) => !source.below.has(who) && !source.there.has(who))
+  );
 }
 
-/** Those of the pages with a restriction of their own. */
+/** Those of the pages with a restriction of their own, less the ones shared with everyone in the workspace. */
 async function restrictedAmong(executor: SqlExecutor, orgId: Uuid, ids: readonly string[]): Promise<Set<string>> {
   const { rows } = await executor.execute<{ page_id: string }>(
-    `SELECT page_id FROM kp_page_restrictions WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))`,
+    `SELECT page_id FROM kp_page_restrictions r WHERE org_id = $1 AND page_id IN (SELECT value FROM json_each($2))
+        AND NOT EXISTS (SELECT 1 FROM kp_page_grants g WHERE g.org_id = $1 AND g.page_id = r.page_id AND g.principal = 'workspace')`,
     [orgId, JSON.stringify(ids)],
   );
   return new Set(rows.map((r) => r.page_id));
@@ -415,9 +428,14 @@ export async function handleUseTemplate(ctx: RouteContext, templateId: Uuid): Pr
         if (content.value.blocks.length > 0) documents.set(row.id, content.value.blocks);
       }
       const values = await readRowValues(dbs, orgId, kept, originals);
-      // What was read is for whom it is for now: closed meanwhile, it is not copied.
+      // What was read is for whom it is for now: closed, moved or gone meanwhile, it is not copied.
       const now = await closing();
-      if (kept.some((row) => now.has(row.id) && !closed.has(row.id))) throw new Error("restricted meanwhile");
+      const places = new Map((await liveSubtree(executor, orgId, templateId)).map((row) => [row.id, row.parent_id]));
+      const readable = await resolveAccess(bindings, actor, orgId, [...keptIds], requestId);
+      for (const row of kept) {
+        const moved = !places.has(row.id) || (row.id !== templateId && places.get(row.id) !== row.parent_id);
+        if (moved || (now.has(row.id) && !closed.has(row.id)) || !atLeast(readable.get(row.id) ?? "none", "view")) throw new Error("changed meanwhile");
+      }
       const fileRefs = collectFileRefs(kept, originals, documents, values);
       await copyFiles(bindings, ctx, repo, files, fileRefs, keptIds, maps, actorId);
 
