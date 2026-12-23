@@ -4,6 +4,7 @@
 //   POST   /knowledge             { roles? }   makes them, or turns them back on
 //   PUT    /knowledge/{role}      { databaseId, columns?, allowShared? }   uses a database the member has
 //   DELETE /knowledge/{role}      Keeper stops filling it; the database stays
+//   POST   /knowledge/fill        one meeting's people, from meetings-worker only (KE-2)
 //
 // They are the caller's own: no one else's can be named here, by an owner of
 // the workspace either, and an agent or an API key has none.
@@ -19,6 +20,7 @@ import {
   fitsColumn,
   matchColumns,
   missingRequired,
+  type FillKnowledgeRequest,
   type KnowledgeColumn,
   type KnowledgeRole,
 } from "@saas/contracts/knowledge";
@@ -45,6 +47,7 @@ import { stableUuid } from "../automations/run.js";
 import { seedDoc } from "../doc/merge.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { newOptionId, pagePublicId, parsePagePublicId, parsePropertyPublicId, propertyPublicId } from "../ids.js";
+import { fillMeeting } from "../knowledge/fill.js";
 import { asMatchable, HOME, isShared, liveDatabases, presentKnowledge, readKnowledge, type Knowledge, type RoleNow } from "../knowledge/roles.js";
 import { keyAfter } from "../positions.js";
 import { appendToPage } from "./doc.js";
@@ -400,8 +403,8 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
     // What links it to the member's other databases, where it has nothing yet.
     const at = new Date();
     const stored: Record<string, string> = Object.fromEntries(Object.entries(columns).map(([key, v]) => [key, parsePropertyPublicId(v)!]));
-    const now: RoleNow = { role, row: { role, pageId: databaseId, columns: stored, on: true }, page: page.value, live: true, properties: [...listed.value], columns: new Map() };
-    const statements: SqlStatement[] = [useDatabaseStatement(orgId, actor.subjectId, role, databaseId, stored, at)];
+    const now: RoleNow = { role, row: { role, pageId: databaseId, columns: stored, on: true, sharedOk: body.allowShared === true, since: at.toISOString() }, page: page.value, live: true, properties: [...listed.value], columns: new Map() };
+    const statements: SqlStatement[] = [useDatabaseStatement(orgId, actor.subjectId, role, databaseId, stored, body.allowShared === true, at)];
     for (const link of LINKS) {
       const source = link.forward.role === role ? now : knowledge.roles[link.forward.role];
       const target = link.target === role ? now : knowledge.roles[link.target];
@@ -428,4 +431,35 @@ export function handleStopKnowledge(ctx: RouteContext, role: KnowledgeRole): Pro
     if (!(await createKnowledgeRepository(around.executor).setOn(ctx.orgId, ctx.actor.subjectId, role, false, new Date()))) return denied(ctx.requestId);
     return answer(around);
   });
+}
+
+// ── POST /knowledge/fill (KE-2) ──────────────────────────────
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function readFill(body: Record<string, unknown>): FillKnowledgeRequest | null {
+  const { meetingPageId, endedAt, day, attendees, ownAddress, past } = body;
+  if (typeof meetingPageId !== "string" || typeof endedAt !== "string" || Number.isNaN(Date.parse(endedAt))) return null;
+  if (typeof day !== "string" || !DAY_RE.test(day) || !Array.isArray(attendees)) return null;
+  const text = (v: unknown) => (typeof v === "string" ? v : null);
+  return {
+    meetingPageId,
+    endedAt: new Date(endedAt).toISOString(),
+    day,
+    attendees: attendees.map((a: { name?: unknown; email?: unknown } | null) => ({ name: text(a?.name), email: text(a?.email) })),
+    ...(typeof ownAddress === "string" ? { ownAddress } : {}),
+    ...(past === true ? { past } : {}),
+  };
+}
+
+/** Only meetings-worker asks, over its binding: the edge has no such route and forwards no such header. */
+export async function handleFillKnowledge(ctx: RouteContext): Promise<Response> {
+  const { requestId } = ctx;
+  if (ctx.request.headers.get("x-internal-caller") !== "meetings-worker" || new URL(ctx.request.url).hostname !== "pages.internal") return denied(requestId);
+  const body = await readSmallJsonObject(ctx.request, requestId);
+  if (body instanceof Response) return body;
+  const fill = readFill(body);
+  const meetingId = fill && parsePagePublicId(fill.meetingPageId);
+  if (!fill || !meetingId) return validationError(requestId, { body: ["Is not a meeting to fill from"] });
+  return asMember(ctx, async ({ bindings, repo, executor }) => successResponse(await fillMeeting(ctx, bindings, repo, executor, meetingId, fill), requestId));
 }

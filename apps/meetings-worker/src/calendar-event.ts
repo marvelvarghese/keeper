@@ -61,6 +61,9 @@ export function parseMeetingCalendarEvent(value: unknown): CalendarEventParse {
     }
     attendees.push({ name, email });
   }
+  // KE-2: neither is worth refusing a meeting for.
+  const ownAddress = typeof v.ownAddress === "string" && v.ownAddress.includes("@") && v.ownAddress.length <= PERSON_FIELD_MAX ? v.ownAddress : null;
+  const day = typeof v.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.day) && !Number.isNaN(Date.parse(v.day)) ? v.day : null;
   const event: MeetingCalendarEvent = {
     provider: v.provider,
     eventId: v.eventId,
@@ -68,6 +71,8 @@ export function parseMeetingCalendarEvent(value: unknown): CalendarEventParse {
     startsAt: new Date(v.startsAt).toISOString(),
     endsAt: new Date(v.endsAt).toISOString(),
     attendees,
+    ...(ownAddress ? { ownAddress } : {}),
+    ...(day ? { day } : {}),
   };
   return { ok: true, event, key: calendarEventKey(event.provider, event.eventId) };
 }

@@ -51,6 +51,10 @@ export type RouteFamily =
   | "auth"
   // KT-6: the steps of signing in through an identity provider.
   | "sso"
+  // KT-7: an identity provider's SCIM client: per token and workspace once
+  // they are known to be real, and per client IP before.
+  | "scim"
+  | "scim_ip"
   | "org"
   | "project"
   | "config"
@@ -120,6 +124,17 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
   sso: {
     identity: { limit: 60, windowSec: 60 },
     org: { limit: 300, windowSec: 60 },
+  },
+  // A provider pushes a whole directory in a burst (design §6).
+  scim: {
+    identity: { limit: 300, windowSec: 60 },
+    org: { limit: 600, windowSec: 60 },
+  },
+  // Many workspaces' pushes come from one provider's few addresses. The org
+  // in the path is not yet checked here, so `org` is never counted.
+  scim_ip: {
+    identity: { limit: 1200, windowSec: 60 },
+    org: { limit: 1200, windowSec: 60 },
   },
   org: {
     identity: { limit: 60, windowSec: 60 },
@@ -314,14 +329,14 @@ const LIMITS: Record<RouteFamily, FamilyConfig> = {
 
 const KV_PREFIX = "rl:v1";
 const KV_TTL_SECONDS = 600;
-const ORG_PATH_RE = /^\/v1\/organizations\/([^/]+)/;
+const ORG_PATH_RE = /^\/(?:v1\/organizations|scim\/v2)\/([^/]+)/;
 const PUBLIC_RECORDING_TOKEN_RE = /^\/v1\/public\/recordings\/([0-9A-Za-z]{22})(?:\/|$)/;
 const PUBLIC_FORM_SLUG_RE = /^\/v1\/public\/forms\/([A-Za-z0-9_-]{24})(?:\/|$)/;
 
 // Families counted in the durable limiter whatever their method: the OAuth
 // endpoints, and the live socket's upgrade (a GET that starts a session).
 /** Families counted on the client IP alone, with no per-organization bucket (the org in their path is unauthenticated). */
-const NO_ORG_BUCKET_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["pages_room_socket"]);
+const NO_ORG_BUCKET_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["pages_room_socket", "scim_ip"]);
 
 const DURABLE_FAMILIES: ReadonlySet<RouteFamily> = new Set<RouteFamily>(["oauth", "meetings_live", "chat_live", "pages_room_socket"]);
 
@@ -775,6 +790,7 @@ async function deriveIdentityKey(
     routeFamily !== "mcp_ip" &&
     routeFamily !== "oauth" &&
     routeFamily !== "sso" &&
+    routeFamily !== "scim_ip" &&
     routeFamily !== "pages_room_socket" &&
     routeFamily !== "public_forms" &&
     routeFamily !== "public_page" &&

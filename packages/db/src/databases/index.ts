@@ -17,6 +17,7 @@ export * from "./automations.js";
 export * from "./slack.js";
 export * from "./github.js";
 export * from "./knowledge.js";
+export * as fills from "./fills.js";
 export * as relations from "./relations.js";
 export type { Relation, RelationSide, LinkChange, LinkedRow } from "./relations.js";
 

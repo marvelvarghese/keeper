@@ -32,7 +32,7 @@ describe("who an entry names", () => {
     ["an agent by its connection's name", { actorType: "agent", actorId: "agc_1", actorName: null }, "Claude"],
     ["an agent nobody can name", { actorType: "agent", actorId: "agc_2", actorName: null }, "An agent"],
     ["an API key by its label", { actorType: "service_principal", actorId: "sp_1", actorName: null }, "Deploys"],
-    ["SCIM", { actorType: "system", actorId: "scim", actorName: null }, "SCIM"],
+    ["SCIM", { actorType: "scim", actorId: `scim_${"a".repeat(32)}`, actorName: null }, "SCIM"],
     ["Keeper itself", { actorType: "system", actorId: "pages-worker", actorName: null }, "Automation"],
   ])("%s", (_name, more, expected) => expect(actorLabel({ ...entry(), ...more }, names)).toBe(expected));
 });

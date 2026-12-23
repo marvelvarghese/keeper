@@ -509,6 +509,14 @@ describe("the rooms of a teamspace's pages check again", () => {
     expect(rechecks).toEqual([]);
     expect((await tell("membership-worker", good)).status).toBe(200);
     expect(rechecks).toEqual([a]);
+
+    // KT-7: somebody left. Being in the workspace opened its own pages and an open teamspace's.
+    const loose = await page("Loose");
+    rechecks = [];
+    expect((await tell("membership-worker", { orgId: ORG_A, projectIds: [], left: "somebody" })).status).toBe(422);
+    expect(rechecks).toEqual([]);
+    expect((await tell("membership-worker", { orgId: ORG_A, projectIds: [], left: `usr_${"9".repeat(32)}` })).status).toBe(200);
+    expect(rechecks.sort()).toEqual([a, loose].sort());
   });
 });
 
