@@ -371,7 +371,8 @@ One task, one branch, one pull request. Everything below is done with `git`,
   The seed chunk (`@saas/blocks/seed`, imported on demand at create) is in
   the service worker's precache; drop it and a page made offline opens as
   "Not available offline" until the network is back. The edge's replay store
-  is keyed by workspace, route and key, not by actor: keys must stay random.
+  is keyed by caller, method, address and key (KR-18): a retry must go to the
+  address the first try went to.
 - **Local databases and the wipe (KN-4).** Every new `keeper:<usr>:*`
   IndexedDB database must be opened through code that calls `noteLocalDb`
   (`src/lib/local-registry.ts`) first — `bindLocalDoc`, `idbOutboxStore`,

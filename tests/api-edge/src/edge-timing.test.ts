@@ -57,11 +57,12 @@ describe("PERF6 edge gate Server-Timing", () => {
 
   it("an idempotent unsafe POST carries both edge_ratelimit and edge_idem", async () => {
     const kv = createFakeKv();
-    const env = { IDEMPOTENCY_KV: kv.binding, ENVIRONMENT: "test" } as Env;
+    const identity = { fetch: async () => Response.json({ data: { actor: { actorType: "user", actorId: "usr_1" } } }) } as unknown as Fetcher;
+    const env = { IDEMPOTENCY_KV: kv.binding, IDENTITY_WORKER: identity, ENVIRONMENT: "test" } as Env;
     const downstream = () => Promise.resolve(Response.json({ ok: true }));
     const req = new Request("https://api.example.com/v1/organizations/org_t/projects", {
       method: "POST",
-      headers: { "content-type": "application/json", "idempotency-key": VALID_KEY },
+      headers: { "content-type": "application/json", authorization: "Bearer sps_ses_abc.secret", "idempotency-key": VALID_KEY },
       body: "{}",
     });
 
