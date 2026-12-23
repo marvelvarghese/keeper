@@ -651,5 +651,14 @@ export const manifest: MigrationManifest = {
       description:
         "Indexes that find the oldest security events, sessions and sign-in codes, for their deletion after 12 months (keeper-release KR-11)",
     },
+    {
+      id: "770_identity_key_makers",
+      context: "identity",
+      path: "770_identity_key_makers/up.sql",
+      checksum:
+        "8640c01226e044b403b8d21ea20c5150a7dcc473eefa844185e04227bcd457c8",
+      description:
+        "Finds the API keys somebody made, to end them when they leave the workspace (keeper-teams KT-7)",
+    },
   ],
 };

@@ -204,7 +204,7 @@ describe("Auth Service", () => {
       const result = await auth.completeLogin(start.challengeId, "000000");
       expect("error" in result).toBe(true);
       if (!("error" in result)) return;
-      expect(result.error).toBe("not_found");
+      expect(result.error).toBe("precondition_failed");
     });
 
     it("returns error for already consumed challenge", async () => {
@@ -246,7 +246,7 @@ describe("Auth Service", () => {
       const result = await auth.completeLogin("chl_00000000000000000000000000000000", "123456");
       expect("error" in result).toBe(true);
       if (!("error" in result)) return;
-      expect(result.error).toBe("not_found");
+      expect(result.error).toBe("precondition_failed");
     });
 
     it("returns error for invalid challenge ID format", async () => {
@@ -340,7 +340,7 @@ describe("Auth Service", () => {
 
       const failEvent = repo._securityEvents.find((e) => e.eventType === "login.complete.failed");
       expect(failEvent).toBeDefined();
-      expect(failEvent!.outcome).toBe("invalid_code_or_challenge");
+      expect(failEvent!.outcome).toBe("already_consumed");
       expect(failEvent!.challengeId).toBe(parseChallengePublicId(start.challengeId));
     });
 

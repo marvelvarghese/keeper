@@ -246,7 +246,7 @@ async function create(ctx: Ctx, body: ScimBody | null): Promise<ScimReply> {
     record = joined === "member" ? recordPerson(ctx, account.id, "scim.user.linked", "membership", "The identity provider manages a member of the workspace from now on") : null;
   } else {
     const left = await leave(ctx, { subjectId: userPublicId(account.id), email: account.email });
-    if (left.outcome === "last_owner") return onlyOwner(ctx);
+    if (left.outcome === "last_owner") return anOwner(ctx);
     offSince = left.since;
     await signOut(ctx, account.id, offSince);
     record = recordPerson(ctx, account.id, "scim.user.added", "membership", "Added a person who is turned off at the identity provider");
@@ -293,7 +293,7 @@ async function activate(ctx: Ctx, account: { id: string; email: string }): Promi
   return joined.outcome;
 }
 
-const onlyOwner = (ctx: Ctx) => scimError(ctx.requestId, 409, "This is the workspace's only owner. Make somebody else an owner first");
+const anOwner = (ctx: Ctx) => scimError(ctx.requestId, 409, "This person is an owner of the workspace, and SCIM can't remove an owner. An owner has to change their role first, and a workspace keeps at least one owner");
 
 async function leave(ctx: Ctx, who: Omit<InternalRemoveMemberRequest, "orgId" | "by">): Promise<InternalRemoveMemberResponse> {
   return membership<InternalRemoveMemberResponse>(ctx, "remove", { ...who, by: ctx.tokenId });
@@ -308,7 +308,7 @@ async function signOut(ctx: Ctx, userId: string, since: string): Promise<void> {
 async function deactivate(ctx: Ctx, user: ScimUser, forget = false): Promise<ScimReply | null> {
   const subjectId = userPublicId(user.userId);
   const left = await leave(ctx, { subjectId, email: user.email, done: user.offSince, ...(forget ? { forget } : {}) });
-  if (left.outcome === "last_owner") return onlyOwner(ctx);
+  if (left.outcome === "last_owner") return anOwner(ctx);
   // First, so that a try which fails after this leaves alone an invitation sent before the next.
   if (user.offSince !== left.since) must(ctx, await ctx.scim.setOff(ctx.orgId, user.userId, left.since));
   // A provider says it again on every sync: once is enough. A try that failed here is made whole by the next,
