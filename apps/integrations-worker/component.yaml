@@ -35,6 +35,13 @@ spec:
             triggerRef: github-pull-request
     - component: billing-worker
     - component: projects-worker
+    # KX-3: it reads integrations_mail_accounts (860), so the migrations first, as for meetings-worker.
+    - component: db-migrate
+      mode: enforced
+      modeRules:
+        - mode: advisory
+          when:
+            triggerRef: github-pull-request
     - component: cloudflare-d1
       mode: enforced
       modeRules:
@@ -59,6 +66,8 @@ spec:
     GITHUB_APP_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/GITHUB_APP_CLIENT_SECRET"
     GOOGLE_CALENDAR_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/GOOGLE_CALENDAR_CLIENT_SECRET"
     MICROSOFT_CALENDAR_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/MICROSOFT_CALENDAR_CLIENT_SECRET"
+    GOOGLE_MAIL_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/GOOGLE_MAIL_CLIENT_SECRET"
+    MICROSOFT_MAIL_CLIENT_SECRET: "secret://ws_P02N2KWX/keeper/{{ .environment }}/MICROSOFT_MAIL_CLIENT_SECRET"
 
   subscribe:
     environments:
@@ -100,7 +109,7 @@ spec:
 
     # Runtime worker secrets, pushed by the secrets-live step from the
     # values orun resolves for the optionalSecretEnv references below.
-    runtimeSecrets: "SECRET_ENCRYPTION_KEY,INTEGRATIONS_STATE_SECRET,GITHUB_APP_PRIVATE_KEY,GITHUB_APP_WEBHOOK_SECRET,GITHUB_APP_CLIENT_SECRET,GOOGLE_CALENDAR_CLIENT_SECRET,MICROSOFT_CALENDAR_CLIENT_SECRET"
+    runtimeSecrets: "SECRET_ENCRYPTION_KEY,INTEGRATIONS_STATE_SECRET,GITHUB_APP_PRIVATE_KEY,GITHUB_APP_WEBHOOK_SECRET,GITHUB_APP_CLIENT_SECRET,GOOGLE_CALENDAR_CLIENT_SECRET,MICROSOFT_CALENDAR_CLIENT_SECRET,GOOGLE_MAIL_CLIENT_SECRET,MICROSOFT_MAIL_CLIENT_SECRET"
     turboFilter: "@saas/integrations-worker"
     wranglerConfig: wrangler.jsonc
     wranglerTemplate: wrangler.template.jsonc

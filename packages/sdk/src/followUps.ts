@@ -1,9 +1,10 @@
-import type { CreateFollowUpRequest, FollowUpResponse, GetFollowUpResponse, UpdateFollowUpRequest } from "@saas/contracts/follow-ups";
+import type { CreateFollowUpRequest, FollowUpResponse, GetFollowUpResponse, SendFollowUpRequest, SendFollowUpResponse, UpdateFollowUpRequest } from "@saas/contracts/follow-ups";
 import type { RequestOptions, Transport } from "./transport.js";
 
 /**
  * The member's own drafts of the message that follows a meeting
- * (`client.followUps`, keeper-followup KX-2). Nothing here sends one.
+ * (`client.followUps`, keeper-followup KX-2), and sending one from
+ * their own Gmail or Outlook (KX-3): only ever call `send` when they press Send.
  */
 export class FollowUpsClient {
   constructor(private readonly transport: Transport) {}
@@ -28,5 +29,15 @@ export class FollowUpsClient {
 
   async delete(orgId: string, id: string, options: RequestOptions = {}): Promise<void> {
     await this.transport.request<unknown>({ method: "DELETE", path: this.path(orgId, id) }, options);
+  }
+
+  /** Once: what is not `not_sent` for certain must not be sent again before the member has looked in their Sent. */
+  send(orgId: string, id: string, body: SendFollowUpRequest, options: RequestOptions = {}): Promise<SendFollowUpResponse> {
+    return this.transport.request<SendFollowUpResponse>({ method: "POST", path: `${this.path(orgId, id)}/send`, body }, options);
+  }
+
+  /** What the member found in their Sent, of one whose fate is not known. */
+  settle(orgId: string, id: string, sent: boolean, options: RequestOptions = {}): Promise<SendFollowUpResponse> {
+    return this.transport.request<SendFollowUpResponse>({ method: "POST", path: `${this.path(orgId, id)}/settle`, body: { sent } }, options);
   }
 }

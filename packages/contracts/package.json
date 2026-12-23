@@ -28,6 +28,7 @@
     "./integrations": "./src/integrations.ts",
     "./keeper-events": "./src/keeper-events.ts",
     "./knowledge": "./src/knowledge.ts",
+    "./mail": "./src/mail.ts",
     "./meetings": "./src/meetings.ts",
     "./meetings-activity": "./src/meetings-activity.ts",
     "./meetings-live": "./src/meetings-live.ts",

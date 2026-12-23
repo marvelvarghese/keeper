@@ -1,3 +1,4 @@
+import type { CompleteMailRequest, CompleteMailResponse, ConnectMailRequest, ConnectMailResponse, DisconnectMailResponse, ListMailAccountsResponse, MailProviderId } from "@saas/contracts/mail";
 import type {
   CompleteGithubConnectRequest,
   CompleteGithubConnectResponse,
@@ -43,9 +44,12 @@ import type { Transport, RequestOptions } from "./transport.js";
 export class IntegrationsClient {
   /** The caller's own read-only calendar (KG-15): `client.integrations.calendar`. */
   readonly calendar: CalendarClient;
+  /** KX-3: the member's own mail, to send a follow-up with. */
+  readonly mail: MailClient;
 
   constructor(private readonly transport: Transport) {
     this.calendar = new CalendarClient(transport);
+    this.mail = new MailClient(transport);
   }
 
   /** GET /v1/organizations/:orgId/integrations */
@@ -348,5 +352,30 @@ export class CalendarClient {
       { method: "GET", path: `${this.base(orgId)}/events`, query: { from: iso(window.from), to: iso(window.to) } },
       opts,
     );
+  }
+}
+
+/** The member's own Gmail or Outlook, to send with (keeper-followup KX-3). It connects as {@link CalendarClient} does. */
+export class MailClient {
+  constructor(private readonly transport: Transport) {}
+
+  private path(orgId: string, rest = ""): string {
+    return `/v1/organizations/${encodeURIComponent(orgId)}/integrations/mail${rest}`;
+  }
+
+  accounts(orgId: string, opts: RequestOptions = {}): Promise<ListMailAccountsResponse> {
+    return this.transport.request<ListMailAccountsResponse>({ method: "GET", path: this.path(orgId) }, opts);
+  }
+
+  connect(orgId: string, provider: MailProviderId, body: ConnectMailRequest, opts: RequestOptions = {}): Promise<ConnectMailResponse> {
+    return this.transport.request<ConnectMailResponse>({ method: "POST", path: this.path(orgId, `/${provider}/connect`), body }, opts);
+  }
+
+  complete(orgId: string, provider: MailProviderId, body: CompleteMailRequest, opts: RequestOptions = {}): Promise<CompleteMailResponse> {
+    return this.transport.request<CompleteMailResponse>({ method: "POST", path: this.path(orgId, `/${provider}/complete`), body }, opts);
+  }
+
+  disconnect(orgId: string, provider: MailProviderId, opts: RequestOptions = {}): Promise<DisconnectMailResponse> {
+    return this.transport.request<DisconnectMailResponse>({ method: "DELETE", path: this.path(orgId, `/${provider}`) }, opts);
   }
 }

@@ -66,13 +66,14 @@ export function buildMicrosoftAuthorizeUrl(
   client: Pick<OAuthClient, "clientId" | "redirectUri">,
   state: string,
   codeChallenge: string,
+  scope: string = REQUESTED_SCOPE,
 ): string {
   const url = new URL(MICROSOFT_AUTHORIZE_URL);
   url.searchParams.set("client_id", client.clientId);
   url.searchParams.set("redirect_uri", client.redirectUri);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("response_mode", "query");
-  url.searchParams.set("scope", REQUESTED_SCOPE);
+  url.searchParams.set("scope", scope);
   // Many people are signed in to a work and a personal account: ask which.
   url.searchParams.set("prompt", "select_account");
   url.searchParams.set("state", state);
@@ -295,12 +296,12 @@ async function ownerAddress(fetchImpl: FetchLike, accessToken: string): Promise<
   }
 }
 
-export function microsoftCalendar(client: OAuthClient): CalendarProvider {
-  const credentials = { client_id: client.clientId, client_secret: client.clientSecret, scope: REQUESTED_SCOPE };
+export function microsoftCalendar(client: OAuthClient, scope: string = REQUESTED_SCOPE): CalendarProvider {
+  const credentials = { client_id: client.clientId, client_secret: client.clientSecret, scope };
   return {
     id: "microsoft",
     company: "Microsoft",
-    authorizeUrl: (state, codeChallenge) => buildMicrosoftAuthorizeUrl(client, state, codeChallenge),
+    authorizeUrl: (state, codeChallenge) => buildMicrosoftAuthorizeUrl(client, state, codeChallenge, scope),
     exchangeCode: (fetchImpl, code, codeVerifier, now) =>
       tokenRequest(
         fetchImpl,

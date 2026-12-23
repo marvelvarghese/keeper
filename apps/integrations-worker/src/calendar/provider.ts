@@ -20,6 +20,8 @@ export interface CalendarTokens {
   refreshToken: string | null;
   /** Null when the answer names none, which is not the same as granting none. */
   scopes: string[] | null;
+  /** The OpenID Connect token, where `openid` was asked for (KX-3). */
+  idToken?: string | null;
 }
 
 export type CalendarTokenResult =
@@ -96,6 +98,7 @@ export async function tokenRequest(
       expiresAt: new Date(now.getTime() + (expiresIn - 60) * 1000),
       refreshToken: typeof json.refresh_token === "string" && json.refresh_token ? json.refresh_token : null,
       scopes: typeof json.scope === "string" ? json.scope.split(/\s+/).filter(Boolean) : null,
+      idToken: typeof json.id_token === "string" ? json.id_token : null,
     },
   };
 }

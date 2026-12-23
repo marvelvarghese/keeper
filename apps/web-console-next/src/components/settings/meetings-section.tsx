@@ -11,6 +11,7 @@ import { DETECT, languageOptions } from "@/lib/meetings/vocabulary";
 import { AI_NOTES_OFF, HIDE_NUMBERS_HELP } from "@/lib/meetings/workspace-choices";
 import { keptFor } from "@/lib/meetings/retention";
 import { CalendarSection } from "./calendar-section";
+import { MailSection } from "./mail-section";
 import { DeviceTranscription } from "./device-transcription";
 import { Field } from "./field";
 import { RecordingNoticeSettings } from "./recording-notice";
@@ -38,6 +39,7 @@ export function MeetingsSection() {
   return (
     <div className="space-y-6">
       <CalendarSection />
+      <MailSection />
 
       {prefs.isLoading ? (
         <div className="space-y-6" aria-busy>

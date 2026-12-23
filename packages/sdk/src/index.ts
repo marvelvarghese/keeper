@@ -163,7 +163,7 @@ export {
 export { ConfigClient, type ConfigScope } from "./config.js";
 export { NotificationsClient } from "./notifications.js";
 export { AuthClient } from "./auth.js";
-export { IntegrationsClient, CalendarClient } from "./integrations.js";
+export { IntegrationsClient, CalendarClient, MailClient } from "./integrations.js";
 export { ImportsClient, type CreateImportOptions } from "./imports.js";
 export { TemplatesClient } from "./templates.js";
 export { GroupsClient } from "./groups.js";

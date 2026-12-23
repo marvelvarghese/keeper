@@ -42,6 +42,7 @@ import {
 } from "@saas/contracts/calendar";
 import {
   createCalendarAccountsRepository,
+  createMailAccountsRepository,
   type CalendarAccount,
   type CalendarAccountsRepository,
 } from "@saas/db/integrations";
@@ -79,7 +80,7 @@ export interface CalendarDeps {
   now?: () => Date;
 }
 
-interface Ready {
+export interface Ready {
   repo: CalendarAccountsRepository;
   crypto: EncryptionAdapter;
   fetchImpl: FetchLike;
@@ -101,7 +102,7 @@ function configuredProvider(env: Env, provider: CalendarProviderId): CalendarPro
 }
 
 /** The app origins the provider may send the browser back to. */
-function appOrigins(env: Env): string[] {
+export function appOrigins(env: Env): string[] {
   return (env.CALENDAR_APP_ORIGINS ?? "")
     .split(",")
     .map((o) => o.trim().replace(/\/+$/, ""))
@@ -141,7 +142,7 @@ function notConfigured(requestId: string): Response {
  * no calendar of their own; anyone else answers 404, as for a workspace that
  * does not exist.
  */
-async function requireMember(env: Env, actor: ActorContext, orgId: Uuid, requestId: string): Promise<Response | null> {
+export async function requireMember(env: Env, actor: ActorContext, orgId: Uuid, requestId: string): Promise<Response | null> {
   if (actor.subjectType !== "user") return errorResponse("not_found", "Not found", 404, requestId);
   const context = await fetchAuthorizationContext(env.MEMBERSHIP_WORKER!, actor.subjectId, actor.subjectType, orgId, requestId);
   if (!context.ok || context.memberships.length === 0) {
@@ -159,11 +160,11 @@ function toPublic(account: CalendarAccount): PublicCalendarAccount {
   };
 }
 
-async function seal(crypto: EncryptionAdapter, value: string): Promise<string> {
+export async function seal(crypto: EncryptionAdapter, value: string): Promise<string> {
   return JSON.stringify(await crypto.encrypt(value));
 }
 
-async function open(crypto: EncryptionAdapter, sealed: string | null): Promise<string | null> {
+export async function open(crypto: EncryptionAdapter, sealed: string | null): Promise<string | null> {
   if (!sealed) return null;
   try {
     return await crypto.decrypt(JSON.parse(sealed) as CiphertextEnvelope);
@@ -198,12 +199,12 @@ export async function handleListCalendarAccounts(
 
 // ── POST …/integrations/calendar/{provider}/connect ─────────
 
-const CODE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
-const CODE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
+export const CODE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
+export const CODE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 
-async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+export async function readJson(request: Request, max = 8192): Promise<Record<string, unknown> | null> {
   const text = await request.text().catch(() => "");
-  if (text.length > 8192) return null;
+  if (text.length > max) return null;
   try {
     const parsed = JSON.parse(text || "{}") as unknown;
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
@@ -305,7 +306,12 @@ export async function handleDisconnectCalendar(
     revoke && found.ok && found.value.accountEmail
       ? await repo.countOtherActiveForAccount(found.value.id, provider, found.value.accountEmail)
       : null;
-  if (revoke && found.ok && !(shared?.ok && shared.value > 0)) {
+  // KX-3: nor while it still serves the member's mail, where both use one client.
+  const mails =
+    revoke && found.ok && found.value.accountEmail && env.GOOGLE_MAIL_CLIENT_ID?.trim() && env.GOOGLE_MAIL_CLIENT_ID.trim() === env.GOOGLE_CALENDAR_CLIENT_ID?.trim()
+      ? await createMailAccountsRepository(executor).countOtherActiveForAccount("", provider, found.value.accountEmail)
+      : null;
+  if (revoke && found.ok && !(shared?.ok && shared.value > 0) && !(mails?.ok && mails.value > 0)) {
     const crypto = await createEncryptionAdapter(env.SECRET_ENCRYPTION_KEY);
     const token = crypto ? await open(crypto, found.value.refreshTokenCiphertext) : null;
     if (token) await revoke(deps?.fetchImpl ?? ((i, init) => fetch(i, init)), token);
@@ -352,7 +358,7 @@ export function calendarPopupPage(kind: "success" | "error", title: string, mess
 
 const START_AGAIN = "Start again from Settings, Calendar.";
 
-function redirectTo(url: string): Response {
+export function redirectTo(url: string): Response {
   return new Response(null, {
     status: 302,
     headers: { location: url, "cache-control": "no-store", "referrer-policy": "no-referrer" },
@@ -480,14 +486,14 @@ export async function handleCompleteCalendar(
 // ── GET …/integrations/calendar/events ──────────────────────
 
 /** Provider and OAuth error code only. An expired client secret shows here as `invalid_client`. */
-function logTokenFailure(provider: CalendarProviderId, failure: { reason: "revoked" | "failed"; error: string }): void {
+export function logTokenFailure(provider: string, failure: { reason: "revoked" | "failed"; error: string }): void {
   if (failure.reason === "revoked") return; // the member's doing, and the member is told
   console.warn(JSON.stringify({ level: "warn", msg: "calendar.token.failed", provider, error: failure.error }));
 }
 
 type TokenOutcome = { ok: true; token: string } | { ok: false; reason: "reconnect" | "unavailable" };
 
-async function accessToken(ready: Ready, calendar: CalendarProvider, account: CalendarAccount, forceRefresh: boolean): Promise<TokenOutcome> {
+export async function accessToken(ready: Ready, calendar: { id: string; refresh: CalendarProvider["refresh"] }, account: CalendarAccount, forceRefresh: boolean): Promise<TokenOutcome> {
   if (!forceRefresh && account.accessExpiresAt && account.accessExpiresAt.getTime() > ready.now.getTime() + 30_000) {
     const cached = await open(ready.crypto, account.accessTokenCiphertext);
     if (cached) return { ok: true, token: cached };

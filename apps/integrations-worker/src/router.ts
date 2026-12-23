@@ -32,6 +32,15 @@ import {
   handleListCalendarEvents,
 } from "./handlers/calendar.js";
 import {
+  handleCompleteMail,
+  handleConnectMail,
+  handleDisconnectMail,
+  handleListMailAccounts,
+  handleMailCallback,
+  handleSendMail,
+  mailCallbackProvider,
+} from "./handlers/mail.js";
+import {
   generateRequestId,
   parseConnectionPublicId,
   parseInboundDeliveryPublicId,
@@ -40,6 +49,7 @@ import {
   parseRepoLinkPublicId,
 } from "./ids.js";
 import { GITHUB_PULL_REQUEST_PATH } from "@saas/contracts/github";
+import { MAIL_SEND_PATH } from "@saas/contracts/mail";
 import { asUuid } from "@saas/db/ids";
 import { errorResponse, methodNotAllowed, notFound } from "./http.js";
 
@@ -83,6 +93,8 @@ const ORG_CALENDAR_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar$/
 const ORG_CALENDAR_EVENTS_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/events$/;
 const ORG_CALENDAR_CONNECT_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/([a-z]+)\/(connect|complete)$/;
 const ORG_CALENDAR_PROVIDER_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/calendar\/([a-z]+)$/;
+// KX-3: the member's own mail, to send with.
+const ORG_MAIL_RE = /^\/v1\/organizations\/([^/]+)\/integrations\/mail(?:\/([a-z]+)(?:\/(connect|complete))?)?$/;
 const GITHUB_SETUP_PATH = "/ingress/github/setup";
 const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 
@@ -117,6 +129,18 @@ export async function route(request: Request, env: Env): Promise<Response> {
   if (callbackProvider) {
     if (request.method !== "GET") return methodNotAllowed(requestId);
     return handleCalendarCallback(request, env, callbackProvider);
+  }
+
+  const mailCallback = mailCallbackProvider(pathname);
+  if (mailCallback) {
+    if (request.method !== "GET") return methodNotAllowed(requestId);
+    return handleMailCallback(request, env, mailCallback);
+  }
+
+  // KX-3: meetings-worker, over its binding, when a member presses Send.
+  if (pathname === MAIL_SEND_PATH) {
+    if (request.method !== "POST") return methodNotAllowed(requestId);
+    return handleSendMail(request, env, requestId, resolveActor(request));
   }
 
   // KU-7: pages-worker, over its binding, for the rows that hold a pull request's URL.
@@ -172,6 +196,17 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (!orgId) return notFound(requestId, pathname);
     if (request.method !== "DELETE") return methodNotAllowed(requestId);
     return handleDisconnectCalendar(env, requestId, actor, orgId, m[2]!);
+  }
+
+  m = pathname.match(ORG_MAIL_RE);
+  if (m) {
+    const orgId = parseOrgPublicId(m[1]!);
+    if (!orgId) return notFound(requestId, pathname);
+    const [, , provider, step] = m;
+    if (request.method !== (step ? "POST" : provider ? "DELETE" : "GET")) return methodNotAllowed(requestId);
+    if (!provider) return handleListMailAccounts(env, requestId, actor, orgId);
+    if (!step) return handleDisconnectMail(env, requestId, actor, orgId, provider);
+    return (step === "complete" ? handleCompleteMail : handleConnectMail)(request, env, requestId, actor, orgId, provider);
   }
 
   m = pathname.match(ORG_INTEGRATIONS_CONNECT_RE);

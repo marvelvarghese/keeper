@@ -9,6 +9,8 @@ export interface Env {
   PAGES_WORKER?: Fetcher;
   MEMBERSHIP_WORKER?: Fetcher;
   POLICY_WORKER?: Fetcher;
+  /** KX-3: sends a follow-up from the member's own mail. */
+  INTEGRATIONS_WORKER?: Fetcher;
   /**
    * The files bucket pages-worker uses (KG-3): audio chunks live under
    * `meetings/<org>/<meeting>/`, never longer than it takes to transcribe them.

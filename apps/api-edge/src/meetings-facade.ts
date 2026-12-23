@@ -55,6 +55,8 @@ const ORG_MEETING_BRIEFS_RE = new RegExp(`^${ORG}\\/meeting-briefs$`);
 // KX-2: the member's drafts of follow-ups.
 const ORG_FOLLOW_UPS_RE = new RegExp(`^${ORG}\\/follow-ups$`);
 const ORG_FOLLOW_UP_ID_RE = new RegExp(`^${ORG}\\/follow-ups\\/[^/]+$`);
+// KX-3: from the member's own mail; and what became of one that is not known.
+const ORG_FOLLOW_UP_SEND_RE = new RegExp(`^${ORG}\\/follow-ups\\/[^/]+\\/(?:send|settle)$`);
 // KG-27: the member's own to-dos.
 const ORG_TODOS_RE = new RegExp(`^${ORG}\\/todos$`);
 const ORG_TODO_ID_RE = new RegExp(`^${ORG}\\/todos\\/[^/]+$`);
@@ -115,6 +117,7 @@ const ROUTES: ReadonlyArray<{ pattern: RegExp; methods: ReadonlySet<string> }> =
   { pattern: ORG_MEETING_BRIEFS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_FOLLOW_UPS_RE, methods: new Set(["GET", "POST"]) },
   { pattern: ORG_FOLLOW_UP_ID_RE, methods: new Set(["PATCH", "DELETE"]) },
+  { pattern: ORG_FOLLOW_UP_SEND_RE, methods: new Set(["POST"]) },
   { pattern: ORG_DAY_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_QUESTIONS_RE, methods: new Set(["POST"]) },
   { pattern: ORG_MEETING_IMPORTS_RE, methods: new Set(["POST"]) },
@@ -151,9 +154,9 @@ export function isMeetingQuestion(pathname: string, method: string): boolean {
   return method === "POST" && ORG_MEETING_QUESTIONS_RE.test(pathname);
 }
 
-/** A follow-up being written (KX-2): one LLM call, counted with Enhance's. */
+/** A follow-up being written (KX-2): one LLM call, counted with Enhance's; or sent (KX-3), as rarely. Neither is replayed: a draft goes out once by itself. */
 export function isFollowUpWrite(pathname: string, method: string): boolean {
-  return method === "POST" && ORG_FOLLOW_UPS_RE.test(pathname);
+  return method === "POST" && (ORG_FOLLOW_UPS_RE.test(pathname) || ORG_FOLLOW_UP_SEND_RE.test(pathname));
 }
 
 /** The live socket's upgrade: `GET …/meetings/{id}/live` (KG-6). */
@@ -258,5 +261,5 @@ export async function handleMeetingsRoute(
     // participants' link (KW-2) is told once, and kept nowhere. A draft (KX-2)
     // is its member's, and this store knows a key by its workspace only: so
     // for a share's answer (KX-4), which has the maker's invite.
-  }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_BRIEFS_RE.test(pathname) || isChatQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) || ORG_MEETING_SHARE_RE.test(pathname) || ORG_FOLLOW_UPS_RE.test(pathname) || ORG_FOLLOW_UP_ID_RE.test(pathname) ? { idempotency: "off" } : {});
+  }, isMeetingQuestion(pathname, request.method) || ORG_MEETING_BRIEFS_RE.test(pathname) || isChatQuestion(pathname, request.method) || ORG_MEETING_PARTICIPANT_LINK_RE.test(pathname) || ORG_MEETING_SHARE_RE.test(pathname) || ORG_FOLLOW_UPS_RE.test(pathname) || ORG_FOLLOW_UP_ID_RE.test(pathname) || ORG_FOLLOW_UP_SEND_RE.test(pathname) ? { idempotency: "off" } : {});
 }
