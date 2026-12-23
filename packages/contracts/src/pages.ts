@@ -161,6 +161,13 @@ export interface PublicPage {
    * for the workspace section. A page is always in its parent's teamspace.
    */
   teamspaceId?: string | null;
+  /**
+   * KG-33: the page holds a meeting. Only in `GET …/pages?meetings=filed`,
+   * which lists one level of the tree without the meetings at the top of the
+   * workspace section (those are under Meetings in the app); absent otherwise,
+   * which then says nothing either way.
+   */
+  meeting?: true;
 }
 
 /** One step of a breadcrumb: an ancestor, outermost first. */
@@ -972,7 +979,7 @@ export interface PublicSearchResult {
 /**
  * `GET …/search?q=&cursor=` — 20 at a time. With `only=meetings` (KG-32) only
  * pages that hold a meeting: the best 20, `nextCursor` always null, and a
- * `cursor` is refused.
+ * `cursor` is refused. With `can=edit` (KG-33) only pages the caller may change.
  */
 export interface SearchPagesResponse {
   results: PublicSearchResult[];

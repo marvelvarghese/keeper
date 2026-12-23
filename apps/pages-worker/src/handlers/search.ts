@@ -42,12 +42,16 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
   if (rawTeamspace !== null && !teamspaceId) return validationError(requestId, { teamspace: ["Must be a teamspace id"] });
   const orAny = url.searchParams.get("any") === "1" && rawCursor === null;
 
-  // KG-32: only meetings' pages, the best 20 of them and never a cursor: one
-  // counts the pages passed over, those the caller cannot open included.
+  // KG-32: only meetings' pages, the best 20 of them: one page only.
   const rawOnly = url.searchParams.get("only");
   if (rawOnly !== null && rawOnly !== "meetings") return validationError(requestId, { only: ["Must be meetings"] });
   const onlyMeetings = rawOnly === "meetings";
   if (onlyMeetings && rawCursor !== null) return validationError(requestId, { cursor: ["Not with only=meetings, which has one page"] });
+
+  // KG-33: only pages the caller may change, to put another under one.
+  const rawCan = url.searchParams.get("can");
+  if (rawCan !== null && rawCan !== "edit") return validationError(requestId, { can: ["Must be edit"] });
+  const needed = rawCan === "edit" ? "edit" : "view";
 
   return withDatabase(bindings.db, requestId, async (repo) => {
     if (!(await isAllowed(bindings, actor, orgId, "page.read", requestId))) return denied(requestId);
@@ -69,7 +73,7 @@ export async function handleSearch(ctx: RouteContext): Promise<Response> {
       let used = 0;
       for (const hit of found.value) {
         used += 1;
-        if (!atLeast(levels.get(hit.page.id) ?? "none", "view")) continue;
+        if (!atLeast(levels.get(hit.page.id) ?? "none", needed)) continue;
         if (rootPageId && !(await isPageAllowedForAgent(repo, orgId, actor, hit.page.id as Uuid))) continue;
         const block = await repo.firstBlockContaining(orgId, hit.page.id as Uuid, firstWord);
         results.push({

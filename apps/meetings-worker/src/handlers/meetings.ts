@@ -5,6 +5,7 @@ import {
   type GetMeetingResponse,
   type ListMeetingsResponse,
   type MeetingFiledUnder,
+  type MeetingPagePlace,
 } from "@saas/contracts/meetings";
 import { READABLE_PAGES_MAX, type CreatePageRequest } from "@saas/contracts/pages";
 import { createSqlExecutor } from "@saas/db/d1";
@@ -14,7 +15,7 @@ import { agentListLimit } from "../agent.js";
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext, type MeetingRouteEnv } from "../authz.js";
 import type { Env } from "../env.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
-import { parseMeetingPublicId, pagePublicId, parsePagePublicId } from "../ids.js";
+import { parseMeetingPublicId, pagePublicId, parsePagePublicId, teamspacePublicId } from "../ids.js";
 import { canEditPage, canReadPage, createPage, filterReadable, readablePageIds, trashPage } from "../pages-client.js";
 import { encodeTimeCursor, parseListParams } from "../pagination.js";
 import { toPublicMeeting } from "../present.js";
@@ -435,6 +436,25 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     if (!open) return unavailable(requestId);
     const titles = await repo.getPageTitles(orgId, parents.filter((id) => open.has(pagePublicId(id))));
     if (!titles.ok) return unavailable(requestId);
+    // KG-33: where each page is, for the app's sidebar. Under a page the caller
+    // cannot open it is nowhere, as `filedUnder` has it: neither says that
+    // there is one. Not for an agent, whose root page's parent is kept from it.
+    const places = actor.agent ? null : await repo.getPagePlaces(orgId, shown.map((m) => m.pageId));
+    if (places && !places.ok) return unavailable(requestId);
+    const placeOf = (pageId: string): { page?: MeetingPagePlace } => {
+      const place = places?.value.get(pageId);
+      if (!place) return {};
+      const parentId = place.parentId ? pagePublicId(place.parentId) : null;
+      const hidden = parentId !== null && !open.has(parentId);
+      return {
+        page: {
+          parentId: hidden ? null : parentId,
+          teamspaceId: place.teamspaceId && !hidden ? teamspacePublicId(place.teamspaceId) : null,
+          icon: place.icon,
+          hasChildren: place.hasChildren,
+        },
+      };
+    };
     const filedUnder = (meetingId: string): MeetingFiledUnder | null => {
       const parent = parentOf.get(meetingId);
       const title = parent === undefined ? undefined : titles.value.get(parent);
@@ -442,7 +462,7 @@ export async function handleListMeetings(ctx: RouteContext): Promise<Response> {
     };
     return successResponse(
       {
-        meetings: meetings.value.map((m) => ({ ...toPublicMeeting(m, actor.subjectId), filedUnder: filedUnder(m.id) })),
+        meetings: meetings.value.map((m) => ({ ...toPublicMeeting(m, actor.subjectId), filedUnder: filedUnder(m.id), ...placeOf(m.pageId) })),
         nextCursor: last && (kept.length > limit || more) ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null,
       } satisfies ListMeetingsResponse,
       requestId,

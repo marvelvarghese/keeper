@@ -92,6 +92,10 @@ export function parsePagePublicId(publicId: string): Uuid | null {
 }
 
 /** KH-2: a teamspace is a project: `prj_<32 hex>`. */
+export function teamspacePublicId(uuid: string): string {
+  return `prj_${uuidToHex(uuid)}`;
+}
+
 export function parseTeamspacePublicId(publicId: string): Uuid | null {
   return uuidFromPublicId(publicId, "prj");
 }
