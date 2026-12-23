@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KX1 — the follow-up | KX-1 live; KX-2 merged, its deploy not yet checked; KX-4 in review | #237, #243 |
+| KX1 — the follow-up | KX-1 and KX-2 live; KX-4 in review | #237, #243 |
 | KX2 — it files and posts itself | | |
 | KX3 — other tools | | |
 
@@ -15,6 +15,14 @@ the code departed from `design.md`.
   twice still work. **Not seen:** any of its events arriving at a webhook. No
   endpoint can be made on stage while `SECRET_ENCRYPTION_KEY` is not set there
   (503), and `meeting.notes_ready` needs `MEETINGS_LLM_API_KEY` as well.
+- **KX-2**, stage, 2026-12-23, throwaway accounts and made-up notes: a draft from a
+  meeting and from an ordinary page; a page with no notes refused; the invitee
+  offered, and in it only once pressed; changing, reading again after a reload,
+  Copy, the mail app's link with both people, deleting. Another admin of the
+  workspace, who can open the page, sees no draft and can't change or delete it;
+  someone outside gets 404; an agent's token is refused by the API. With AI notes
+  off a draft is still made, from the notes' own lines. **Not seen:** a draft a
+  model wrote (`MEETINGS_LLM_API_KEY`), nor a real mail app taking the link.
 
 ## Departures from the design
 

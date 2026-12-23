@@ -22,11 +22,14 @@ export function RecordingNotice({
   orgId,
   meeting,
   hearsCall,
+  slides,
   covered,
 }: {
   orgId: string;
   meeting: PublicMeeting;
   hearsCall: boolean;
+  /** KY-1: slides are kept: the notice says so. */
+  slides: boolean;
   /** The transcript is open, which on a phone lies over the page. */
   covered: boolean;
 }) {
@@ -39,7 +42,8 @@ export function RecordingNotice({
 
   const call = hearsCall || isCall(meeting.pageId);
   const others = withOthers({
-    call,
+    // KY-1: a shared window may be a call without its sound.
+    call: call || slides,
     attendees: meeting.calendarEvent?.attendees ?? [],
     myEmail: user?.email,
   });
@@ -52,6 +56,7 @@ export function RecordingNotice({
     languages: [meeting.language, prefs.data?.prefs.language, navigator.language],
     app: appName(),
     link: link.url,
+    slides,
   });
   // KW-6: once a recording, with its link when it has one. Only of a call: a
   // meeting in a room is no business of whoever is in the call that is open.

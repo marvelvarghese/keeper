@@ -15,6 +15,10 @@ spec:
     - "default/keeper/db-tests"
     - "default/keeper/db-migrate"
     - "default/keeper/contracts"
+    - "default/keeper/sdk"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
     - "tasks/KY-1.TaskContract.yaml"
   doneWhen:

@@ -732,5 +732,14 @@ export const manifest: MigrationManifest = {
       description:
         "Whether a meeting's transcript is open to guests of its page, off by default, and when it was last shared with attendees (keeper-followup KX-4)",
     },
+    {
+      id: "870_meetings_snapshots",
+      context: "meetings",
+      path: "870_meetings_snapshots/up.sql",
+      checksum:
+        "2577ae8b57440bfe01f4445683c67474af63e09c0b7068dc6f16dfe9cacdb525",
+      description:
+        "Pictures of what a shared tab or window showed while a meeting was recorded (kg_snapshots) (keeper-capture KY-1)",
+    },
   ],
 };

@@ -44,6 +44,9 @@ import {
 } from "@/lib/meetings/meeting-flow";
 import { recordingRefusal, type RecordingRefusal } from "@/lib/meetings/rules";
 import { deferRecording, isNetworkError, onRecordingRefused, maxPendingSeq, overlayMeeting } from "@/lib/meetings/offline-meeting";
+import { SlideQueue } from "@/lib/meetings/slide-queue";
+import type { SlideCapture } from "@/lib/meetings/slide-capture";
+import type { SlidesState } from "@/lib/meetings/slides";
 import { UploadQueue, type ChunkView, type RecordedChunk } from "@/lib/meetings/upload-queue";
 import { audioStoreOf, outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
@@ -87,6 +90,10 @@ import { useSetMeeting } from "./use-meetings";
  *           (2xx) or kept in the audio store with its `audio.upload` op.
  *           `shareTab` means "the call's audio" there. Elsewhere, the browser
  *           path.
+ *   slides  (KY-1) with a tab or window shared and the member's word, a
+ *           picture of each slide goes up beside the chunks (slide-capture.ts,
+ *           slide-queue.ts). They wait in memory for the network, not on the
+ *           device, and what has not gone up when the recording stops is let go.
  *   device  (KG-12) inside the desktop app with the speech model downloaded
  *           and "Transcribe on this device" on, the shell transcribes each
  *           chunk (whisper.cpp). Its segments show in the panel as they are
@@ -110,6 +117,8 @@ type SessionCapture = Pick<Capture, "level" | "tapPcm" | "release">;
 
 interface Session {
   meetNames: MeetNamesReader | null;
+  /** KY-1. */
+  slides: { capture: SlideCapture; queue: SlideQueue } | null;
   capture: SessionCapture;
   recorder: Pick<ChunkRecorder, "stop">;
   queue: UploadQueue;
@@ -153,6 +162,9 @@ const CREATE_WAIT_MS = 5_000;
 /** KW-2: how often a recording without a live socket asks whether it was stopped. */
 const STOPPED_POLL_MS = 10_000;
 
+/** KY-1: how long Stop waits for slides still on their way. */
+const SLIDES_FINISH_MS = 5_000;
+
 /** Whether the meeting's create, or (KW-3) what its member confirmed, still waits here: the recording follows it. */
 function mustGoFirst(outbox: ReturnType<typeof outboxFor>, meetingId: string): boolean {
   if (!outbox) return false;
@@ -182,7 +194,11 @@ export interface MeetingRecording {
   /** KW-3: the rule that ended this recording, until it has been read. */
   refusedBy: RecordingVerdict | null;
   readRefusal(): void;
-  start(opts: { shareTab: boolean }): Promise<void>;
+  /** KY-1: whether slides are kept, and why not. */
+  slides: SlidesState;
+  start(opts: { shareTab: boolean; slides?: boolean }): Promise<void>;
+  /** KY-1: keep no more slides of this recording. */
+  stopSlides(): void;
   stop(): Promise<void>;
   retryChunk(seq: number): void;
   /** Stop is blocked: send the failed chunks again. */
@@ -243,6 +259,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   const [starting, setStarting] = React.useState(false);
   const [stopBlocked, setStopBlocked] = React.useState(false);
   const [deferred, setDeferred] = React.useState(false);
+  const [slides, setSlides] = React.useState<SlidesState>({ kind: "off" });
   const meetNamesTaken = prefs.data?.meetNames ?? false;
   const session = React.useRef<Session | null>(null);
   const stoppedAt = React.useRef<number>(0);
@@ -324,6 +341,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     if (!s || s.flags.halted) return;
     s.flags.halted = true;
     session.current = null;
+    s.slides?.capture.stop();
+    s.slides?.queue.dispose();
     const unsent = s.queue.chunks.filter((c) => c.status !== "uploaded" && c.status !== "saved").map((c) => c.seq);
     s.queue.dispose();
     // Stop first, and only then let go: the desktop's shell stops capturing on
@@ -391,7 +410,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   // --- Start ---------------------------------------------------------------
 
   const start = React.useCallback(
-    async ({ shareTab }: { shareTab: boolean }) => {
+    async ({ shareTab, slides: keepSlides = false }: { shareTab: boolean; slides?: boolean }) => {
       if (session.current || starting || !here.current) return;
       if (phaseRef.current !== "idle" && phaseRef.current !== "interrupted") return;
       setStarting(true);
@@ -541,8 +560,11 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         }
       }
       setChunks([]);
+      setSlides({ kind: "off" });
 
       let capture: SessionCapture;
+      let slideCapture: SlideCapture | null = null;
+      let slideQueue: SlideQueue | null = null;
       let recorder: Pick<ChunkRecorder, "start" | "stop">;
       let tabAudio = false;
       // KV-8: said only once it is known that no call is in the recording.
@@ -600,7 +622,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       } else {
         let browserCapture: Capture;
         try {
-          browserCapture = await startCapture({ shareTab });
+          browserCapture = await startCapture({ shareTab, slides: shareTab && keepSlides });
         } catch (err) {
           queue.dispose();
           setStarting(false);
@@ -625,6 +647,30 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
             }),
           onError: () => toast("A part of the recording failed. Recording goes on."),
         });
+        if (shareTab && keepSlides) {
+          const none = (why: Extract<SlidesState, { kind: "none" }>["why"]) => {
+            slideCapture?.stop();
+            setSlides({ kind: "none", why, kept: slideQueue?.kept ?? 0 });
+          };
+          const sending = new SlideQueue(
+            async (slide) => {
+              await client.meetings.addSnapshot(orgId, meetingId, slide.picture, { atMs: slide.atMs, hash: slide.hash }, { idempotencyKey: `slide-${meetingId}-${nonce}-${slide.atMs}` });
+            },
+            {
+              kept: (kept) => {
+                setSlides((now) => (now.kind === "off" ? now : { ...now, kept }));
+                void qc.invalidateQueries({ queryKey: qk.snapshots(orgId, meetingId) });
+              },
+              refused: (why) => none(why === "over" ? "refused" : why),
+            },
+            () => browserOnline() && !mustGoFirst(outboxFor(orgId), meetingId),
+          );
+          slideQueue = sending;
+          // What has gone up may still be told apart from what is shared now.
+          slideCapture = browserCapture.slides({ slide: (slide) => sending.add(slide), over: none });
+          if (slideCapture) setSlides({ kind: "on", kept: 0 });
+          else none("not_shared");
+        }
         browserCapture.onTabEnded(() => toast("Tab audio stopped. Recording the microphone."));
         tabAudio = browserCapture.hasTabAudio;
         oneSource = !tabAudio;
@@ -638,6 +684,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       const letGo = () => {
         state.halted = true;
         queue.dispose();
+        slideCapture?.stop();
         void Promise.resolve(recorder.stop())
           .catch(() => undefined)
           .finally(() => capture.release());
@@ -689,7 +736,10 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         const reason = onDevice ? "on_device" : meetingPending || !browserOnline() ? "no_network" : "unavailable";
         live.setConnection("writer", "offline", reason);
       }
-      const onOnline = () => liveSocket?.wake();
+      const onOnline = () => {
+        liveSocket?.wake();
+        void slideQueue?.flush();
+      };
       window.addEventListener("online", onOnline);
       setStarting(false);
 
@@ -702,6 +752,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         liveSocket,
         stopTap,
         meetNames,
+        slides: slideCapture && slideQueue ? { capture: slideCapture, queue: slideQueue } : null,
         flags: state,
         discard: handedOff,
         offOnline: () => window.removeEventListener("online", onOnline),
@@ -712,6 +763,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       setStopBlocked(false);
       recorder.start();
       dispatch({ type: "start" });
+      // Last, and on its own: a recording must show whatever becomes of its slides.
+      s.slides?.capture.start(s.startedAt, firstSeq * CHUNK_MS);
     },
     [
       client,
@@ -825,16 +878,29 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     if (s) {
       // KV-9: what was said last is asked for before the last chunk goes.
       await s.meetNames?.finish();
+      s.slides?.capture.stop();
+      // Not after Stop: the server takes none then.
+      const slidesSent = s.slides?.queue.finish(SLIDES_FINISH_MS);
       await s.recorder.stop();
       // The live session transcribes its last audio and closes (up to 3 s);
       // the stored transcript replaces the live view once the meeting is ready.
       await endLive(s);
       s.capture.release();
       setLevel(0);
+      const lost = (await slidesSent) ?? 0;
+      if (lost > 0) toast(lost === 1 ? "1 slide didn't reach the server in time and may not be kept." : `${lost} slides didn't reach the server in time and may not be kept.`);
+      if (s.slides) void qc.invalidateQueries({ queryKey: qk.snapshots(orgId, meetingId) });
     }
     live.setConnection(null, null, null);
     await drainThenFinish();
-  }, [dispatch, drainThenFinish, live]);
+  }, [dispatch, drainThenFinish, live, meetingId, orgId, qc, toast]);
+
+  const stopSlides = React.useCallback(() => {
+    const s = session.current?.slides;
+    if (!s) return;
+    s.capture.stop();
+    setSlides({ kind: "none", why: "turned_off", kept: s.queue.kept });
+  }, []);
 
   const retryFailed = React.useCallback(async () => {
     session.current?.queue.retryFailed();
@@ -916,8 +982,11 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       void (async () => {
         try {
           s.meetNames?.stop();
+          s.slides?.capture.stop();
+          const slidesSent = s.slides?.queue.finish(SLIDES_FINISH_MS);
           await s.recorder.stop();
           await endLive(s);
+          await slidesSent;
         } finally {
           s.capture.release();
         }
@@ -944,6 +1013,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     starting,
     stopBlocked,
     deferred,
+    slides,
+    stopSlides,
     refusedBy,
     readRefusal: () => setRefusedBy(null),
     start,

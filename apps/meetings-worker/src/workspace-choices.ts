@@ -47,6 +47,7 @@ export function isUnrecorded(meeting: Kept & { state: string }): boolean {
 const TURNED_OFF = {
   aiNotes: "This workspace has turned AI notes off",
   aiChat: "This workspace has turned AI questions off",
+  snapshots: "This workspace has turned pictures of the shared screen off",
   transcriptSharing: "This workspace keeps transcripts to who recorded the meeting",
 } as const;
 

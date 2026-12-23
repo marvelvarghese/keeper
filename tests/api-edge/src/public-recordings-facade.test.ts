@@ -54,6 +54,9 @@ describe("the page of a recording (KW-2)", () => {
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(JSON.parse(text).data).toEqual({ state: "recording", recorder: "Ada", since: "2026-12-23T10:00:00.000Z", heardAt: "2026-12-23T10:05:00.000Z" });
+    // KY-1: that slides are kept is passed on; nothing else is.
+    const kept = setup({ state: "recording", recorderId: USER, since: "s", heardAt: "h", pictures: true, title: "Secret" });
+    expect(((await (await kept.call()).json()) as { data: unknown }).data).toEqual({ state: "recording", recorder: "Ada", since: "s", heardAt: "h", pictures: true });
     for (const secret of [USER, "ada@x.example"]) expect(text).not.toContain(secret);
     expect(res.headers.get("x-robots-tag")).toBe("noindex");
     expect(res.headers.get("cache-control")).toBe("no-store");

@@ -305,12 +305,64 @@ export interface NameSpeakerResponse {
 }
 
 /**
- * `DELETE …/meetings/{id}/transcript`: the text, the speakers' names and the
- * transcript's place in search, for good. The page and its notes stay. 409
+ * `DELETE …/meetings/{id}/transcript`: the text, the speakers' names, the
+ * transcript's place in search and the snapshots (KY-1), for good. The page
+ * and its notes stay. 409
  * while the meeting is recorded or transcribed.
  */
 export interface DeleteTranscriptResponse {
   meeting: PublicMeeting;
+}
+
+// ── What was on screen (keeper-capture KY-1) ─────────────────
+//
+// While a shared tab or window is recorded, and the member asked for it, the
+// app keeps a picture of each slide:
+//
+//   POST   …/meetings/{id}/snapshots?atMs=…&hash=…   one picture, as image/webp
+//   GET    …/meetings/{id}/snapshots                 in the order they were shown
+//   DELETE …/meetings/{id}/snapshots/{snapshotId}
+//
+// Each is a file of the meeting's page, with its access, trash and purge. A
+// workspace can switch them off (KW-4), and then they answer 403; whatever
+// refuses a recording's audio refuses its pictures.
+
+/** The most pictures a meeting has. One more answers 409 `snapshot_limit_reached`. */
+export const SNAPSHOTS_MAX_PER_MEETING = 100;
+
+/** The largest picture taken, in bytes. The app aims at 150 KB. */
+export const SNAPSHOT_MAX_BYTES = 1024 * 1024;
+
+/** The longest side of a picture, in pixels. */
+export const SNAPSHOT_MAX_SIDE = 1920;
+
+/** The latest moment a picture can be of: 24 hours. */
+export const SNAPSHOT_MAX_AT_MS = 24 * 60 * 60_000;
+
+/** `hash`: hex, of the picture drawn small and grey. */
+export const SNAPSHOT_HASH_PATTERN = /^[0-9a-f]{16,128}$/;
+
+export interface PublicSnapshot {
+  /** `snp_<32 hex>` */
+  id: string;
+  /** `keeper://file/file_…`, as an image block names it. */
+  url: string;
+  /** When it came on screen, from the start of the recording, as the transcript's times. */
+  atMs: number;
+  width: number;
+  height: number;
+}
+
+export interface AddSnapshotResponse {
+  snapshot: PublicSnapshot;
+}
+
+export interface ListSnapshotsResponse {
+  snapshots: PublicSnapshot[];
+}
+
+export interface DeleteSnapshotResponse {
+  deleted: true;
 }
 
 // ── A transcript from elsewhere (KV-7) ───────────────────────
@@ -429,6 +481,8 @@ export const MEETING_ERROR_CODES = {
   UNKNOWN_TEMPLATE: "unknown_template",
   /** 422 — the workspace already has `MEETING_TEMPLATES_MAX_PER_WORKSPACE` templates. */
   TEMPLATE_LIMIT_REACHED: "template_limit_reached",
+  /** 409: the meeting has `SNAPSHOTS_MAX_PER_MEETING` pictures (KY-1). */
+  SNAPSHOT_LIMIT_REACHED: "snapshot_limit_reached",
   /** 502 — the model failed or refused a question across meetings (`details.reason` says why). */
   ASK_FAILED: "ask_failed",
 } as const;
@@ -637,6 +691,8 @@ export type PublicRecordingResponse =
       since: string;
       /** When something of it last reached the server: long ago, and it may be over. */
       heardAt: string;
+      /** KY-1: pictures of what is shown are kept too. Absent from older servers. */
+      pictures?: boolean;
     }
   /** Someone in the meeting stopped it, less than a day ago. */
   | { state: "stopped" };
@@ -647,7 +703,7 @@ export interface StopPublicRecordingResponse {
 }
 
 /** What meetings-worker answers api-edge, which puts the name in the place of the id. */
-export type InternalRecordingResponse = { state: "recording"; recorderId: string; since: string; heardAt: string } | { state: "stopped" };
+export type InternalRecordingResponse = { state: "recording"; recorderId: string; since: string; heardAt: string; pictures?: boolean } | { state: "stopped" };
 
 // ── What may be recorded (KW-3) ──────────────────────────────
 //
@@ -817,7 +873,7 @@ export interface GetMeetingPrefsResponse {
     aiNotes?: boolean;
     /** KW-4: questions across meetings; the same. */
     aiChat?: boolean;
-    /** KW-4: pictures of a shared screen, for when there are any (keeper-capture). */
+    /** KW-4: pictures of what a shared tab or window shows may be kept (KY-1). */
     snapshots?: boolean;
     /** KW-4: who reads a transcript: whoever can open the page, or only who made or recorded the meeting. */
     transcriptSharing?: TranscriptSharing;

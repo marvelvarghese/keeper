@@ -55,7 +55,7 @@ export async function handlePublicRecordingRoute(request: Request, env: Env, req
     const { data } = (await downstream.json()) as { data: InternalRecordingResponse };
     const said: PublicRecordingResponse =
       data.state === "recording"
-        ? { state: "recording", recorder: env.IDENTITY_WORKER ? await nameOfUser(env.IDENTITY_WORKER, data.recorderId, requestId) : null, since: data.since, heardAt: data.heardAt }
+        ? { state: "recording", recorder: env.IDENTITY_WORKER ? await nameOfUser(env.IDENTITY_WORKER, data.recorderId, requestId) : null, since: data.since, heardAt: data.heardAt, ...(data.pictures ? { pictures: true } : {}) }
         : { state: "stopped" };
     return answer(Response.json({ data: said, meta: { requestId, cursor: null } }));
   } catch {
