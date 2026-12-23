@@ -705,5 +705,14 @@ export const manifest: MigrationManifest = {
       description:
         "Drafts of the message that follows a meeting (kx_drafts), each its member's alone and kept 30 days (keeper-followup KX-2)",
     },
+    {
+      id: "820_meetings_guest_transcripts",
+      context: "meetings",
+      path: "820_meetings_guest_transcripts/up.sql",
+      checksum:
+        "d98fbcf090ca86247ceca472d2f32ac66334cca67076f6ce0b315c946e390b60",
+      description:
+        "Whether a meeting's transcript is open to guests of its page, off by default, and when it was last shared with attendees (keeper-followup KX-4)",
+    },
   ],
 };

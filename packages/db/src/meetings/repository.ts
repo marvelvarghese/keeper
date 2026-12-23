@@ -2,6 +2,7 @@ import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executo
 import { isUniqueViolation } from "../d1/errors.js";
 import type { Uuid } from "../ids/index.js";
 import { meetingEventStatement, recordingStopped } from "./events.js";
+import { createMeetingSharingRepository } from "./sharing.js";
 import type {
   CreateMeetingTemplateInput,
   EventPrefs,
@@ -111,6 +112,7 @@ function mapMeeting(row: Row): Meeting {
     finalPassWaits: Number(row.final_pass_waits ?? 0) === 1,
     participantStopped: Number(row.participant_stopped ?? 0) === 1,
     transcriptPrivate: Number(row.transcript_private ?? 0) === 1,
+    transcriptForGuests: Number(row.transcript_for_guests ?? 0) === 1,
     calendarEvent: parseCalendarEvent(row.calendar_event),
     calendarEventKey: text(row.calendar_event_key),
     notesAt: date(row.notes_at),
@@ -297,6 +299,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
     ...createTranscriptRepository(executor),
     ...createFinalPassRepository(executor),
     ...createSpokenNamesRepository(executor),
+    ...createMeetingSharingRepository(executor),
 
     async createMeeting(input: CreateMeetingInput): Promise<MeetingsResult<Meeting>> {
       try {

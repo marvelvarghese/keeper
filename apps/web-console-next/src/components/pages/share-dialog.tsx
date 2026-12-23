@@ -59,6 +59,8 @@ import {
 } from "@/lib/sharing";
 import { usePageAccess } from "./use-sharing";
 import { PublishPanel } from "./publish-panel";
+import { ShareWithAttendees } from "@/components/meetings/share-attendees";
+import { useMeetingByPage } from "@/components/meetings/use-meetings";
 
 type Tab = "share" | "publish";
 
@@ -189,6 +191,8 @@ function ShareTab({ page }: { page: PublicPage }) {
       if (res.inviteLink) setInviteLink(res.inviteLink);
     });
 
+  // KX-4: the invite is its maker's alone, so this offers itself to them only.
+  const meeting = useMeetingByPage(orgId, page.id).data ?? null;
   const data = access.data;
   const rows = data ? accessRows(data, workspace.name, members, { guest: guest !== null, connections, groups }) : [];
   const canShare = data?.canShare === true;
@@ -233,6 +237,7 @@ function ShareTab({ page }: { page: PublicPage }) {
           onError={setError}
         />
       ) : null}
+      {data && !guest ? <ShareWithAttendees page={page} meeting={meeting} members={members} access={data} /> : null}
       {error ? (
         <p role="alert" className="px-3 pt-2 text-xs text-destructive-strong">
           {error}

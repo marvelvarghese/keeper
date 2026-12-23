@@ -71,6 +71,8 @@ export interface PublicMeeting {
   createdBy: string;
   /** KV-3: who recorded it (`usr_…`), the `me` of its transcript; null until it is recorded. Absent from older servers. */
   recordedBy?: string | null;
+  /** KX-4: guests of its page may read its transcript. Absent from older servers. */
+  transcriptForGuests?: boolean;
   /** KV-4: when its transcript was deleted; null while it is kept. Absent from older servers. */
   transcriptDeletedAt?: string | null;
   /** KV-6: when its transcript will be deleted; null when it is kept, not finished, or gone. Absent from older servers. */
@@ -940,3 +942,23 @@ export interface AskMeetingsResponse {
   answer: string | null;
   sources: MeetingAnswerSource[];
 }
+
+// ── Sharing with the people who were there (keeper-followup KX-4) ──
+
+/**
+ * `POST …/meetings/{id}/share`, after each person was given the page through
+ * `PUT …/pages/{id}/grants`: who they are, for the event and nothing else, and
+ * whether guests of the page may read the transcript. Needs full access on the page.
+ */
+export interface ShareMeetingRequest {
+  people?: Array<{ userId: string } | { email: string }>;
+  /** Absent leaves it as it is. It holds for every guest of the page, also those of before. */
+  transcript?: boolean;
+}
+
+export interface ShareMeetingResponse {
+  meeting: PublicMeeting;
+}
+
+/** The most people one share names: as many as a meeting keeps of its invite. */
+export const SHARE_MEETING_PEOPLE_MAX = 100;

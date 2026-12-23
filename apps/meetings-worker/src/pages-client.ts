@@ -143,6 +143,12 @@ export async function canEditPage(
   }
 }
 
+/** KX-4: may the actor change who has access to the page (full access)? Null when pages-worker could not say. */
+export async function canSharePage(pages: Fetcher, orgPublicId: string, pagePublicId: string, actor: ActorContext, requestId: string): Promise<boolean | null> {
+  const asked = await getOrPost<{ canShare?: unknown }>(pages, orgPublicId, `pages/${encodeURIComponent(pagePublicId)}/access`, actor, requestId);
+  return asked.ok ? asked.value.canShare === true : asked.status === 404 ? false : null;
+}
+
 /**
  * KT-2: the items whose page the actor may read, in their order. Null when
  * pages-worker could not say, so a list fails rather than show a meeting in a

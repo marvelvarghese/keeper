@@ -20,6 +20,8 @@ import {
   type ListEnhanceRunsResponse,
   type GetTranscriptResponse,
   type ListMeetingsResponse,
+  type ShareMeetingRequest,
+  type ShareMeetingResponse,
   type PublicMeeting,
   type PutDeviceTranscriptRequest,
   type PutDeviceTranscriptResponse,
@@ -209,6 +211,11 @@ export class MeetingsClient {
   /** POST …/meetings/{id}/action-items: adds these to the tasks database. */
   addActionItems(orgId: string, meetingId: string, body: AddActionItemsRequest, opts: RequestOptions = {}): Promise<ActionItemsResponse> {
     return this.transport.request<ActionItemsResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/action-items`, body }, opts);
+  }
+
+  /** POST …/meetings/{id}/share: once its page was given to these people, says so, and whether guests read the transcript (KX-4). */
+  share(orgId: string, meetingId: string, body: ShareMeetingRequest, opts: RequestOptions = {}): Promise<ShareMeetingResponse> {
+    return this.transport.request<ShareMeetingResponse>({ method: "POST", path: `${orgPath(orgId)}/meetings/${encodeURIComponent(meetingId)}/share`, body }, opts);
   }
 
   /** POST …/meeting-briefs: what the member's own notes say of the people of an invite (KE-6). */
