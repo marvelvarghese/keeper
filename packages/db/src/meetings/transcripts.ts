@@ -51,6 +51,8 @@ export interface WorkspaceMeetingPrefs {
   transcriptSharing: "page" | "recorder";
   /** KW-5: take card, bank and ID numbers out of every transcript, whatever its members chose. */
   hideNumbers: boolean;
+  /** KH-7: what every question in the chat is asked at; null leaves it to who asks. */
+  chatDepth: "fast" | "deep" | null;
 }
 
 export interface TranscriptRepository {
@@ -236,7 +238,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
       try {
         const result = await executor.execute<{
           transcript_days: number | null; notice_required: number; notice_text: string | null;
-          ai_notes: number; ai_chat: number; snapshots: number; transcript_sharing: string; hide_numbers: number;
+          ai_notes: number; ai_chat: number; snapshots: number; transcript_sharing: string; hide_numbers: number; chat_depth: string | null;
         }>(
           `SELECT * FROM kg_workspace_prefs WHERE org_id = $1`,
           [orgId],
@@ -254,6 +256,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
             // A value this code does not know is read as the narrower one.
             transcriptSharing: (row?.transcript_sharing ?? "page") === "page" ? "page" : "recorder",
             hideNumbers: Number(row?.hide_numbers ?? 0) === 1,
+            chatDepth: row?.chat_depth === "fast" || row?.chat_depth === "deep" ? row.chat_depth : null,
           },
         };
       } catch {
@@ -271,6 +274,7 @@ export function createTranscriptRepository(executor: SqlExecutor): TranscriptRep
       if (patch.snapshots !== undefined) named.push(["snapshots", patch.snapshots ? 1 : 0]);
       if (patch.transcriptSharing !== undefined) named.push(["transcript_sharing", patch.transcriptSharing]);
       if (patch.hideNumbers !== undefined) named.push(["hide_numbers", patch.hideNumbers ? 1 : 0]);
+      if (patch.chatDepth !== undefined) named.push(["chat_depth", patch.chatDepth]);
       if (named.length === 0) return { ok: true, value: undefined };
       const columns = [...named.map(([column]) => column), "updated_at"];
       try {

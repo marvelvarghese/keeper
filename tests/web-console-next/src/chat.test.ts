@@ -1,5 +1,6 @@
+import { readDepth, writeDepth } from "@web-console-next/lib/chat/depth";
 import type { ChatSourcePart, PublicChatMessage } from "@saas/contracts/chat";
-import { applyLive, defaultScope, isRunning, runFailure, sameScope, sendFailure, sourceHref, sourceTitle, textOf } from "@web-console-next/lib/chat/chat";
+import { applyLive, defaultScope, isRunning, runFailure, sameScope, sendFailure, sourceHref, sourceTitle, textOf, suggestions } from "@web-console-next/lib/chat/chat";
 import { ChatSocket, chatSocketUrl } from "@web-console-next/lib/chat/chat-socket";
 import type { SocketLike } from "@web-console-next/lib/meetings/live-socket";
 
@@ -117,4 +118,21 @@ describe("the socket", () => {
     say(closed.sockets[0]!, { type: "idle" });
     expect([closed.ends, closed.events]).toEqual([[], []]);
   });
+});
+
+it("while the page's meeting is recorded, it offers what is asked then (KH-6)", () => {
+  const page = { kind: "page" as const, pageId: "pg_" + "a".repeat(32) };
+  expect(suggestions(page, true)[0]).toBe("What did I miss?");
+  expect(suggestions({ kind: "all" }, true)).toEqual(suggestions({ kind: "all" }));
+});
+
+it("remembers Fast or Deep on this device, and is Fast where it cannot (KH-7)", () => {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+  expect(readDepth(storage)).toBe("fast");
+  writeDepth(storage, "deep");
+  expect(readDepth(storage)).toBe("deep");
+  const broken = { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("no"); } };
+  expect(() => writeDepth(broken, "deep")).not.toThrow();
+  expect([readDepth(broken), readDepth(null)]).toEqual(["fast", "fast"]);
 });

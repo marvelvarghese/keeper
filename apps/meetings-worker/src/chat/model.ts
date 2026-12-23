@@ -4,7 +4,7 @@
 // src/chat/conversation.ts, one alarm each.
 
 import type Anthropic from "@anthropic-ai/sdk";
-import type { ChatRunError } from "@saas/contracts/chat";
+import type { ChatDepth, ChatRunError } from "@saas/contracts/chat";
 import type { Env } from "../env.js";
 import { DEFAULT_LLM_MODEL, DEFAULT_LLM_PROVIDER } from "../llm/model.js";
 import { createAnthropicChatModel } from "./anthropic.js";
@@ -56,9 +56,20 @@ export class ChatModelError extends Error {
   }
 }
 
-/** The chat's model here, or null when none can run (the caller answers 503 `llm_not_configured`). */
-export function resolveChatModel(env: Env): ChatModel | null {
-  if (env.CHAT_MODEL) return env.CHAT_MODEL;
+/** What each depth asks of the model. Fast is what the chat did before there was a choice. */
+const EFFORT = { fast: "medium", deep: "high" } as const;
+
+/** What the provider is asked with at a depth, or null when it cannot be asked here. */
+export function chatModelOptions(env: Env, depth: ChatDepth): { apiKey: string; model: string; effort: (typeof EFFORT)[ChatDepth] } | null {
   if ((env.MEETINGS_LLM_PROVIDER ?? DEFAULT_LLM_PROVIDER) !== "anthropic" || !env.MEETINGS_LLM_API_KEY) return null;
-  return createAnthropicChatModel({ apiKey: env.MEETINGS_LLM_API_KEY, model: env.MEETINGS_LLM_MODEL || DEFAULT_LLM_MODEL });
+  // KH-7: each depth may have a model of its own; without one it is the notes model.
+  const own = depth === "deep" ? env.MEETINGS_CHAT_DEEP_MODEL : env.MEETINGS_CHAT_FAST_MODEL;
+  return { apiKey: env.MEETINGS_LLM_API_KEY, model: own || env.MEETINGS_LLM_MODEL || DEFAULT_LLM_MODEL, effort: EFFORT[depth] };
+}
+
+/** The chat's model here, or null when none can run (the caller answers 503 `llm_not_configured`). */
+export function resolveChatModel(env: Env, depth: ChatDepth = "fast"): ChatModel | null {
+  if (env.CHAT_MODEL) return env.CHAT_MODEL;
+  const options = chatModelOptions(env, depth);
+  return options && createAnthropicChatModel(options);
 }

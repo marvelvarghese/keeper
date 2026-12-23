@@ -877,6 +877,8 @@ export interface GetMeetingPrefsResponse {
     transcriptSharing?: TranscriptSharing;
     /** KW-5: numbers are taken out of every transcript, whatever `hideNumbers` says. Absent from older servers. */
     hideNumbers?: boolean;
+    /** KH-7: Fast or Deep for every question in the chat; null leaves it to who asks. Absent from older servers. */
+    chatDepth?: "fast" | "deep" | null;
     canEdit: boolean;
   };
   /** KV-9: the names Google Meet shows are taken, from the browser extension. Absent from older servers. */
@@ -899,6 +901,8 @@ export interface UpdateMeetingPrefsRequest extends Partial<PublicMeetingPrefs> {
   workspaceTranscriptSharing?: TranscriptSharing;
   /** KW-5: the same. */
   workspaceHideNumbers?: boolean;
+  /** KH-7: the same. */
+  workspaceChatDepth?: "fast" | "deep" | null;
 }
 
 /** `PUT …/meeting-prefs/events/{eventKey}` (the key URL-encoded); both null clears it. */

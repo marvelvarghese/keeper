@@ -16,7 +16,7 @@ the code departed from `design.md`.
 | KG10 — the desktop app notices calls | in progress: KG-20 (menu bar / tray, the microphone watcher on macOS, Windows and Linux, the corner prompt, call ended) merged (#71); the Rust is checked and tested by CI on all three — compiled and unit-tested by CI only; a real Zoom, Teams and browser call on each system not yet tried | |
 | KG8 — ask your meetings | KG-31 (the list of meetings says nothing of those the caller cannot open) in review; KG-17 (a question across the meetings a member can open, answered with links to their pages) built — dormant until the owner sets the model key (`MEETINGS_LLM_API_KEY`); not yet looked at in a signed-in browser | |
 | KG11 — your day, the meetings calendar and the library | built: KG-22 to KG-30 merged. On stage the day brief is written by the fixed template until the owner sets the model key (`MEETINGS_LLM_API_KEY`), and the calendar parts wait on the calendar OAuth secrets (KG-15) | #73, #74, #75, #77, #78, #79, #80, #81, #82 |
-| KG12 — a place for meetings | KG-32 (every meeting on the Meetings screen) merged (#236); KG-33 (the sidebar, filing) in review | #236 |
+| KG12 — a place for meetings | KG-32 (every meeting on the Meetings screen) merged (#236); KG-33 (the sidebar, filing) merged (#248); both checked on stage | #236, #248 |
 
 ## Verified on stage
 
@@ -1057,3 +1057,12 @@ the code departed from `design.md`.
   stored. That, and what else it found, is fixed as said above. The last look
   cleared it; a page someone else had just moved is now compared with, and put
   back to, where the server says it was, not where this screen last had it.
+- **Checked on stage** after #248 (deployed to stage and prod) with throwaway
+  accounts and made-up meetings, by API and in Chromium, wide and at 375 px: the
+  five latest, an old one being read, filing by dragging, by keyboard and on a
+  phone, Undo, out of a restricted page with who can read it now, a member who
+  cannot open the page above or a private teamspace, and offline: made, filed,
+  and sent when the network was back. Not checked there: an agent, a page
+  published on the web, trash and restore, prod signed in.
+- **Seen there**: taken out of a page while it is open, a meeting's breadcrumb
+  still names that page until the server answers, some two seconds.

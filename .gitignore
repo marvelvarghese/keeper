@@ -42,3 +42,6 @@ apps/pages-worker/wrangler.jsonc
 apps/mcp-worker/wrangler.jsonc
 apps/meetings-worker/wrangler.jsonc
 apps/sync-worker/wrangler.jsonc
+
+# keeper-chat KH-7: answers of a quality run.
+quality-results/

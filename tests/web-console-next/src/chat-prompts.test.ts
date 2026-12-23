@@ -1,5 +1,5 @@
 import type { PublicChatPrompt } from "@saas/contracts/chat";
-import { copyOf, draftProblem, mayChange, promptFailure, promptGroups, promptScope } from "@web-console-next/lib/chat/prompts";
+import { copyOf, draftProblem, mayChange, promptFailure, promptGroups, promptScope, promptsFirst } from "@web-console-next/lib/chat/prompts";
 
 const prompt = (kind: PublicChatPrompt["kind"], more: Partial<PublicChatPrompt> = {}): PublicChatPrompt => ({ id: kind, name: "Summarize", text: "Do", scope: "page", kind, ...more });
 const PAGE = "pg_" + "a".repeat(32);
@@ -13,6 +13,13 @@ it("a prompt about the page asks over the one on screen, or everything where the
 it("groups them, the member's own first, and leaves out the empty groups", () => {
   expect(promptGroups([prompt("builtin"), prompt("own")]).map((g) => g.label)).toEqual(["Yours", "Built in"]);
   expect(promptGroups([])).toEqual([]);
+});
+
+it("come first in the slash menu when their own word is typed, else where they were", () => {
+  const items = [{ title: "Database", group: "Basic blocks" }, { title: "Summarize", group: "Ask the chat" }];
+  expect(promptsFirst(items, "ask").map((i) => i.title)).toEqual(["Summarize", "Database"]);
+  expect(promptsFirst(items, "Chat").map((i) => i.title)).toEqual(["Summarize", "Database"]);
+  for (const query of ["", "tas", "ch"]) expect(promptsFirst(items, query)).toEqual(items);
 });
 
 it("a member changes their own, an admin the workspace's too, and anyone copies any", () => {
