@@ -22,18 +22,22 @@ import {
   MEETING_ERROR_CODES,
   MEETING_LLM_TOKENS_METRIC,
   TRANSCRIPT_MAX_LIMIT,
+  hasTimes,
   type EnhanceMeetingResponse,
   type ListEnhanceRunsResponse,
 } from "@saas/contracts/meetings";
 import type { PageBlockInput } from "@saas/contracts/pages";
 import type { MarkdownBlock } from "@saas/blocks/markdown";
 import type { Uuid } from "@saas/db/ids";
-import type { EnhanceRun, Meeting, MeetingsRepository } from "@saas/db/meetings";
+import { speakerLabel } from "@saas/contracts/meetings-activity";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createSpeechRepository, type EnhanceRun, type Meeting, type MeetingsRepository } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { assertSafeBlockTree, MCP_MAX_BLOCKS, parseSafeMarkdown, renderSafeMarkdown } from "../enhance/markdown-guard.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { enhanceRunPublicId, meetingPublicId, pagePublicId } from "../ids.js";
 import { NotesModelError, resolveNotesModel, type NotesModel } from "../llm/model.js";
+import { numberImages, readImages } from "../enhance/images.js";
 import { greyBlocks, linkTimestamps } from "../enhance/provenance.js";
 import { actionItems, itemsFor, memberFirstNames } from "../enhance/todos.js";
 import { buildEnhancePrompt, type TranscriptLine } from "../llm/prompt.js";
@@ -107,15 +111,23 @@ async function inspectPrior(run: EnhanceRun, blocks: readonly MarkdownBlock[]): 
 
 export async function readTranscript(repo: MeetingsRepository, orgId: Uuid, meetingId: Uuid): Promise<TranscriptLine[] | null> {
   const lines: TranscriptLine[] = [];
+  // KV-4: the speakers by name, where they have one.
+  const names = await repo.listSpeakerNames(orgId, meetingId);
+  if (!names.ok) return null;
+  // KV-7: a text without times has none to show or to link to.
+  let timed = false;
   let afterSeq: number | null = null;
   for (;;) {
     const page = await repo.listTranscript(orgId, meetingId, { limit: TRANSCRIPT_MAX_LIMIT, afterSeq });
     if (!page.ok) return null;
-    for (const row of page.value.items) lines.push({ startMs: row.startMs, speaker: row.speaker, text: row.text });
+    timed ||= hasTimes(page.value.items);
+    for (const row of page.value.items) {
+      lines.push({ startMs: row.startMs, speaker: row.speaker === null ? null : speakerLabel(row.speaker, names.value), text: row.text });
+    }
     if (page.value.nextAfterSeq === null || lines.length >= ENHANCE_MAX_SEGMENTS) break;
     afterSeq = page.value.nextAfterSeq;
   }
-  return lines.slice(0, ENHANCE_MAX_SEGMENTS);
+  return lines.slice(0, ENHANCE_MAX_SEGMENTS).map((line) => (timed ? line : { ...line, startMs: null }));
 }
 
 function meetingDate(meeting: Meeting): string {
@@ -136,7 +148,7 @@ function notesBlocks(markdown: string): MarkdownBlock[] | null {
 // ── POST /meetings/{id}/enhance ──────────────────────────────
 
 export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): Promise<Response> {
-  const { requestId, orgId, actor } = ctx;
+  const { requestId } = ctx;
   const bindings = requireBindings(ctx.env, requestId);
   if (bindings instanceof Response) return bindings;
 
@@ -162,6 +174,29 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       ? body.names.filter((n): n is string => typeof n === "string" && n.length > 0 && n.length <= 80)
       : [];
 
+  return enhanceMeeting(ctx, meetingId, { confirm, requestedTemplate, todoDay, names });
+}
+
+export interface EnhanceOptions {
+  /** Replace the last run's notes even if they were edited. */
+  confirm: boolean;
+  requestedTemplate: string | null;
+  /** KG-27: the member's own day, and the names they go by. */
+  todoDay: string;
+  names: readonly string[];
+  /** KV-5: the run nobody clicked for: only the meeting's first, under this id. */
+  automatic?: { runId: Uuid };
+}
+
+/**
+ * One Enhance, as the actor: everything after the request is read. KV-5 runs
+ * it without one (../auto-notes.ts), with the same checks on the same actor.
+ */
+export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options: EnhanceOptions): Promise<Response> {
+  const { requestId, orgId, actor } = ctx;
+  const { confirm, requestedTemplate, todoDay, names } = options;
+  const bindings = requireBindings(ctx.env, requestId);
+  if (bindings instanceof Response) return bindings;
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.enhance"], requestId, meetingId))) {
     return notFoundResponse(requestId);
   }
@@ -205,6 +240,16 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     const latest = await repo.getLatestSucceededEnhanceRun(orgId, meetingId);
     if (!latest.ok) return unavailable(requestId);
     const prior = latest.value ? await inspectPrior(latest.value, content.value.blocks) : null;
+    // KV-4: the notes made from a transcript that is gone are all that is left
+    // of it. Without them on the page, Enhance works from the member's notes.
+    if (meeting.transcriptDeletedAt && prior && prior.present > 0) {
+      return errorResponse(
+        MEETING_ERROR_CODES.TRANSCRIPT_DELETED,
+        "The transcript was deleted, so its Enhanced notes are kept as they are; delete them from the page to enhance your own notes",
+        409,
+        requestId,
+      );
+    }
     if (prior?.edited && !confirm) {
       return errorResponse(
         MEETING_ERROR_CODES.ENHANCED_NOTES_EDITED,
@@ -218,10 +263,14 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     // The member's notes: the page without the last run's section.
     const priorIds = new Set(prior?.run.blockIds ?? []);
     const memberBlocks = content.value.blocks.filter((block) => !(typeof block.id === "string" && priorIds.has(block.id)));
-    const notesMarkdown = renderSafeMarkdown(memberBlocks, { includeBlockIds: false }).trim();
+    // KV-5: the images among them, each named in the notes where it stands.
+    const pictured = numberImages(memberBlocks);
+    const notesMarkdown = renderSafeMarkdown(pictured.blocks, { includeBlockIds: false }).trim();
 
     const transcript = await readTranscript(repo, orgId, meetingId);
     if (!transcript) return unavailable(requestId);
+    // KV-3: a help, not a need: without it the notes are written all the same.
+    const speech = await createSpeechRepository(createSqlExecutor(bindings.db)).getSpeechSettings(orgId, meetingId);
     const spoken = transcript.some((line) => line.text.trim().length > 0);
     if (!spoken && notesMarkdown.length === 0) {
       return errorResponse(
@@ -243,7 +292,8 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
 
     const now = new Date();
     const started = await repo.startEnhanceRun({
-      id: crypto.randomUUID() as Uuid,
+      id: options.automatic?.runId ?? (crypto.randomUUID() as Uuid),
+      ...(options.automatic ? { firstOnly: true } : {}),
       orgId,
       meetingId,
       templateId: template.id,
@@ -260,6 +310,8 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
     const run = started.value.run;
     const runId = run.id as Uuid;
 
+    // Read once the run is ours, so a refused second run fetches nothing.
+    const images = await readImages(bindings.pages, ctx.orgPublicId, pictured.images, actor, requestId);
     const outcome = await writeNotes(ctx, {
       repo,
       pages: bindings.pages,
@@ -267,7 +319,7 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
       meeting,
       runId,
       pageId,
-      lastLineMs: transcript.length > 0 ? Math.max(...transcript.map((line) => line.startMs)) : null,
+      lastLineMs: transcript.reduce<number | null>((last, line) => (line.startMs === null ? last : Math.max(last ?? 0, line.startMs)), null),
       todoDay,
       firstNames: memberFirstNames(names, actor.email),
       prompt: buildEnhancePrompt(
@@ -277,8 +329,10 @@ export async function handleEnhanceMeeting(ctx: RouteContext, meetingId: Uuid): 
           attendees: attendeeNames(storedCalendarEvent(meeting.calendarEvent)),
           notesMarkdown,
           transcript,
+          spellings: speech.ok ? (speech.value?.keyterms ?? []) : [],
         },
         template,
+        images,
       ),
       replaceBlockIds: prior && prior.present > 0 ? prior.run.blockIds : undefined,
     });

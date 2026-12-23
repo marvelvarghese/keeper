@@ -95,6 +95,13 @@ export function mapMeetingsError(status: number, body: ApiErrorEnvelope | null, 
         code,
       );
     }
+    if (code === "transcript_deleted") {
+      return new MeetingsClientError(
+        "This meeting's transcript was deleted, so its Enhanced notes are kept as they are; Enhance cannot rewrite them.",
+        409,
+        code,
+      );
+    }
     if (code === "enhance_in_progress") {
       return new MeetingsClientError(
         "Enhance is already running for this meeting; try again in a minute.",

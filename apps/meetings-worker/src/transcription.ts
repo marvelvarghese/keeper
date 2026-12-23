@@ -20,8 +20,9 @@
 // caught up.
 
 import { MEETING_AUDIO_SECONDS_METRIC } from "@saas/contracts/meetings";
+import { labelSegments, parseActivity } from "@saas/contracts/meetings-activity";
 import type { Uuid } from "@saas/db/ids";
-import type { AudioChunk, LiveTranscriptRepository, MeetingsRepository, TranscriptSegmentRow } from "@saas/db/meetings";
+import type { AudioChunk, LiveTranscriptRepository, MeetingsRepository, SpeechRepository, SpeechSettings, TranscriptSegmentRow } from "@saas/db/meetings";
 import type { AudioStore } from "./audio/store.js";
 import { meetingPublicId } from "./ids.js";
 import { coveredShare, LIVE_COVERAGE_THRESHOLD } from "./live/coverage.js";
@@ -45,6 +46,8 @@ export interface TranscriptionDeps {
   store: AudioStore;
   transcriber: Transcriber;
   now: () => Date;
+  /** KV-3: the meeting's language and the terms to spell as given. */
+  speech: Pick<SpeechRepository, "getSpeechSettings">;
   /**
    * KG-6: the live segments. With it, a chunk the live transcript already
    * covers is not transcribed again (src/live/coverage.ts); without it every
@@ -70,10 +73,17 @@ function log(level: "warn" | "error", msg: string, fields: Record<string, unknow
   console[level](JSON.stringify({ level, msg, ...fields }));
 }
 
+/** The settings as a transcriber takes them. */
+export function speechOptions(settings: SpeechSettings | null): { language?: string; keyterms?: string[] } {
+  return {
+    ...(settings?.language ? { language: settings.language } : {}),
+    ...(settings && settings.keyterms.length > 0 ? { keyterms: settings.keyterms } : {}),
+  };
+}
+
 export async function transcribeChunk(
   deps: TranscriptionDeps,
   chunk: AudioChunk,
-  language: string | null,
 ): Promise<ChunkOutcome> {
   if (chunk.deletedAt) return "already";
   const orgId = chunk.orgId as Uuid;
@@ -104,11 +114,13 @@ export async function transcribeChunk(
     return marked.ok ? "missing" : "failed";
   }
 
+  const settings = await deps.speech.getSpeechSettings(orgId, meetingId);
+  if (!settings.ok) return "failed";
   let result;
   try {
     result = await deps.transcriber.transcribe(object.bytes, {
       contentType: object.contentType ?? "audio/webm",
-      ...(language ? { language } : {}),
+      ...speechOptions(settings.value),
     });
   } catch {
     log("warn", "meetings.stt.failed", ids);
@@ -118,7 +130,10 @@ export async function transcribeChunk(
   const offset = await deps.repo.chunkOffset(orgId, meetingId, chunk.seq);
   if (!offset.ok) return "failed";
 
-  const segments: TranscriptSegmentRow[] = result.segments.slice(0, SEGMENTS_PER_CHUNK).map((segment, index) => ({
+  // KV-2: Me and Them, for a recording of two sources.
+  const activity = object.activity === null ? null : parseActivity(object.activity, chunk.durationMs);
+  const heard = activity ? labelSegments(result.segments, activity) : result.segments;
+  const segments: TranscriptSegmentRow[] = heard.slice(0, SEGMENTS_PER_CHUNK).map((segment, index) => ({
     seq: chunk.seq * SEGMENTS_PER_CHUNK + index,
     startMs: offset.value.offsetMs + segment.startMs,
     endMs: offset.value.offsetMs + Math.max(segment.startMs, segment.endMs),
@@ -187,7 +202,8 @@ async function finishChunk(
   if (!stored.ok) return "failed";
   if (!stored.value) return "already";
 
-  if (!KEEP_RECORDINGS_DEFAULT) {
+  // KV-8: a recording of one source keeps its audio for the final pass.
+  if (!KEEP_RECORDINGS_DEFAULT && chunk.finalPass !== "waiting") {
     // After the batch, not before: a failed write must leave the audio to
     // retry from. A failed delete leaves an object no row points at as
     // pending; it is logged.
@@ -208,12 +224,11 @@ async function finishChunk(
 export async function transcribeIfInOrder(
   deps: TranscriptionDeps,
   chunk: AudioChunk,
-  language: string | null,
 ): Promise<ChunkOutcome | "deferred"> {
   const offset = await deps.repo.chunkOffset(chunk.orgId as Uuid, chunk.meetingId as Uuid, chunk.seq);
   if (!offset.ok) return "failed";
   if (offset.value.before !== chunk.seq) return "deferred";
-  return transcribeChunk(deps, chunk, language);
+  return transcribeChunk(deps, chunk);
 }
 
 /**
@@ -224,14 +239,13 @@ export async function transcribeIfInOrder(
 export async function transcribeUploadedChunk(
   deps: TranscriptionDeps,
   chunk: AudioChunk,
-  language: string | null,
 ): Promise<ChunkOutcome | "deferred"> {
   if (deps.live) {
     const live = await deps.live.hasLiveSegments(chunk.orgId as Uuid, chunk.meetingId as Uuid);
     if (!live.ok) return "failed";
     if (live.value) return "deferred";
   }
-  return transcribeIfInOrder(deps, chunk, language);
+  return transcribeIfInOrder(deps, chunk);
 }
 
 /**
@@ -242,7 +256,6 @@ export async function transcribePending(
   deps: TranscriptionDeps,
   orgId: Uuid,
   meetingId: Uuid,
-  language: string | null,
   budgetMs: number,
 ): Promise<{ remaining: number }> {
   const started = Date.now();
@@ -251,7 +264,7 @@ export async function transcribePending(
   let remaining = pending.value.length;
   for (const chunk of pending.value) {
     if (Date.now() - started >= budgetMs) break;
-    const outcome = await transcribeChunk(deps, chunk, language);
+    const outcome = await transcribeChunk(deps, chunk);
     if (outcome !== "failed") remaining -= 1;
   }
   if (remaining === 0) await deps.repo.finishIfTranscribed(orgId, meetingId, deps.now());

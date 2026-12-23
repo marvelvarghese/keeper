@@ -45,7 +45,9 @@ import { UploadQueue, type ChunkView, type RecordedChunk } from "@/lib/meetings/
 import { audioStoreOf, outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
+import { localDay } from "@/lib/todos";
 import { browserSocket } from "./use-live-transcript";
+import { useMeetingPrefs } from "./use-meeting-prefs";
 import { useSetMeeting } from "./use-meetings";
 
 /**
@@ -174,6 +176,8 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   const qc = useQueryClient();
   const { toast } = useToast();
   const setMeeting = useSetMeeting(orgId);
+  // KV-3: the language a recording made on this device is transcribed in.
+  const prefs = useMeetingPrefs(orgId);
   const meetingId = meeting.id;
   const pageId = meeting.pageId;
   const title = meeting.title;
@@ -256,7 +260,16 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         throw Object.assign(new Error("The device would not keep the recording"), { code: "device_unavailable" });
       }
       await outbox.enqueue(
-        { kind: "audio.upload", id: meetingId, pageId, seq, durationMs: chunk.durationMs, contentType: chunk.contentType },
+        {
+          kind: "audio.upload",
+          id: meetingId,
+          pageId,
+          seq,
+          durationMs: chunk.durationMs,
+          contentType: chunk.contentType,
+          ...(chunk.activity ? { activity: chunk.activity } : {}),
+          ...(chunk.oneSource ? { oneSource: true as const } : {}),
+        },
         { label: title },
         { idempotencyKey: key },
       );
@@ -324,7 +337,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
               orgId,
               meetingId,
               seq,
-              deviceTranscriptBody(chunk.durationMs, chunk.device.segments),
+              deviceTranscriptBody(chunk.durationMs, chunk.device.segments, chunk.activity),
               { idempotencyKey: key },
             );
             showMeeting(res.meeting);
@@ -341,7 +354,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         const outbox = outboxFor(orgId);
         if (!outbox) throw Object.assign(new Error("No outbox"), { code: "device_unavailable" });
         await outbox.enqueue(
-          deviceTranscriptOp(meetingId, pageId, seq, chunk.durationMs, chunk.device.segments),
+          deviceTranscriptOp(meetingId, pageId, seq, chunk.durationMs, chunk.device.segments, chunk.activity),
           { label: title },
           { idempotencyKey: key },
         );
@@ -381,7 +394,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
                 meetingId,
                 seq,
                 chunk.body,
-                { durationMs: chunk.durationMs, contentType: chunk.contentType },
+                { durationMs: chunk.durationMs, contentType: chunk.contentType, ...(chunk.activity ? { activity: chunk.activity } : {}), ...(chunk.oneSource ? { oneSource: true } : {}) },
                 { idempotencyKey: key },
               );
               showMeeting(res.meeting);
@@ -407,6 +420,9 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       let capture: SessionCapture;
       let recorder: Pick<ChunkRecorder, "start" | "stop">;
       let tabAudio = false;
+      // KV-8: said only once it is known that no call is in the recording.
+      let oneSource = false;
+      const sources = () => (oneSource ? { oneSource: true as const } : {});
       if (nativeNow && bridge) {
         // Native (KG-11): the shell captures and chunks; its chunks join the queue.
         let started: NativeSession;
@@ -423,11 +439,13 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
                 durationMs: c.durationMs,
                 contentType: c.contentType,
                 ...(c.device ? { device: c.device } : {}),
+                ...(c.activity ? { activity: c.activity } : {}),
+                ...sources(),
               }),
             onError: () => toast("A part of the recording couldn't be read. It stays on this computer."),
             // KG-12: the shell transcribes each chunk; its segments show at once.
             transcribe: onDevice,
-            language: meeting.language,
+            language: meeting.language ?? prefs.data?.prefs.language ?? null,
             offsetMs: firstSeq * CHUNK_MS,
             onDeviceSegments: (t) => {
               for (const segment of deviceToSegments(t)) live.addSegment(segment);
@@ -444,6 +462,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         capture = started;
         recorder = { start: () => undefined, stop: () => started.stop() };
         tabAudio = started.hasSystemAudio;
+        oneSource = !tabAudio;
         // Screen Recording may have been granted (or refused) just now.
         void nativeAudioStatus(bridge).then((fresh) => {
           if (fresh) setNativeStatus(fresh);
@@ -465,11 +484,19 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           contentType: browserCapture.contentType,
           chunkMs: CHUNK_MS,
           onChunk: (c) =>
-            queue.add(firstSeq + c.index, { body: c.body, durationMs: c.durationMs, contentType: c.contentType }),
+            queue.add(firstSeq + c.index, {
+              body: c.body,
+              durationMs: c.durationMs,
+              contentType: c.contentType,
+              // KV-2: who was loud while this chunk ran.
+              ...(browserCapture.activity ? { activity: browserCapture.activity.between(c.startedAt, c.startedAt + c.durationMs) } : {}),
+              ...sources(),
+            }),
           onError: () => toast("A part of the recording failed. Recording goes on."),
         });
         browserCapture.onTabEnded(() => toast("Tab audio stopped. Recording the microphone."));
         tabAudio = browserCapture.hasTabAudio;
+        oneSource = !tabAudio;
       }
 
       // The live transcript (KG-7): this tab is the writer. Its segments go
@@ -491,7 +518,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           onState: (state, reason) => live.setConnection("writer", state, reason),
           onSegment: (m) => live.addSegment(liveToSegment(m)),
         });
-        stopTap = await capture.tapPcm((bytes) => socket.send(bytes)).catch(() => null);
+        stopTap = await capture.tapPcm((bytes, source) => socket.send(bytes, source)).catch(() => null);
         if (stopTap) {
           liveSocket = socket;
           live.setConnection("writer", "connecting", null);
@@ -529,6 +556,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       dispatch,
       live,
       meeting.language,
+      prefs.data?.prefs.language,
       meeting.startedAt,
       meeting.state,
       meetingId,
@@ -567,9 +595,12 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
   const stopOnServer = React.useCallback(
     async (viaOutbox: boolean): Promise<PublicMeeting | null> => {
       const outbox = outboxFor(orgId);
+      // KV-5: for the notes that write themselves: whose to-dos, for which day.
+      const displayName = qc.getQueryData<AuthUser>(qk.profile())?.displayName;
+      const about = { day: localDay(new Date()), ...(displayName ? { names: [displayName] } : {}) };
       const queue = async () => {
         if (!outbox) return null;
-        await outbox.enqueue({ kind: "meeting.stop", id: meetingId, pageId }, { label: title });
+        await outbox.enqueue({ kind: "meeting.stop", id: meetingId, pageId, ...about }, { label: title });
         const current = qc.getQueryData<PublicMeeting | null>(qk.meetingByPage(orgId, pageId)) ?? meeting;
         return overlayMeeting(current, outbox.waiting, pageId) ?? current;
       };
@@ -577,7 +608,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
       try {
         if (queued) return await queue();
         try {
-          return (await client.meetings.stop(orgId, meetingId)).meeting;
+          return (await client.meetings.stop(orgId, meetingId, {}, about)).meeting;
         } catch (err) {
           if (!isNetworkError(err)) return null;
           return await queue();

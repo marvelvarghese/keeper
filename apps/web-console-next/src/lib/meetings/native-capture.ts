@@ -49,6 +49,7 @@
  */
 
 import type { DeviceTranscriptSegment } from "@saas/contracts/meetings";
+import type { AudioActivity, AudioSource } from "@saas/contracts/meetings-activity";
 
 /** The commands the shell grants the page. */
 export const NATIVE_COMMANDS = [
@@ -180,6 +181,8 @@ export interface PendingNativeChunk {
   transcript?: DeviceTranscriptState;
   /** KG-12: the device's segments, relative to the chunk, when `done`. */
   segments?: DeviceTranscriptSegment[] | null;
+  /** KV-2: which source was loud when; absent for one source, and from an older desktop build. */
+  activity?: AudioActivity[];
 }
 
 /** KG-12: `audio://device-segment`. */
@@ -189,6 +192,8 @@ export interface DeviceChunkTranscript {
   offsetMs: number;
   durationMs: number;
   segments: DeviceTranscriptSegment[];
+  /** KV-2: which source was loud when; absent for one source, and from an older desktop build. */
+  activity?: AudioActivity[];
 }
 
 /**
@@ -314,6 +319,8 @@ export interface NativeChunk {
   contentType: string;
   /** KG-12: transcribed on the device: send these instead of the audio. */
   device?: { segments: DeviceTranscriptSegment[]; offsetMs: number };
+  /** KV-2. */
+  activity?: AudioActivity[];
 }
 
 export interface NativeSessionOptions {
@@ -356,7 +363,7 @@ export interface NativeSession {
   /** The input level, 0..1, from the last PCM frame. */
   level(): number;
   /** The live transcript's tap: 250 ms PCM16LE frames. Same contract as `Capture.tapPcm`. */
-  tapPcm(onFrame: (bytes: ArrayBuffer) => void): Promise<(() => Promise<void>) | null>;
+  tapPcm(onFrame: (bytes: ArrayBuffer, source?: AudioSource | null) => void): Promise<(() => Promise<void>) | null>;
   /** Stop capturing; resolves once every chunk of the recording has been handed to `onChunk`. */
   stop(): Promise<void>;
   /** Stop listening. Safe to call twice. */
@@ -380,7 +387,7 @@ class Deliverer {
   /** Queue a chunk; resolves when it (and every one queued before it) is handed over. */
   add(
     chunk: Pick<PendingNativeChunk, "meetingId" | "seq" | "durationMs" | "contentType"> &
-      Partial<Pick<PendingNativeChunk, "transcript" | "segments" | "offsetMs">>,
+      Partial<Pick<PendingNativeChunk, "transcript" | "segments" | "offsetMs" | "activity">>,
     opts: { force?: boolean } = {},
   ): Promise<void> {
     if (chunk.meetingId !== this.meetingId || this.seen.has(chunk.seq)) return this.chain;
@@ -388,6 +395,7 @@ class Deliverer {
     if (chunk.transcript === "pending" && !opts.force) return this.chain;
     this.seen.add(chunk.seq);
     const device = deviceOf(chunk);
+    const activity = Array.isArray(chunk.activity) ? { activity: chunk.activity } : {};
     this.chain = this.chain.then(async () => {
       if (device) {
         // Its text goes up, not its audio: nothing to read off the disk.
@@ -397,6 +405,7 @@ class Deliverer {
           durationMs: chunk.durationMs,
           contentType: chunk.contentType,
           device,
+          ...activity,
         });
         return;
       }
@@ -408,6 +417,7 @@ class Deliverer {
           body: new Blob([bytes.slice()], { type: chunk.contentType }),
           durationMs: chunk.durationMs,
           contentType: chunk.contentType,
+          ...activity,
         });
       } catch (err) {
         // Not readable now: forget it was seen, so a later sweep offers it again.
@@ -477,7 +487,7 @@ export async function startNativeSession(opts: NativeSessionOptions): Promise<Na
   const onError = opts.onError ?? (() => undefined);
   const deliverer = new Deliverer(bridge, meetingId, opts.onChunk, onError);
   let lastLevel = 0;
-  let pcmSink: ((bytes: ArrayBuffer) => void) | null = null;
+  let pcmSink: ((bytes: ArrayBuffer, source?: AudioSource | null) => void) | null = null;
 
   const unlisten: Array<() => Promise<void>> = [];
   let released = false;
@@ -501,7 +511,7 @@ export async function startNativeSession(opts: NativeSessionOptions): Promise<Na
       }),
     );
     unlisten.push(
-      await bridge.listen<{ meetingId: string; data: string }>(PCM_EVENT, (frame) => {
+      await bridge.listen<{ meetingId: string; data: string; source?: AudioSource | null }>(PCM_EVENT, (frame) => {
         if (frame.meetingId !== meetingId || released) return;
         let bytes: ArrayBuffer;
         try {
@@ -510,7 +520,7 @@ export async function startNativeSession(opts: NativeSessionOptions): Promise<Na
           return;
         }
         lastLevel = pcmLevel(bytes);
-        pcmSink?.(bytes);
+        pcmSink?.(bytes, frame.source);
       }),
     );
     await deliverer.sweep();

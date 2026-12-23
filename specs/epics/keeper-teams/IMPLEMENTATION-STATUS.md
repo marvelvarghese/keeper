@@ -399,7 +399,7 @@ Kept as they are:
 
 ## KT-7 — as built
 
-- Migration `570_identity_scim`: `identity_scim_tokens` (hashed) and
+- Migration `710_identity_scim`: `identity_scim_tokens` (hashed) and
   `identity_scim_users` (whom each workspace's provider looks after). Groups
   use `membership_groups.scim_id`, there since KT-4.
 - Edge: `src/scim-facade.ts`, before anything else is routed, without CORS.
