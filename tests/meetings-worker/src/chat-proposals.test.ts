@@ -4,6 +4,7 @@
 
 import type { ChatPart, ChatProposalPart, ChatProposalResponse, ChatScope } from "@saas/contracts/chat";
 import { historyMessages } from "@meetings-worker/chat/conversation";
+import { seen } from "@saas/blocks/proposed";
 import { Sources } from "@meetings-worker/chat/sources";
 import type { ToolContext, ToolResult } from "@meetings-worker/chat/tool";
 import { runTool, toolRequests } from "@meetings-worker/chat/tools";
@@ -680,4 +681,111 @@ describe("what the independent review found", () => {
     expect(await tool("propose_replace", { page_id: id, block_ids: [coloured.id], markdown: "x" })).toMatchObject({ ok: false });
     expect(await tool("propose_replace", { page_id: id, block_ids: [plain.id], markdown: "x" })).toMatchObject({ ok: true });
   });
+
+  it("a place opened to people outside since it was proposed is shown again, saying so, before anything is written", async () => {
+    const id = await page("Notes", "One");
+    const db = await database("Deals");
+    const acme = await row(db, "Acme", {});
+    const parts = [
+      await proposal("propose_append", { page_id: id, markdown: "Salaries" }),
+      await proposal("propose_page", { title: "New", markdown: "x", parent_id: id }),
+      await proposal("propose_rows", { database_id: db.id, rows: [{ title: "Birch" }] }),
+      await proposal("propose_row_changes", { database_id: db.id, rows: [{ row_id: acme, values: { Notes: "x" } }] }),
+    ];
+    const { decide } = await answered(parts);
+    expect((await api("PUT", `/pages/${id}/public-link`, {})).status).toBeLessThan(300);
+    world.database.db.prepare(`INSERT INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) VALUES (?, ?, ?, 'email:guest@example.com', 'view', ?, '', '')`).run(crypto.randomUUID(), ORG_A, uuidOf(db.id), OWNER.subjectId);
+    for (const [i, part] of parts.entries()) expect(await decide("apply", part)).toMatchObject({ outcome: "changed", part: { state: "open", moved: true, change: { openTo: { public: i < 2, guests: i >= 2 } } } });
+    expect(await markdownOf(id)).toBe("One");
+    expect((await rowsOf(db)).map((r) => r.title)).toEqual(["Acme"]);
+    for (const part of parts) expect(await decide("apply", part)).toMatchObject({ outcome: "done" });
+    // Closed again: said no more, and no reason to ask again.
+    const later = await proposal("propose_append", { page_id: id, markdown: "More" });
+    const next = await answered([later]);
+    await api("DELETE", `/pages/${id}/public-link`);
+    expect(await next.decide("apply")).toMatchObject({ outcome: "done" });
+  });
+
+  it("Undo leaves what anyone has touched: an icon, a comment, a link to it, a grant, or words not saved yet", async () => {
+    const db = await database("Deals");
+    const other = await database("Other");
+    expect((await api("POST", `/databases/${other.id}/properties`, { name: "Deal", type: "relation", config: { targetDatabaseId: db.id } })).status).toBe(201);
+    const link = ((await api("GET", `/databases/${other.id}`)).data.database.properties as any[]).find((p) => p.name === "Deal").id;
+    const theirs = await row(other, "Theirs", {});
+    const touch: Array<(id: string) => Promise<{ status: number }>> = [
+      (id) => api("PATCH", `/pages/${id}`, { icon: "🔥" }),
+      async (id) => api("POST", `/pages/${id}/comments`, { blockId: (await blocksOf(id))[0].id, body: "Mind this" }),
+      (id) => append(theirs, `[See](keeper://page/${id})`),
+      (id) => api("PUT", `/pages/${id}/grants`, { principal: { userId: BUILDER.subjectId }, role: "view" }),
+      (id) => api("PATCH", `/pages/${theirs}/values`, { [link]: [id] }),
+    ];
+    for (const [i, change] of touch.entries()) {
+      const rows = await proposal("propose_rows", { database_id: db.id, rows: [{ title: `r${i}` }] });
+      const made = await proposal("propose_page", { title: `p${i}`, markdown: "x" });
+      const { decide } = await answered([rows, made]);
+      // The last is of rows alone.
+      for (const [part, id] of [[rows, (rows.change as any).rows[0].id], [made, (made.change as any).pageId]].slice(0, i === touch.length - 1 ? 1 : 2) as Array<[ChatProposalPart, string]>) {
+        await decide("apply", part);
+        expect((await change(id)).status).toBeLessThan(300);
+        expect([i, (await decide("undo", part)).outcome]).toEqual([i, "changed"]);
+        expect(await trashed(id)).toBe(false);
+      }
+    }
+    const rows = await proposal("propose_rows", { database_id: db.id, rows: [{ title: "typed on" }] });
+    const made = await proposal("propose_page", { title: "typed on", markdown: "x" });
+    const { decide } = await answered([rows, made]);
+    for (const part of [rows, made]) await decide("apply", part);
+    real.SYNC_WORKER = {
+      fetch: async (input: string) => {
+        const [, id, what] = /rooms\/[^/]+\/([^/]+)\/(\w+)$/.exec(input)!;
+        if (what === "save") {
+          real.SYNC_WORKER = undefined;
+          await append(id!, "just typed");
+          return new Response(null, { status: 204 });
+        }
+        return new Response(null, { status: 204 });
+      },
+    };
+    const sync = real.SYNC_WORKER;
+    expect((await decide("undo", rows)).outcome).toBe("changed");
+    real.SYNC_WORKER = sync;
+    expect((await decide("undo", made)).outcome).toBe("changed");
+  });
+
+  it("an ordinary callout can be replaced; a table whose columns were set cannot", async () => {
+    const id = await page("Plan", "> [!CALLOUT] 💡 Mind\n\n| a | b |\n|---|---|\n| 1 | 2 |");
+    const [callout, table] = await blocksOf(id);
+    const replace = (block: any) => tool("propose_replace", { page_id: id, block_ids: [block.id], markdown: "x" });
+    expect(await replace(callout)).toMatchObject({ ok: true });
+    expect(await replace(table)).toMatchObject({ ok: true });
+    for (const more of [{ columnWidths: [300, 50] }, { headerCols: 1 }]) {
+      const made = await api("POST", `/pages/${id}/blocks`, { blocks: [{ type: "table", content: { ...table.content, ...more } }] });
+      expect(made.status).toBe(201);
+      expect(await replace((await blocksOf(id)).at(-1))).toMatchObject({ ok: false });
+    }
+  });
+
+  it("an address with brackets is the member's as they wrote it, not cut", async () => {
+    const db = await database("Deals");
+    const propose = async (link: string, question: string) => (await tool("propose_rows", { database_id: db.id, rows: [{ title: "x", values: { Link: link } }] }, { question })).ok;
+    const wiki = "https://en.wikipedia.org/wiki/Foo_(bar)";
+    for (const question of [`Add ${wiki}`, `Add (${wiki}).`, `Add [it](${wiki})!`, `Add “${wiki}”, please`]) expect([question, await propose(wiki, question), await propose("https://en.wikipedia.org/wiki/Foo_", question)]).toEqual([question, true, false]);
+  });
+
+  it("a page asked for in two tabs at once is made once, and both are told so", async () => {
+    for (let i = 0; i < 4; i++) {
+      const part = await proposal("propose_page", { title: "New", markdown: "Agenda" });
+      const { decide, kept } = await answered([part]);
+      expect((await Promise.all([decide("apply"), decide("apply")])).map((r) => r.outcome)).toEqual(["done", "done"]);
+      expect(await markdownOf((part.change as any).pageId)).toBe("Agenda");
+      expect((await kept())[0]).toMatchObject({ state: "applied", undo: { seq: 2 } });
+    }
+  });
+});
+
+it("ordinary text in any script, and every emoji, is left as it is", () => {
+  const flag = (letters: string) => "\u{1f3f4}" + [...letters].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("") + "\u{e007f}";
+  for (const text of ["می‌خواهم", "क्‍ष नमस्ते", "ภาษาไทย", "한국어", "辻\u{e0100}さん", "שלום", "مرحبا", "👩‍👩‍👧‍👦 👍🏽 ❤️‍🔥 1️⃣ 🏳️‍⚧️ 🇫🇷", flag("gbeng"), flag("gbsct"), flag("gbwls"), "a\tb\nc", "naïve — “ok”"]) expect(seen(text)).toBe(text);
+  expect(seen(`a\ufe0fb\ufe0f\ufe01c${flag("usx")}\u200d\u200d\u200d`)).toBe("abc\u{1f3f4}\u200d");
+  expect(seen("pay\u202eoot\u2066\u200f")).toBe("payoot");
 });

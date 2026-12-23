@@ -139,23 +139,27 @@ and Apply sends only its id.
   A page's live room is asked to save what is being typed first. Rows are shown
   again too when a column or an option is called something else by now.
 - **Undo** is held to the same: it restores the version before, puts the values
-  back, or puts what was added in the trash while it is exactly as it was added,
-  with no page under it. Else it refuses.
+  back, or puts what was added in the trash while nobody has touched it: written on
+  it, commented, linked to it, shared it, or put a page under it. Else it refuses.
 - **Again is safe.** Blocks, pages and rows have their ids from the proposal, so
   one applied twice, or after a lost answer, is there once.
 - **What can be written** is a closed set of blocks: words and their look
   (`@saas/blocks/proposed`). A link becomes its words, a diagram stays code, and
   characters that cannot be seen are taken out. A web address goes into a
   property only when the member's question has that very address, and a person only
-  if a member. The card says when a public link or a guest can open the place.
+  if a member. The card says when a public link or a guest can open the place, and it
+  is shown again when that became so after it was proposed.
 
 **The independent review** (2026-12-23) found no write without a click and no way
 past access. It did find that a proposed code block could be drawn as a diagram the
 member was not shown; that Undo could take away what others had written since, after a
 lost answer or under a new row; that a change someone else had made could be taken
 for the chat's own and undone; a new page that could stay empty; part of an address
-passing for the member's; and text written that the card could not show. Each is
-fixed, with a test.
+passing for the member's; and text written that the card could not show. Its second
+round found the same of a place made public after the proposal, and of comments,
+icons and links on what Undo took away. All are fixed, with tests. Left as they are:
+rows half added after an error have no Undo until Apply is sent again and finishes,
+and a colleague's words that have not reached the page's room yet are not seen.
 
 ## Departures from the design
 

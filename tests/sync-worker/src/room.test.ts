@@ -391,6 +391,11 @@ describe("KH-4: saved when asked", () => {
     world.pages.failWith = 503;
     expect((await save(world)).status).toBe(503);
     expect(world.state.storage.pendingCount()).toBe(1);
+    // However often it is asked, the room's own next save stays when it was.
+    const due = world.state.storage.alarm;
+    for (let i = 0; i < 4; i++) await save(world);
+    expect(world.state.storage.alarm).toBe(due);
+    expect(due).toBeLessThanOrEqual(world.time.now + FLUSH_DELAY_MS);
     world.pages.failWith = null;
     expect((await save(world)).status).toBe(204);
     expect(world.pages.saves.length).toBeGreaterThan(0);

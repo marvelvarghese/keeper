@@ -10,8 +10,8 @@
 // what is left. All is checked before the first of them is written.
 
 import { COMPUTED_PROPERTY_TYPES, type PropertyValue } from "@saas/contracts/databases";
-import { isClientPageId, PAGE_JSON_BODY_MAX_BYTES, ROW_CHANGES_MAX, type RowChangesResponse } from "@saas/contracts/pages";
-import { executeBatch, type SqlExecutor, type SqlStatement } from "@saas/db/d1";
+import { isClientPageId, PAGE_JSON_BODY_MAX_BYTES, ROW_CHANGES_MAX, type PageOutsiders, type RowChangesResponse } from "@saas/contracts/pages";
+import { executeBatch, type SqlStatement } from "@saas/db/d1";
 import { createDatabasesRepository, type ValueWrite } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import { createSharingRepository, type Page, type PagesRepository } from "@saas/db/pages";
@@ -25,6 +25,8 @@ import { successResponse, validationError } from "../http.js";
 import { pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
 import { handleCreateRow, readValues, requireDatabaseAccess } from "./databases.js";
 import { handleDeletePage } from "./pages.js";
+import { roomSaved } from "../room-broadcast.js";
+import { untouched } from "./untouched.js";
 import { appendRowUpdated, changedValues, readJsonBody, unavailable, type RouteContext } from "./shared.js";
 
 const BODY_MAX_BYTES = 524_288;
@@ -52,7 +54,7 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
   if (actor.via !== CALLER || actor.subjectType !== "user") return denied(requestId);
   const read = await readJsonBody(request, BODY_MAX_BYTES);
   if (!read.ok) return validationError(requestId, { body: ["Must be a JSON object"] });
-  const { databaseId: databasePublic, check, add, update, remove } = read.value;
+  const { databaseId: databasePublic, check, add, update, remove, openTo: shownTo } = read.value;
   const databaseId = typeof databasePublic === "string" ? parsePagePublicId(databasePublic) : null;
   const items = readItems(add ?? update ?? remove);
   if (!databaseId || !items || [add, update, remove].filter((v) => v !== undefined).length !== 1) {
@@ -64,6 +66,9 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
     const openTo = await createSharingRepository(executor).outsiders(orgId, databaseId);
     const answer = (outcome: RowChangesResponse["outcome"], rows: RowChangesResponse["rows"] = []) =>
       successResponse({ outcome, title: page.title, rows, openTo } satisfies RowChangesResponse, requestId);
+    // It was opened to people outside since the member was shown who reads it.
+    const was = (shownTo ?? {}) as Partial<PageOutsiders>;
+    const opened = check !== true && ((openTo.public && was.public !== true) || (openTo.guests && was.guests !== true));
     const each: RouteContext = { ...ctx, env: shareBindings(ctx.env, bindings) };
     const dbs = createDatabasesRepository(executor);
     const properties = await dbs.listProperties(orgId, databaseId);
@@ -91,6 +96,7 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
       // What adding one row takes, so that none is refused after another was added.
       if ([...items.values()].some((item) => new TextEncoder().encode(bodyOf(item)).byteLength > PAGE_JSON_BODY_MAX_BYTES)) return validationError(requestId, { add: ["A row is too long"] });
       if (check === true) return answer("checked");
+      if (opened) return answer("changed");
       for (const [id, item] of items) {
         // There already, by this same request: in the trash too, where the member put it since.
         if (found.has(id)) continue;
@@ -106,18 +112,17 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
       const live = ids.filter((id) => found.get(id)?.trashedAt === null);
       const levels = await resolveAccess(bindings, actor, orgId, live, requestId);
       if (!live.every((id) => atLeast(levels.get(id) ?? "none", "edit"))) return denied(requestId);
-      const [values, under] = [await dbs.readValues(orgId, live), await pagesUnder(executor, orgId, live)];
-      if (!values.ok) return unavailable(requestId);
+      if (!(await Promise.all(live.map((id) => roomSaved(ctx, pagePublicId(id))))).every(Boolean)) return unavailable(requestId);
+      const [values, now] = [await dbs.readValues(orgId, live), await pagesOf(repo, orgId, live)];
+      if (!values.ok || !now) return unavailable(requestId);
       for (const id of live) {
-        const doc = await repo.getPageDoc(orgId, id);
-        if (!doc.ok) return unavailable(requestId);
         const given = new Map(writes.get(id)!.map((w) => [w.property.id, w.value]));
         const asAdded =
-          found.get(id)!.title === items.get(id)!.title &&
+          now.has(id) &&
           // Its first document is all it ever had.
-          doc.value.seq <= 1 &&
+          (await untouched(repo, executor, orgId, now.get(id)!, { title: String(items.get(id)!.title), seq: 1 })) &&
           properties.value.every((p) => COMPUTED_PROPERTY_TYPES.has(p.type) || p.type === "formula" || p.type === "rollup" || same(values.value.get(id)?.get(p.id) || null, given.get(p.id) || null));
-        if (!asAdded || under) return answer("changed", live.map((row) => shown(found.get(row)!)));
+        if (!asAdded) return answer("changed", live.map((row) => shown(found.get(row)!)));
       }
       if (check === true) return answer("checked");
       for (const id of live) {
@@ -140,8 +145,9 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
     const all = ids.flatMap((id) => writes.get(id)!.map((write) => ({ id, write })));
     // Written already: by this request the first time it was sent, or by someone else.
     if (all.every(({ id, write }) => same(now(id, write), write.value))) return answer("already", rows);
-    const was = (id: Uuid, write: ValueWrite): unknown => (items.get(id)!.was as Record<string, unknown> | undefined)?.[propertyPublicId(write.property.id)] ?? null;
-    if (!all.every(({ id, write }) => same(now(id, write), was(id, write)))) return answer("changed", rows);
+    if (opened) return answer("changed", rows);
+    const given = (id: Uuid, write: ValueWrite): unknown => (items.get(id)!.was as Record<string, unknown> | undefined)?.[propertyPublicId(write.property.id)] ?? null;
+    if (!all.every(({ id, write }) => same(now(id, write), given(id, write)))) return answer("changed", rows);
 
     const at = new Date().toISOString();
     const by = effectiveActorId(actor);
@@ -160,7 +166,7 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
       }
       await executeBatch(executor, [
         // First of all: each row's time is NULL, which stops the batch, when the row or a value is no longer as shown.
-        ...ids.map((id) => unchanged(orgId, databaseId, id, writes.get(id)!.map((w) => [w.property.id, was(id, w)]), at, by)),
+        ...ids.map((id) => unchanged(orgId, databaseId, id, writes.get(id)!.map((w) => [w.property.id, given(id, w)]), at, by)),
         ...statements,
         ...computed,
         // KU-4: last, so their conditions read the values above.
@@ -169,7 +175,7 @@ export async function handleRowChanges(ctx: RouteContext): Promise<Response> {
     } catch {
       const [after, values] = [await pagesOf(repo, orgId, ids), await dbs.readValues(orgId, ids)];
       if (!after || !values.ok) return unavailable(requestId);
-      const moved = all.some(({ id, write }) => !same(values.value.get(id)?.get(write.property.id), was(id, write)));
+      const moved = all.some(({ id, write }) => !same(values.value.get(id)?.get(write.property.id), given(id, write)));
       if (!moved) return unavailable(requestId);
       return answer("changed", ids.map((id) => shown(after.get(id) ?? found.get(id)!, Object.fromEntries(writes.get(id)!.map((w) => [propertyPublicId(w.property.id), values.value.get(id)?.get(w.property.id) ?? null])))));
     }
@@ -193,12 +199,6 @@ async function pagesOf(repo: PagesRepository, orgId: Uuid, ids: readonly Uuid[])
 }
 
 const bodyOf = (item: Item): string => JSON.stringify({ title: item.title, values: item.values });
-
-/** Whether there is a live page under any of these. */
-async function pagesUnder(executor: SqlExecutor, orgId: Uuid, ids: readonly Uuid[]): Promise<boolean> {
-  const found = await executor.execute(`SELECT 1 FROM kp_pages WHERE org_id = $1 AND trashed_at IS NULL AND parent_id IN (SELECT value FROM json_each($2)) LIMIT 1`, [orgId, JSON.stringify(ids)]);
-  return found.rows.length > 0;
-}
 
 /** The refusal, or null once the row is there. */
 async function addRow(ctx: RouteContext, repo: PagesRepository, databaseId: Uuid, id: Uuid, body: string): Promise<Response | null> {

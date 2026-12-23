@@ -658,26 +658,29 @@ export class PageRoom {
   }
 
 
-  /** Whether everything typed before now is saved. A save under way may have started before the last of it, so there may be a second. */
+  /** Whether everything typed before now is saved. A save under way may have started before the last of it, so it is asked again. */
   private async saveNow(): Promise<boolean> {
     const last = (await this.ctx.storage.get<number>(SEQ_KEY)) ?? 0;
-    for (let i = 0; i < 2; i++) {
-      await this.flush();
+    for (let i = 0; i < 3; i++) {
+      const underWay = this.flushing !== null;
+      await this.flush(true);
       const [first] = (await this.ctx.storage.list({ prefix: PENDING_PREFIX, limit: 1 })).keys();
       if (first === undefined || first > pendingKey(last)) return true;
+      if (!underWay) return false;
     }
     return false;
   }
 
   /** Saves every pending update, each person's merged into one write made as them. */
-  private flush(): Promise<void> {
-    this.flushing ??= this.flushOnce().finally(() => {
+  private flush(asked = false): Promise<void> {
+    this.flushing ??= this.flushOnce(asked).finally(() => {
       this.flushing = null;
     });
     return this.flushing;
   }
 
-  private async flushOnce(): Promise<void> {
+  /** `asked`: by someone waiting for it. When it fails, the room's own next try stays when it was. */
+  private async flushOnce(asked: boolean): Promise<void> {
     const rows = await this.ctx.storage.list<PendingRow>({ prefix: PENDING_PREFIX });
     if (rows.size === 0) {
       await this.ctx.storage.delete(BACKOFF_KEY);
@@ -729,6 +732,10 @@ export class PageRoom {
       }
     }
 
+    if (retry && asked) {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(this.rt.now() + FLUSH_DELAY_MS);
+      return;
+    }
     if (retry) {
       const attempt = ((await this.ctx.storage.get<number>(BACKOFF_KEY)) ?? 0) + 1;
       await this.ctx.storage.put(BACKOFF_KEY, attempt);
