@@ -22,12 +22,22 @@ export const LINK_LEFT_OUT = "(link left out)";
 // page's own scheme (`//host.name`).
 const ADDRESS_RE = /(?:[a-z][a-z0-9+.-]{0,20}:\/\/|www\.|(?:https?|ftp|mailto|xmpp):(?=\S)|(?<![^\s"'=(<])\/\/(?=[\w-]+\.))[^\s<>"'`)\]“”‘’«»]*/gi;
 const PASSES = 12;
-// The parser's time grows with the square of these, and of containers opened on one line.
+// The parser takes time by the square of what it is given, for many texts and
+// not only strange ones, so a long text goes to it in pieces. What is slow at a
+// piece's length too is not given to it.
+const PIECE = 4_000;
+/** A block that cannot be cut, such as a table. */
+const PIECE_MAX = 8_000;
+const LINES_MAX = 1_000;
 const MARKS_RE = /[[\]*_~<!`&\\]/g;
 const MARKS_MAX = 4_000;
-const OPENERS_RE = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))+/gm;
+/** What may end a sentence after an address. */
+const RUN_RE = /(?:[.,:;!?'"*_~)\]<]|&[a-z]*){200}/i;
+/** Lists and quotes opened on one line. */
+const OPENERS_RE = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))+/;
 const OPENER_RE = />|[-*+]|\d+[.)]/g;
 const OPENERS_MAX = 20;
+const RULE_RE = /^(?:-+|\*+|_+)$/;
 
 /** Addresses in plain words taken out. An e-mail address stays: it is words, and leads to no page. */
 export function withoutAddresses(text: string): string {
@@ -55,8 +65,14 @@ const extensions = gfmFromMarkdown().map((extension) => ({ ...extension, transfo
 /** Throws for what the parser would nest too deep in, or take seconds over. */
 function parse(markdown: string): Root {
   assertSafeMarkdownInput(markdown);
-  if ((markdown.match(MARKS_RE)?.length ?? 0) > MARKS_MAX) throw new Error("too many marks");
-  for (const [openers] of markdown.matchAll(OPENERS_RE)) if (openers.match(OPENER_RE)!.length > OPENERS_MAX) throw new Error("nested too deep");
+  if (markdown.length > PIECE_MAX + 100 || (markdown.match(MARKS_RE)?.length ?? 0) > MARKS_MAX || RUN_RE.test(markdown)) throw new Error("too much to parse");
+  const lines = markdown.split(/\r\n?|\n/);
+  if (lines.length > LINES_MAX) throw new Error("too many lines");
+  for (const line of lines) {
+    const openers = OPENERS_RE.exec(line)?.[0].match(OPENER_RE)?.length ?? 0;
+    // `- - -` is a line across, however long.
+    if (openers > OPENERS_MAX && !RULE_RE.test(line.replace(/[ \t]/g, ""))) throw new Error("nested too deep");
+  }
   return fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: extensions });
 }
 
@@ -140,11 +156,111 @@ function editsOf(root: Root, source: string): Edit[] {
   return edits.filter((edit) => source.slice(edit.from, edit.to) !== edit.text).sort((a, b) => a.from - b.from);
 }
 
-export function withoutLinks(markdown: string): string {
+function codeIn(root: Root): Array<[number, number]> {
+  const code: Array<[number, number]> = [];
+  const visit = (node: Nodes): void => {
+    if (node.type === "code" || node.type === "inlineCode") {
+      const from = node.position?.start.offset;
+      const to = node.position?.end.offset;
+      if (from !== undefined && to !== undefined) code.push([from, to]);
+    } else if ("children" in node) for (const child of (node as Parents).children) visit(child);
+  };
+  visit(root);
+  return code;
+}
+
+function changed(source: string, code: ReadonlyArray<[number, number]>, change: (text: string) => string): string {
+  let out = "";
+  let at = 0;
+  for (const [from, to] of code) {
+    out += change(source.slice(at, from)) + source.slice(from, to);
+    at = to;
+  }
+  return out + change(source.slice(at));
+}
+
+const ITEM_RE = /^[-*+] /;
+
+/**
+ * A text in pieces of about PIECE characters that together are the text, cut
+ * where a block ends: before a line at the margin that follows an empty one,
+ * and before a list's item. Not inside a fence, as far as can be told by
+ * looking: `closed` makes sure.
+ */
+function pieces(markdown: string): string[] {
+  if (markdown.length <= PIECE) return [markdown];
+  const out: string[] = [];
+  let block = "";
+  let fence = "";
+  let empty = false;
+  const keep = (): void => {
+    const last = out.length - 1;
+    if (last >= 0 && out[last]!.length + block.length <= PIECE) out[last] += block;
+    else out.push(block);
+    block = "";
+  };
+  for (const line of markdown.split(/(?<=\n)/)) {
+    if (!fence && block && (empty ? /^\S/.test(line) : ITEM_RE.test(line))) keep();
+    block += line;
+    empty = line.trim() === "";
+    const mark = /^[ \t]*(?:[-*+][ \t]+)?(```|~~~)/.exec(line)?.[1];
+    if (mark) fence = fence ? (mark === fence ? "" : fence) : mark;
+  }
+  if (block) keep();
+  return out;
+}
+
+/** Whether what comes after `text` starts a block of its own, whatever is in `text`. */
+function closed(text: string, next: string): boolean {
   try {
-    let source = markdown;
+    const last = parse(`${text}${ITEM_RE.test(next) ? next.slice(0, 2) : ""}zz`).children.at(-1);
+    const block = last?.type === "list" ? last.children.at(-1) : last;
+    return (last?.type === "list" || last?.type === "paragraph") && block?.position?.start.offset === text.length;
+  } catch {
+    return false;
+  }
+}
+
+/** `markdown` with `change` made to all of it but its code, where nothing is a citation. */
+export function outsideCode(markdown: string, change: (text: string) => string): string {
+  return pieces(markdown)
+    .map((piece) => {
+      try {
+        return changed(piece, codeIn(parse(piece)), change);
+      } catch {
+        // Read as no Markdown, as below: then none of it is code.
+        return change(piece);
+      }
+    })
+    .join("");
+}
+
+type Change = (text: string) => string;
+
+/** One piece as plain words. */
+function flat(piece: string, change: Change): string {
+  let text = piece;
+  for (let pass = 0; pass < PASSES; pass++) {
+    const next = change(text);
+    if (next === text) return words(text);
+    text = next;
+  }
+  return words(text.replace(/[[\]]/g, ""));
+}
+
+/** One piece with its Markdown kept, or null when it is past what is parsed. */
+function clean(piece: string, change: Change): string | null {
+  try {
+    let source = piece;
     for (let pass = 0; pass < PASSES; pass++) {
-      const edits = editsOf(parse(source), source);
+      const root = parse(source);
+      // First, so that an address it puts together goes whole.
+      const next = changed(source, codeIn(root), change);
+      if (next !== source) {
+        source = next;
+        continue;
+      }
+      const edits = editsOf(root, source);
       if (edits.length === 0) return source;
       let out = "";
       let at = 0;
@@ -156,32 +272,32 @@ export function withoutLinks(markdown: string): string {
       source = out + source.slice(at);
     }
   } catch {
-    // Past the parser's limits: read as no Markdown at all.
+    // Past the parser's limits.
   }
-  return words(markdown);
+  return null;
 }
 
-/** `markdown` with `change` made to all of it but its code, where nothing is a citation. */
-export function outsideCode(markdown: string, change: (text: string) => string): string {
-  const code: Array<[number, number]> = [];
-  const visit = (node: Nodes): void => {
-    if (node.type === "code" || node.type === "inlineCode") {
-      const from = node.position?.start.offset;
-      const to = node.position?.end.offset;
-      if (from !== undefined && to !== undefined) code.push([from, to]);
-    } else if ("children" in node) for (const child of (node as Parents).children) visit(child);
-  };
-  try {
-    visit(parse(markdown));
-  } catch {
-    // Read as no Markdown, as above: then none of it is code.
-    return change(markdown);
-  }
+/**
+ * `markdown` with nothing in it that leads anywhere. `change` is made to what
+ * is not code, again whenever that shows more: what it takes out can put a link
+ * together, and a link taken out can turn code into words. It has to leave what
+ * it wrote itself.
+ */
+export function withoutLinks(markdown: string, change: Change = (text) => text): string {
+  const all = pieces(markdown);
   let out = "";
-  let at = 0;
-  for (const [from, to] of code) {
-    out += change(markdown.slice(at, from)) + markdown.slice(from, to);
-    at = to;
+  for (const [i, piece] of all.entries()) {
+    const body = piece.trimEnd();
+    const space = piece.slice(body.length);
+    const next = all[i + 1];
+    let text = clean(body, change);
+    // Each piece was read alone, so none may run on into the next, nor go on
+    // from the one before: then the whole reads as its pieces do.
+    if (text !== null && next !== undefined && !closed(text + space, next)) text = null;
+    if (text !== null && i > 0 && /^\s/.test(text)) text = null;
+    text ??= i > 0 ? flat(body, change).trimStart() : flat(body, change);
+    if (i > 0 && !/\n[ \t\r]*\n[ \t\r]*$/.test(out.slice(-1_000)) && !ITEM_RE.test(text)) out += "\n";
+    out += text + space;
   }
-  return out + change(markdown.slice(at));
+  return out;
 }

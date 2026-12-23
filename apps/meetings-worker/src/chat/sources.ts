@@ -57,11 +57,10 @@ export function finishParts(parts: readonly ChatPart[], sources: readonly Source
     }
     return `[${found.n}]`;
   };
-  const text = (part: ChatTextPart): ChatTextPart => ({
-    type: "text",
-    // The links last: a citation taken out can put an address back together.
-    text: withoutLinks(outsideCode(part.text, (words) => words.replace(CHAT_CITATION_RE, (_all, refs: string) => refs.split(",").map(number).join("")))),
-  });
+  // Ours are told from what the model wrote, until the end, by a moment nobody can write ahead.
+  const ours = `@${100_000_000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 900_000_000)}]`;
+  const cite = (words: string): string => words.replace(CHAT_CITATION_RE, (_all, refs: string) => refs.split(",").map(number).join("").replaceAll("]", ours));
+  const text = (part: ChatTextPart): ChatTextPart => ({ type: "text", text: withoutLinks(part.text, cite).replaceAll(ours, "]") });
   return [...parts.map((part) => (part.type === "text" ? text(part) : part)), ...cited];
 }
 

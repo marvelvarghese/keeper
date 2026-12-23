@@ -88,7 +88,7 @@ export const queryDatabase: Tool = {
         const keys = input.properties;
         if (!Array.isArray(keys) || !keys.every((k) => typeof k === "string")) return refused("properties must be a list of names");
         // The row's title is always there.
-        const chosen = new Set((keys as string[]).filter((k) => !/^(?:name|title)$/i.test(k.trim())).map((k) => propertyByKey(database, k)));
+        const chosen = new Set((keys as string[]).filter((k) => !isTitle(database, k)).map((k) => propertyByKey(database, k)));
         if (keys.length > 0) columns = database.properties.filter((p) => chosen.has(p));
       }
       if (input.filter && Object.keys(input.filter as object).length > 0) request.filter = resolveFilter(database, input.filter);
@@ -119,22 +119,24 @@ export const queryDatabase: Tool = {
     const table = [`| ${["", "Row id", "Name", ...columns.map((p) => show(p.name))].join(" | ")} |`, `|${"---|".repeat(columns.length + 3)}`];
     let size = 0;
     let shown = 0;
-    const shortened = new Set<string>();
+    let shortened = false;
     for (const row of rows) {
-      const values = columns.map((p) => show(valueText(p, row, names, found.value), full ? RESULT_MAX : CELL_MAX));
+      const whole = full ? RESULT_MAX : CELL_MAX;
+      const values = [show(row.title || "Untitled", whole), ...columns.map((p) => show(valueText(p, row, names, found.value), whole))];
       const max = full ? shareOf(values, RESULT_MAX) : RESULT_MAX;
-      const fitted = values.map((value, i) => {
+      const fitted = values.map((value) => {
         if (value.length <= max) return value;
-        shortened.add(columns[i]!.name);
+        shortened = true;
         return `${value.slice(0, max)}…`;
       });
-      const text = [row.id, show(row.title || "Untitled"), ...fitted].join(" | ");
+      const text = [row.id, ...fitted].join(" | ");
       size += text.length;
       if (size > RESULT_MAX && shown > 0) break;
       table.push(`| [${ctx.sources.add({ kind: "row", pageId: row.id, title: row.title })}] | ${text} |`);
       shown += 1;
     }
-    const short = shortened.size > 0 ? `\nToo long together, so cut, ending in …: ${[...shortened].map((name) => line(name, 80)).join(", ")}. Ask for one of them alone in properties to read it whole.` : "";
+    // Which ones is seen in the table: a property's name is not for outside the tags.
+    const short = shortened ? "\nThese values are too long together: those that end in … are cut. Ask for one property alone in properties to read it whole." : "";
     const cut = shown < rows.length ? `\nOnly the first ${shown} of these rows fit: filter for fewer.` : "";
     const more = nextCursor && !cut ? `\nMore rows: the same call with cursor "${nextCursor}".` : "";
     return { ok: true, label, content: `${head}\n${asData({ database: database.id, title: database.title || "Untitled" }, table.join("\n"))}${short}${cut}${more}` };
@@ -153,6 +155,12 @@ function shareOf(values: readonly string[], room: number): number {
   return room;
 }
 
+/** The row's title, which is always there, unless a property has that name. */
+function isTitle(database: PublicDatabase, key: string): boolean {
+  const name = key.trim().toLowerCase();
+  return (name === "name" || name === "title") && !database.properties.some((p) => p.name.toLowerCase() === name);
+}
+
 type Property = PublicDatabase["properties"][number];
 const PEOPLE = new Set(["person", "created_by"]);
 
@@ -163,6 +171,8 @@ function valueText(property: Property, row: PublicRow, names: ReadonlyMap<string
     // A cell holds the first links only, less those the member cannot open: both are said. What else is missing of the first is in the trash.
     const shown = ids(value);
     const { total = shown.length, hidden = 0 } = row.relations?.[property.id] ?? {};
+    // None at all: they could not be read just now, or are all in the trash.
+    if (total > 0 && shown.length + hidden === 0) return `${total} linked, not shown`;
     const more = total - RELATION_LIMITS.shownPerCell;
     return [...shown.map((id) => found.related?.[id]?.title || id), ...(hidden > 0 ? [`${hidden} without access`] : []), ...(more > 0 ? [`and ${more} more`] : [])].join(", ");
   }

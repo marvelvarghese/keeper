@@ -73,7 +73,7 @@ const HOSTILE = [
 ];
 
 // What the parser is not given: nested too deep, too long, or with too many marks.
-const TOO_MUCH = [">".repeat(22) + " a\n\n", "\n".repeat(4_001), "1. ".repeat(30) + "a\n\n", "*_".repeat(2_001) + "\n\n"];
+const TOO_MUCH = [">".repeat(22) + " a\n\n", "\n".repeat(4_001), "1. ".repeat(30) + "a\n\n", "*_".repeat(2_001) + "\n\n", "http://a/" + ".".repeat(200) + "\n\n"];
 test.each(TOO_MUCH.map((start, i) => [i, start] as const))("nothing leads anywhere in what is not parsed (%i)", (_i, start) => {
   for (const text of HOSTILE) expect(leads(withoutLinks(start + text).slice(-1_000))).toEqual([]);
   expect(withoutLinks(`${start}It is late [3], [4@1:20].`)).toMatch(/It is late \[3\], \[4@1:20\]\.$/);
@@ -120,18 +120,50 @@ test("a line shaped like a definition keeps its words", () => {
   expect(withoutLinks("“see https://a.example/x”")).toBe("“see (link left out)”");
 });
 
+test("a long text is cleaned in pieces that read as they did together", () => {
+  const long = [
+    "# Tasks",
+    ...Array.from({ length: 300 }, (_, i) => `- **Task_${i}** is *late* and owned by \`usr_${i}\` [1]\n  - and [ ] more`),
+    "",
+    "```ts\nconst a = b[0](c);\n\n- not a list\n\nnor a paragraph\n```",
+    "",
+    ...Array.from({ length: 60 }, (_, i) => `Paragraph ${i} of *some* length, ${"with words ".repeat(12)}\n`),
+    "| a | b |\n|---|---|\n| 1 | 2 |",
+    "",
+    "- ".repeat(30).trim(),
+  ].join("\n");
+  expect(long.length).toBeGreaterThan(20_000);
+  expect(withoutLinks(long)).toBe(long);
+  // What one piece leaves open does not change what the next one is.
+  const pad = `${"word ".repeat(790)}\n\n`;
+  for (const open of ["```\na", "~~~", "- a\n\n  ```\n  b", "<!--", "<pre>", "> ```", "[a", "`a", "\n\n[^a]: b\n\n    ```"]) {
+    for (const next of ["[x](/\\evil.example)", "```\n\n[x](/\\evil.example)\n", "text\n~~~\n[x](/\\evil.example)", "[    \\[x\\](/\\evil.example)](y)", "[99]    [x](/\\evil.example)", "[r]: /\\evil.example\n\n[r]"]) {
+      const out = withoutLinks(`${open}\n\n${pad}${next}\n\n${pad}[r]`, (text) => text.replaceAll("[99]", ""));
+      expect([open, next, leads(out)]).toEqual([open, next, []]);
+    }
+  }
+});
+
+test("what is changed outside code is changed again when that shows more", () => {
+  const cite = (text: string): string => text.replace(/\[\d\]/g, "");
+  expect(withoutLinks("Agreed `[2]`[9]`.", cite)).toBe("Agreed ```.");
+  expect(withoutLinks("[`[7]` https://a.example](https://a.example)", cite)).not.toContain("[7]");
+  expect(withoutLinks("Kept: `b[0](c)`, dropped: [4]", cite)).toBe("Kept: `b[0](c)`, dropped: ");
+});
+
 test("code is told from the words around it", () => {
   const out = outsideCode("a[0] `b[0](c)` d[0]\n\n```\ne[0]\n```\n\nf[0]", (text) => text.replaceAll("[0]", ""));
   expect(out).toBe("a `b[0](c)` d\n\n```\ne[0]\n```\n\nf");
 });
 
 test("hostile text of an answer's length costs little", () => {
-  for (const bit of ["[", "![", "]", "[a](", "](", "[x]", "[1,", "a://", " //", "<a", "<b><", "<!--", "> ", "1. ", "- ", "&#58;", "[a](https://e.example)", "*_", "a*b_", "**[a", "~~a", "|a", "`", "a\n", "\\"]) {
-    for (const length of [4_000, 64_000]) {
+  for (const bit of ["[", "![", "]", "[a](", "](", "[x]", "[1,", "a://", " //", "<a", "<b><", "<!--", "> ", "1. ", "- ", "&#58;", "[a](https://e.example)", "*_", "a*b_", "**[a", "~~a", "|a", "`", "a\n", "\\", "- - - a\n", "a\r", "x@b.c ", "  a", "[a]: b\n\n"]) {
+    // After an open bracket or an address each word costs more.
+    for (const [start, length] of [["", 4_000], ["", 64_000], ["[", 64_000], ["http://a/", 64_000]] as const) {
       const started = performance.now();
-      withoutLinks(bit.repeat(length / bit.length));
+      withoutLinks(`${start}${bit.repeat(length / bit.length)}a`);
       // A few hundred milliseconds here: the room is for a busy machine.
-      expect([bit, length, performance.now() - started < 5_000]).toEqual([bit, length, true]);
+      expect([start, bit, length, performance.now() - started < 8_000]).toEqual([start, bit, length, true]);
     }
   }
-}, 60_000);
+}, 300_000);

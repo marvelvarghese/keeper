@@ -359,6 +359,12 @@ describe("the answer as it is kept", () => {
     expect(textOf("`b[0](c)` and `a[3]`, says [3]")).toBe("`b[0](c)` and `a[3]`, says [1]");
   });
 
+  it("has a source for every number in it, those that were code while it was written too", () => {
+    expect(textOf("It is agreed `[2]`[9]`.")).not.toContain("[2]");
+    expect(textOf("[`[77]` https://a.example](https://a.example)")).not.toContain("[77]");
+    expect(textOf("[3]: Roadmap")).toBe("[1]\\: Roadmap");
+  });
+
   it("cuts titles, so that a long run fits where it is stored", () => {
     const many = new Sources();
     for (let i = 0; i < 1_800; i++) many.add({ kind: "row", pageId: `pg_${i}`, title: "\u6f22".repeat(2_000) });
@@ -416,13 +422,22 @@ describe("what the review of KH-2 found", () => {
     const all = (await call(BUILDER, "query_database", { database_id: db.id, full: true })).content;
     expect(all.length).toBeLessThan(45_000);
     expect(all).toContain("| short |");
-    expect(all).toMatch(/so cut, ending in …: Text 0, Text 1,/);
+    expect(all).toMatch(/<\/keeper-data>\nThese values are too long together/);
+    // A property's name is what someone wrote: it stays inside the tags.
+    expect(all.split("</keeper-data>")[1]).not.toContain("Text 0");
     const text = `${"word ".repeat(1_990)}the end`;
     expect((await api("PATCH", `/pages/${await row(db, "Beta", {})}/values`, { [db.props["Text 3"]!.id]: text })).status).toBe(200);
     const one = (await call(BUILDER, "query_database", { database_id: db.id, full: true, properties: ["text 3"], filter: { property: "Name", op: "equals", value: "Beta" } })).content;
     expect(one).toContain(text);
     expect(one).not.toContain("Text 4");
     expect(one).not.toContain("so cut");
+    const title = "Long title ".repeat(80).trim();
+    await row(db, title, {});
+    expect((await call(BUILDER, "query_database", { database_id: db.id, full: true, properties: ["Name"], filter: { property: "Name", op: "starts_with", value: "Long" } })).content).toContain(`${title} |`);
+    // A property may have the title's name.
+    const named = await api("POST", `/databases/${db.id}/properties`, { name: "Title", type: "text" });
+    expect(named.status).toBe(201);
+    expect((await call(BUILDER, "query_database", { database_id: db.id, properties: ["title"] })).content).toContain("| Row id | Name | Title |");
     expect((await call(BUILDER, "query_database", { database_id: db.id, properties: ["Nope"] })).content).toContain("is not a property");
     expect((await call(BUILDER, "query_database", { database_id: db.id, properties: "Notes" })).content).toContain("properties must be");
   });
