@@ -183,6 +183,8 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
                   slug={workspace.slug}
                   pageId={pageId}
                   onFollow={onFollow}
+                  canDecide={online}
+                  onDecide={chat.decide}
                   retry={i === chat.messages.length - 1 && chat.messages[i - 1] && !busy && canAsk ? () => void send(textOf(chat.messages[i - 1]!)) : null}
                 />
               ),

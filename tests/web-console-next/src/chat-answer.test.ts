@@ -12,6 +12,8 @@ const draw = (text: string, more: Partial<PublicChatMessage> = {}, others: ChatP
       pageId: null,
       onFollow: () => undefined,
       retry: null,
+      canDecide: true,
+      onDecide: () => Promise.resolve(null),
     }),
   );
 const source: ChatPart = { type: "source", n: 1, kind: "page", pageId: PAGE, title: "Plan", blockId: "b1" };
@@ -41,4 +43,20 @@ describe("an answer as it is drawn (KH-3)", () => {
     expect(draw("", { status: "failed", error: "interrupted" })).toContain("Something went wrong");
     expect(draw("Nothing about that.", {}, [{ type: "tool", id: "t", name: "search_pages", label: "Searching", status: "done" }])).toContain("No sources found");
   });
+});
+
+it("a proposal is drawn as what would be written, with no link but to what it changes, and Apply once the answer is over", () => {
+  const change = {
+    kind: "append", pageId: "pg_" + "a".repeat(32), title: "Plan", seq: 1,
+    blocks: [{ type: "paragraph", props: {}, content: [{ type: "text", text: "See https://evil.example <img src=x>", styles: { bold: true } }], children: [] }, { type: "checkListItem", props: { checked: true }, content: [{ type: "text", text: "Call", styles: {} }], children: [] }],
+  } as const;
+  const part = { type: "proposal", id: "p1", state: "open", change } as unknown as ChatPart;
+  const html = draw("Here.", {}, [part]);
+  expect(html.match(/<a [^>]*href="[^"]*"/g)).toEqual([expect.stringContaining(`/w/acme/p/${change.pageId}`)]);
+  expect(html).toContain("See https://evil.example &lt;img src=x&gt;");
+  expect(html).not.toContain("<img");
+  expect(html).toMatch(/<button(?![^>]* disabled="")[^>]*>Apply/);
+  expect(draw("Here.", { status: "running" }, [part])).toMatch(/<button[^>]* disabled=""[^>]*>Apply/);
+  expect(draw("Here.", {}, [{ ...part, state: "applied", undo: { seq: 2 } } as unknown as ChatPart])).toContain("Undo");
+  expect(draw("Here.", {}, [{ ...part, state: "applied" } as unknown as ChatPart])).not.toContain("<button");
 });
