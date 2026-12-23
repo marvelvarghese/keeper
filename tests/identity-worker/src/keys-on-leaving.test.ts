@@ -153,6 +153,61 @@ it("nor does one whose maker was removed just before it was written", async () =
   expect(world.rows(`SELECT role FROM membership_role_assignments WHERE subject_id LIKE 'sp_%' AND revoked_at IS NULL`)).toEqual([]);
 });
 
+it("nor one of somebody who is out but was left a role", async () => {
+  world.meanwhile = { sql: /INSERT INTO identity_api_keys/, run: () => void world.rows(`UPDATE membership_organization_members SET status = 'removed' WHERE org_id = ? AND subject_id = ?`, ORG, ADMIN) };
+  expect((await ask(admin, "Deploys")).status).toBe(503);
+  expect(world.rows(`SELECT id FROM identity_api_keys`)).toEqual([]);
+});
+
+it("a role that a refused key left behind goes with them", async () => {
+  const sp = crypto.randomUUID();
+  const subject = `sp_${sp.replace(/-/g, "")}`;
+  const by = ADMIN.replace(/^usr_(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+  world.rows(`INSERT INTO identity_service_principals (id, org_id, display_name, created_by) VALUES (?, ?, 'Refused', ?)`, sp, ORG, by);
+  world.rows(`INSERT INTO membership_role_assignments (id, org_id, subject_id, subject_type, role, scope_kind) VALUES (?, ?, ?, 'service_principal', 'admin', 'organization')`, crypto.randomUUID(), ORG, subject);
+  await remove(ADMIN);
+  expect(roles({ id: "", secret: "", sp: subject })).toEqual([]);
+});
+
+describe("changing a role at the same moment", () => {
+  const change = (who: string, role: string, by = world.owner) => world.call("PATCH", org(`/members/${memberId(who)}`), by, { role });
+  const live = (who: string) => world.rows(`SELECT role FROM membership_role_assignments WHERE org_id = ? AND subject_id = ? AND revoked_at IS NULL`, ORG, who).map((r) => r.role);
+  const end = (who: string) => void world.rows(`UPDATE membership_role_assignments SET revoked_at = '2026-06-01T00:00:00.000Z' WHERE org_id = ? AND subject_id = ?`, ORG, who);
+  const updates = () => world.rows(`SELECT type FROM events_event_log WHERE type = 'membership.updated'`).length;
+
+  it("gives no role to somebody who was removed", async () => {
+    world.meanwhile = {
+      sql: /INSERT INTO membership_role_assignments/,
+      run: () => {
+        world.rows(`UPDATE membership_organization_members SET status = 'removed' WHERE org_id = ? AND subject_id = ?`, ORG, BUILDER);
+        end(BUILDER);
+      },
+    };
+    expect((await change(BUILDER, "admin")).status).toBe(404);
+    expect([live(BUILDER), updates()]).toEqual([[], 0]);
+  });
+
+  it("does not take the last owner's when the other one went first", async () => {
+    expect((await change(BUILDER, "owner")).status).toBe(200);
+    world.meanwhile = { sql: /UPDATE membership_role_assignments\s+SET revoked_at/, run: () => end(OWNER) };
+    expect((await change(BUILDER, "viewer")).status).toBe(422);
+    expect([live(BUILDER), updates()]).toEqual([["owner"], 1]);
+  });
+
+  it("does not leave them without one when it fails", async () => {
+    world.breakSql = /INSERT INTO membership_role_assignments/;
+    expect((await change(BUILDER, "viewer")).status).toBe(500);
+    world.breakSql = null;
+    expect(live(BUILDER)).toEqual(["builder"]);
+  });
+
+  it("an admin cannot take it from somebody who was just made an owner", async () => {
+    world.meanwhile = { sql: /UPDATE membership_role_assignments\s+SET revoked_at/, run: () => void world.rows(`UPDATE membership_role_assignments SET role = 'owner' WHERE org_id = ? AND subject_id = ?`, ORG, BUILDER) };
+    expect((await change(BUILDER, "viewer", admin)).status).toBeGreaterThanOrEqual(400);
+    expect(live(BUILDER)).toEqual(["owner"]);
+  });
+});
+
 it("the workspace's SCIM token goes on, or its provisioning would stop", async () => {
   const { secret } = await world.newToken(admin);
   await remove(ADMIN);

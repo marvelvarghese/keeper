@@ -93,7 +93,7 @@ five) and tells api-edge whose one is. `src/scim/users.ts` is
 - **An API key does not.** membership-worker revokes the keys somebody made,
   and those made with these, in the batch that removes them
   (`packages/db/src/membership/leave.ts`), and a key is only made while its
-  maker has a role in the workspace.
+  maker is in the workspace.
 - **A name is shown to the provider** while the person is a member or at one
   of the workspace's domains.
 - The edge keeps a session's answer for up to 30 seconds, so a session can work

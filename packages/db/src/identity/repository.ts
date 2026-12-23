@@ -595,6 +595,7 @@ export function createIdentityRepository(executor: SqlExecutor): IdentityReposit
           `INSERT INTO identity_api_keys (id, service_principal_id, org_id, key_prefix, key_hash, label, expires_at, created_by, created_at, updated_at)
            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $9
             WHERE $10 IS NULL OR EXISTS (SELECT 1 FROM membership_role_assignments WHERE org_id = $3 AND subject_id = $10 AND revoked_at IS NULL)
+              AND (substr($10, 1, 4) <> 'usr_' OR EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $3 AND subject_id = $10 AND status = 'active'))
            ON CONFLICT (id) DO NOTHING
            RETURNING id, service_principal_id, org_id, key_prefix, label, status, expires_at, last_used_at, revoked_at, revoked_by, created_by, created_at, updated_at`,
           [input.id, input.servicePrincipalId, input.orgId, input.keyPrefix, input.keyHash, input.label ?? "", input.expiresAt?.toISOString() ?? null, input.createdBy, input.createdAt.toISOString(), input.makerSubjectId ?? null],

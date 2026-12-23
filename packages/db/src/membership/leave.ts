@@ -73,10 +73,13 @@ const mayLeave = (n: number) => `${member(n)}
                        WHERE ra.org_id = $${n} AND ra.subject_id <> $${n + 1} AND ${OWNER}))`;
 const PENDING = `status = 'pending' AND revoked_at IS NULL AND accepted_at IS NULL`;
 
-/** The keys that $2 (a bare id) made in the workspace, and those made with these, revoked ones in between included. */
+/**
+ * What $2 (a bare id) made keys for in the workspace, and what was made with these keys, revoked ones in between included.
+ * CROSS JOIN: SQLite keeps this order, so each step is one look in service_principals_maker_idx.
+ */
 const MADE = `WITH RECURSIVE made (sp) AS (
-  SELECT service_principal_id FROM identity_api_keys WHERE org_id = $1 AND created_by = $2
-  UNION SELECT k.service_principal_id FROM identity_api_keys k JOIN made ON k.created_by = made.sp WHERE k.org_id = $1)`;
+  SELECT id FROM identity_service_principals WHERE org_id = $1 AND created_by = $2
+  UNION SELECT s.id FROM made CROSS JOIN identity_service_principals s ON s.org_id = $1 AND s.created_by = made.sp)`;
 
 type Row = Record<string, unknown>;
 const keyOf = (r: Row): LeavingKey => ({ id: String(r.id), label: String(r.label), prefix: String(r.key_prefix), projectId: (r.project_id as string | null) ?? null });
@@ -210,7 +213,9 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
     const late = [...(beaten ? [] : entries.slice(ENTRIES_MAX)), ...(recordKey ? ended.map(keyOf).filter((key) => !written.has(key.id)).map(recordKey) : [])];
     for (let i = 0; i < late.length; i += 25) {
       // They are out: an entry that fails here must not make it look as if they were not.
-      await executeBatch(executor, late.slice(i, i + 25).flatMap((record) => record((n) => ({ where: `$${n} = 1`, params: [1] })))).catch(() => undefined);
+      await executeBatch(executor, late.slice(i, i + 25).flatMap((record) => record((n) => ({ where: `$${n} = 1`, params: [1] })))).catch(() =>
+        console.error("[membership] Entries of a removal were not written", { memberId: was.memberId, keysRevoked: ended.map((r) => String(r.id)) }),
+      );
     }
     if (beaten) return "changed";
     if (!active) return { ok: true, value: { kind: "not_a_member", since } };

@@ -94,8 +94,11 @@ seconds, and stay revoked if they come back. A script that used one needs a new
 key; the audit log has "its maker left the workspace" for each. The SCIM tokens
 they made (Settings → Security) go on working, and with one they could let
 themselves back in: make a new one, give it to the provider, and revoke theirs.
-The same goes for the API keys of somebody who left before this was so
-(December 2026), which Settings → API keys points out.
+
+Keys of somebody who left before this was so (December 2026) still work, until
+their provider turns them off over SCIM once more. Settings → API keys points
+out those they made themselves, not those made with one of their keys: revoke
+both by hand.
 
 ## Common failures
 

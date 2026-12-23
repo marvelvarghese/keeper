@@ -183,8 +183,9 @@ the code departed from `design.md`.
   out, not refused.
 - **API keys stop working when whoever made them leaves** (the owner's
   decision, 2026-12-23), and so do the keys made with these; they stay revoked if
-  the person comes back. Keys of people who left before that are not touched:
-  Settings points them out.
+  the person comes back. Keys of people who left before that go on, until their
+  provider turns them off once more; Settings points out those they made
+  themselves.
 - **SCIM tokens go on working**: they are the workspace's, and provisioning
   must not stop with an admin. So somebody who kept one can let themselves back
   in. Settings says who made each, and when that person has left, asks for it to
@@ -490,6 +491,20 @@ The third: 3 low.
 | Low: after a sign-out that failed, the next try revoked an invitation sent in between | The removal is noted before the sign-out |
 | Low: a request that could not be read whole still changed `externalId` as it turned somebody off | It only turns them off |
 
-Not KT-7's, and listed as follow-ups: changing the role of the last two owners
-at once can still leave none (`update-member-role.ts` counts before it writes);
-a page shared with an email address stays open to that address (KS).
+Not KT-7's, and listed as a follow-up: a page shared with an email address stays
+open to that address (KS).
+
+### API keys that end with their maker
+
+After KT-7, with migration `770_identity_key_makers` (an index). An independent
+review found 1 medium and 5 low; tests are in
+`tests/identity-worker/src/keys-on-leaving.test.ts`.
+
+| Finding | What was done |
+|---|---|
+| Medium: a role changed while its member was being removed was given to them all the same, and with it they could make a key. Older than KT-7 | A role changes in one batch, and only a member's; a key needs a member too. The last two owners changed at once now leave one |
+| Low: a provider that turns somebody off again ends the keys of a person who left earlier | Kept, and said above |
+| Low: finding the keys took the square of their number, so with very many a removal could fail | By an index: see the numbers in the pull request |
+| Low: a refused key could leave a role that nothing cleared | Cleared when they leave |
+| Low: comments and docs said that keys go on working | Corrected |
+| Low: an entry that could not be written after the batch was lost in silence | Logged with the keys' ids |
