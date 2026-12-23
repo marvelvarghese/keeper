@@ -130,7 +130,7 @@ export function MeetingsScreen() {
         </div>
       </header>
 
-      {aiChat === false ? null : <AskMeetings orgId={orgId} slug={workspace.slug} />}
+      {aiChat === false ? null : <AskMeetings />}
 
       <div className="mt-4 flex flex-wrap items-center gap-2 empty:hidden">
         {!accounts.isLoading && !active && available.length > 0 ? (

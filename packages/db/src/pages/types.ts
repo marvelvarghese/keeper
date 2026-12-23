@@ -96,6 +96,8 @@ export interface CreatePageInput {
 
 /** `undefined` leaves a column alone; `null` clears a nullable one. */
 export interface UpdatePageInput {
+  /** What these held when the write was decided: if one was changed since, nothing is written, and it is a conflict. */
+  was?: { title?: string; icon?: string | null; cover?: string | null };
   title?: string;
   icon?: string | null;
   cover?: string | null;

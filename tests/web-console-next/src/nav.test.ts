@@ -20,8 +20,8 @@ describe("routes", () => {
 describe("buildSidebarNav", () => {
   const nav = buildSidebarNav("acme", { canInvite: true });
 
-  it("is New note, Search, Home, Inbox, New meeting and Meetings above the page tree, Settings and Invite members below it", () => {
-    expect(nav.top.map((i) => i.label)).toEqual(["New note", "Search", "Home", "Inbox", "New meeting", "Meetings"]);
+  it("is New note, Search, Chat (KH-3), Home, Inbox, New meeting and Meetings above the page tree, Settings and Invite members below it", () => {
+    expect(nav.top.map((i) => i.label)).toEqual(["New note", "Search", "Chat", "Home", "Inbox", "New meeting", "Meetings"]);
     expect(nav.bottom.map((i) => i.label)).toEqual(["Settings", "Invite members"]);
   });
 
@@ -35,7 +35,7 @@ describe("buildSidebarNav", () => {
 
   it("makes a new note, search, the inbox (KC-9), a new meeting, settings and inviting things the frame does", () => {
     const actions = [...nav.top, ...nav.bottom].filter((i) => i.kind === "action").map((i) => i.id);
-    expect(actions).toEqual(["note", "search", "inbox", "meeting", "settings", "invite"]);
+    expect(actions).toEqual(["note", "search", "chat", "inbox", "meeting", "settings", "invite"]);
   });
 
   it("offers Invite members only to somebody who may invite", () => {

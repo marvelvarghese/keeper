@@ -7,6 +7,8 @@ spec:
   affects:
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
+    - "default/keeper/blocks"
+    - "default/keeper/blocks-tests"
     - "default/keeper/api-edge"
     - "default/keeper/api-edge-tests"
     - "specs/epics/keeper-chat/IMPLEMENTATION-STATUS.md"
