@@ -355,7 +355,9 @@ and `refusedByRule` turns `block` and an unconfirmed `confirm` into 409
 read, so refused audio is never stored; device transcripts, the live route, and
 the `MeetingSession` once a minute (close code 4005) ask too. An answer that
 allows is kept a minute per isolate; one that refuses is not kept. A failed
-read refuses with 503, which the app retries.
+read refuses with 503, which the app retries; a live session goes on through one
+and asks again a minute later. "Confirm" holds only until the recording starts,
+and a confirmation names the rule's `updated_at` it was read at.
 
 A new way for speech to reach this worker must call `refusedByRule` as well.
 

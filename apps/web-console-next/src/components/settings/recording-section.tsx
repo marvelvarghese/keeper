@@ -106,9 +106,10 @@ function RecordingRules() {
         </Button>
       ) : null}
       <p className="mt-4 text-sm text-muted-foreground">
-        Rules go by the title and the calendar event: who was invited, not who came. They can&apos;t stop another app from recording. A new
-        rule reaches a recording under way within a minute; what was written down before stays. A recording made offline is checked when it
-        arrives, and deleted if a rule doesn&apos;t allow it.
+        Rules go by the title and by who was invited when the meeting was made from its calendar event, not by who came. Someone who changes the title, or
+        starts a note without the event, gets round them; a rule for meetings without an event covers the second. They can&apos;t stop another app from
+        recording. A new &quot;Don&apos;t record&quot; rule ends a recording under way within two minutes; what was written down before stays. The
+        others apply when the next one starts. A recording made offline is checked when it arrives, and deleted if a rule doesn&apos;t allow it.
       </p>
       <ConfirmDialog
         open={deleting !== null}
@@ -179,7 +180,7 @@ function RuleForm({ orgId, rule, onDone, onSaved }: { orgId: string; rule: Publi
           </SelectContent>
         </Select>
         {kind === "outside" ? (
-          <p className="mt-1.5 text-sm text-muted-foreground">Anyone who isn&apos;t a member here or on one of the workspace&apos;s verified domains, or whose address the calendar hides.</p>
+          <p className="mt-1.5 text-sm text-muted-foreground">Anyone who isn&apos;t a member here or on one of the workspace&apos;s verified domains, or whose address the calendar hides. A guest list the calendar doesn&apos;t give can&apos;t be checked.</p>
         ) : null}
       </Field>
       {listed ? (

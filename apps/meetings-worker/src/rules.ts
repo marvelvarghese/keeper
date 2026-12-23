@@ -9,6 +9,7 @@
 // Rules see the meeting's title and its calendar event: who was invited, not
 // who came. A question that cannot be answered refuses for now (503).
 
+import { MEETING_CALENDAR_ATTENDEES_MAX } from "@saas/contracts/calendar";
 import type { RecordingVerdict } from "@saas/contracts/meetings";
 import { MEETING_ERROR_CODES } from "@saas/contracts/meetings";
 import { createSqlExecutor } from "@saas/db/d1";
@@ -37,17 +38,46 @@ export function foldText(text: string): string {
   return text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/** Scripts written without spaces: a word in them has no edges to look for. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const LETTER = /[\p{L}\p{N}]/u;
+
+/** Whether a word or phrase stands in the text by itself: `hr` is in "HR review", not in "through". */
+function saysWord(text: string, word: string): boolean {
+  if (UNSPACED.test(word)) return text.includes(word);
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    const before = [...text.slice(0, at)].at(-1) ?? "";
+    const after = [...text.slice(at + word.length, at + word.length + 2)][0] ?? "";
+    // An edge that is not a letter itself ("1:1", "C++") needs none beside it.
+    const opens = !LETTER.test([...word][0] ?? "") || !LETTER.test(before);
+    const closes = !LETTER.test([...word].at(-1) ?? "") || !LETTER.test(after);
+    if (opens && closes) return true;
+  }
+  return false;
+}
+
+/** The domain of an address, in its DNS form, as rules are stored; null when it has none. */
+function domainOf(email: string): string | null {
+  const typed = email.trim().toLowerCase().split("@").at(-1)!.replace(/\.$/, "");
+  if (typed.length === 0 || /[/:?#\s]/.test(typed)) return null;
+  try {
+    return new URL(`https://${typed}`).hostname;
+  } catch {
+    return null;
+  }
+}
+
 export function matches(when: RuleCondition, facts: MeetingFacts): boolean {
   switch (when.kind) {
     case "outside":
       return facts.outsider;
     case "domain":
       return (facts.invited ?? []).some((email) => {
-        const domain = email?.toLowerCase().split("@").at(-1);
-        return domain !== undefined && when.domains.some((wanted) => domain === wanted || domain.endsWith(`.${wanted}`));
+        const domain = email ? domainOf(email) : null;
+        return domain !== null && when.domains.some((wanted) => domain === wanted || domain.endsWith(`.${wanted}`));
       });
     case "title":
-      return facts.titles.some((title) => when.words.some((word) => foldText(title).includes(foldText(word))));
+      return facts.titles.some((title) => when.words.some((word) => saysWord(foldText(title), foldText(word))));
     case "no_event":
       return facts.invited === null;
     default:
@@ -58,8 +88,9 @@ export function matches(when: RuleCondition, facts: MeetingFacts): boolean {
 
 /**
  * The strictest rule that applies, the oldest of equals; null when none does.
- * One that asks for a confirmation applies until it has one since it last
- * changed, and not to a recording that was under way when it did.
+ * One that asks for a confirmation is about starting: it applies until it has
+ * one since it last changed, and never to a recording under way, which may
+ * come to fit it only because its title was written meanwhile.
  */
 export function strictest(
   rules: readonly RecordingRule[],
@@ -71,9 +102,9 @@ export function strictest(
   for (const rule of rules) {
     if (!matches(rule.when, facts)) continue;
     if (rule.action === "confirm") {
+      if (meeting.startedAt) continue;
       const at = confirmed.get(rule.id);
       if (at && at >= rule.updatedAt) continue;
-      if (meeting.startedAt && meeting.startedAt < rule.updatedAt) continue;
     }
     if (!found || STRICTNESS[rule.action] > STRICTNESS[found.action]) found = rule;
   }
@@ -81,7 +112,7 @@ export function strictest(
 }
 
 export function toVerdict(rule: RecordingRule): RecordingVerdict {
-  return { ruleId: rulePublicId(rule.id), action: rule.action, message: rule.message };
+  return { ruleId: rulePublicId(rule.id), action: rule.action, message: rule.message, version: rule.updatedAt.toISOString() };
 }
 
 async function judge(repo: RecordingRulesRepository, meeting: Meeting): Promise<RecordingRule | null | "unavailable"> {
@@ -94,8 +125,9 @@ async function judge(repo: RecordingRulesRepository, meeting: Meeting): Promise<
   const invited = event ? event.attendees.map((a) => a.email?.trim() || null) : null;
   let outsider = false;
   if (invited && rules.value.some((rule) => rule.when.kind === "outside")) {
-    // An address the calendar does not show may be anyone's.
-    outsider = invited.includes(null);
+    // An address the calendar does not show may be anyone's, and so may those
+    // past the most a meeting keeps.
+    outsider = invited.includes(null) || invited.length >= MEETING_CALENDAR_ATTENDEES_MAX;
     if (!outsider) {
       const asked = await repo.hasOutsider(orgId, invited.map((email) => email!.toLowerCase()));
       if (!asked.ok) return "unavailable";

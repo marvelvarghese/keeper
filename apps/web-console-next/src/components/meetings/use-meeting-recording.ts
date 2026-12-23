@@ -150,6 +150,12 @@ const CREATE_WAIT_MS = 5_000;
 /** KW-2: how often a recording without a live socket asks whether it was stopped. */
 const STOPPED_POLL_MS = 10_000;
 
+/** Whether the meeting's create, or (KW-3) what its member confirmed, still waits here: the recording follows it. */
+function mustGoFirst(outbox: ReturnType<typeof outboxFor>, meetingId: string): boolean {
+  if (!outbox) return false;
+  return outbox.isPendingCreate(meetingId) || outbox.waiting.some((e) => e.op.kind === "meeting.confirm" && e.op.id === meetingId);
+}
+
 export interface MeetingRecording {
   phase: MeetingPhase;
   /**
@@ -290,6 +296,15 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     [meetingId, orgId, pageId, title, toast],
   );
 
+  // False once the screen is gone: a microphone opened after that is nobody's.
+  const here = React.useRef(true);
+  React.useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   // --- Refused by the server: stopped by someone in the meeting (KW-2), or by a rule (KW-3) ---
 
   const stopOnServerRef = React.useRef<(viaOutbox: boolean) => Promise<PublicMeeting | null>>(async () => null);
@@ -324,13 +339,18 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
     else if (current) setMeeting({ ...current, state: "transcribing", stoppedByParticipant: true });
     await Promise.all([endLive(s), ...unsent.map((seq) => s.discard(seq).catch(() => undefined))]);
     live.setRecordingHere(false);
-    let fresh = await client.meetings.get(orgId, meetingId).then((r) => r.meeting, () => null);
+    let fresh: PublicMeeting | null = null;
+    for (let tries = 0; !fresh && tries < 3; tries += 1) {
+      if (tries > 0) await new Promise((resolve) => setTimeout(resolve, 2_000 * tries));
+      fresh = await client.meetings.get(orgId, meetingId).then((r) => r.meeting, () => null);
+    }
     // A rule ends no meeting: what was taken before it is finished here. One
     // with nothing taken stays as it was, for when the rule is gone.
     if (refusal.by === "rule" && fresh?.state === "recording") fresh = (await stopOnServerRef.current(false)) ?? fresh;
-    if (!fresh) return;
-    showMeeting(fresh);
-    dispatch({ type: "server", state: fresh.state });
+    if (fresh) showMeeting(fresh);
+    // Not reached: back to where Record and Stop are offered.
+    const state = fresh?.state ?? (refusal.by === "rule" ? (current?.state ?? "recording") : null);
+    if (state) dispatch({ type: "server", state });
   }, [client, dispatch, live, meetingId, orgId, pageId, qc, setMeeting, showMeeting]);
   const haltRef = React.useRef(halt);
   haltRef.current = halt;
@@ -367,7 +387,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
 
   const start = React.useCallback(
     async ({ shareTab }: { shareTab: boolean }) => {
-      if (session.current || starting) return;
+      if (session.current || starting || !here.current) return;
       if (phaseRef.current !== "idle" && phaseRef.current !== "interrupted") return;
       setStarting(true);
 
@@ -380,7 +400,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           new Promise((resolve) => setTimeout(resolve, CREATE_WAIT_MS)),
         ]);
       }
-      const meetingPending = outbox?.isPendingCreate(meetingId) ?? false;
+      const meetingPending = mustGoFirst(outbox, meetingId);
       const startDeferred = deferRecording({ online: browserOnline(), meetingPending, latched: false });
       if (startDeferred) {
         const usage = await (audioStoreOf(orgId) ?? audioStoreFor(userId(), orgId))
@@ -424,7 +444,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         chunk: RecordedChunk & { device: NonNullable<RecordedChunk["device"]> },
       ): Promise<void | "saved"> => {
         const key = deviceTranscriptKey(meetingId, nonce, seq);
-        const pending = outboxFor(orgId)?.isPendingCreate(meetingId) ?? false;
+        const pending = mustGoFirst(outboxFor(orgId), meetingId);
         if (!deferRecording({ online: browserOnline(), meetingPending: pending, latched: state.deferred })) {
           try {
             const res = await client.meetings.putDeviceTranscript(
@@ -483,7 +503,7 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         {
           // (A block of its own: this was the queue's upload before KG-12.)
           const key = `audio-${meetingId}-${nonce}-${seq}`;
-          const pending = outboxFor(orgId)?.isPendingCreate(meetingId) ?? false;
+          const pending = mustGoFirst(outboxFor(orgId), meetingId);
           if (!deferRecording({ online: browserOnline(), meetingPending: pending, latched: state.deferred })) {
             try {
               const res = await client.meetings.uploadAudio(
@@ -602,6 +622,16 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
         oneSource = !tabAudio;
       }
 
+      /** The member left while it opened: nothing is recorded. */
+      const letGo = () => {
+        state.halted = true;
+        queue.dispose();
+        void Promise.resolve(recorder.stop())
+          .catch(() => undefined)
+          .finally(() => capture.release());
+      };
+      if (!here.current) return letGo();
+
       // The live transcript (KG-7): this tab is the writer. Its segments go
       // to the store; the panel shows them. Not for a meeting the server does
       // not have yet (KG-10): there is no session to join.
@@ -632,6 +662,11 @@ export function useMeetingRecording(orgId: string, meeting: PublicMeeting, live:
           onSegment: (m) => live.addSegment(liveToSegment(m)),
         });
         stopTap = await capture.tapPcm((bytes, source) => socket.send(bytes, source)).catch(() => null);
+        if (!here.current) {
+          await stopTap?.().catch(() => undefined);
+          live.setRecordingHere(false);
+          return letGo();
+        }
         if (stopTap) {
           liveSocket = socket;
           live.setConnection("writer", "connecting", null);

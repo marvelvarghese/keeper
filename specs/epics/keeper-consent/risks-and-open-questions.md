@@ -12,7 +12,9 @@ hashed at rest, `noindex`, no detail in errors, independent review.
 ## KW-B — false comfort (RISK)
 
 A rule matches invitations, not people in the room; hiding misses things. Each
-screen says what it does not do, and Keeper does not say "compliant".
+screen says what it does not do, and Keeper does not say "compliant". A member
+who means to can get round a rule: by the title, or with a note that has no
+event. A rule is a reminder to people who would keep it, not a lock.
 
 ## KW-C — should the notice be required by default (OPEN: the owner decides)
 
