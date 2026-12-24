@@ -41,6 +41,11 @@ async function spend(codes: number, email = EMAIL) {
     for (let i = 0; i < 5; i++) await complete(id, wrong);
   }
 }
+/** Wrong tries of earlier codes, beside the limit on codes sent (KR-14). */
+async function triedBefore(tries: number) {
+  await start();
+  world.rows(`UPDATE identity_login_challenges SET failed_attempts = ${tries} WHERE rowid = (SELECT MAX(rowid) FROM identity_login_challenges)`);
+}
 const outcomes = () => world.rows(`SELECT outcome FROM identity_security_events WHERE event_type = 'login.complete.failed' ORDER BY rowid`).map((r) => r.outcome);
 const count = (table: string) => Number(world.rows(`SELECT COUNT(*) AS n FROM ${table}`)[0]!.n);
 const failed = () => Number(world.rows(`SELECT SUM(failed_attempts) AS n FROM identity_login_challenges`)[0]!.n);
@@ -112,43 +117,56 @@ describe("a code's wrong tries", () => {
 });
 
 describe("an address's wrong tries", () => {
-  it("pause its codes after twenty in an hour, those already sent included", async () => {
+  it("pause its codes after fifty in an hour, those already sent included", async () => {
     const early = await start();
-    await spend(4);
+    await triedBefore(45);
+    const { id, wrong } = await start();
+    for (let i = 0; i < 4; i++) await complete(id, wrong);
+    expect(await auth.startLogin(EMAIL)).not.toHaveProperty("error");
+    await complete(id, wrong);
     expect(await auth.startLogin(EMAIL)).toEqual({ error: "sign_in_paused", message: expect.any(String) });
     expect(await complete(early.id, early.code)).toBe("precondition_failed");
     expect(outcomes().pop()).toBe("address_paused");
     expect(world.rows(`SELECT outcome FROM identity_security_events WHERE event_type = 'login.challenge.refused'`)).toEqual([{ outcome: "address_paused" }]);
   });
 
+  it("are every try of as many codes as an address gets in an hour", async () => {
+    await spend(10);
+    expect(failed()).toBe(50);
+    expect(await auth.startLogin(EMAIL)).toEqual({ error: "sign_in_paused", message: expect.any(String) });
+  });
+
   it("are bounded over codes asked for first and tried together", async () => {
+    await triedBefore(20);
     const codes = [];
-    // KR-14: as many codes as an address gets in an hour.
-    for (let i = 0; i < 10; i++) codes.push(await start());
+    // KR-14: with the one before, as many codes as an address gets in an hour.
+    for (let i = 0; i < 9; i++) codes.push(await start());
     await Promise.all(codes.flatMap(({ id, wrong }) => Array.from({ length: 5 }, () => complete(id, wrong))));
-    expect(failed()).toBe(20);
+    expect(failed()).toBe(50);
   });
 
   it("touch no other address", async () => {
-    await spend(4);
+    await spend(10);
     const { id, code } = await start("lee@example.com");
     expect(await complete(id, code)).toBe("signed_in");
   });
 
   it("age out after the hour", async () => {
-    await spend(4);
+    await spend(10);
+    expect(await auth.startLogin(EMAIL)).toHaveProperty("error", "sign_in_paused");
     clock += HOUR + 1;
     const { id, code } = await start();
     expect(await complete(id, code)).toBe("signed_in");
   });
 
-  it("stop at fifty in a day", async () => {
+  it("stop at a hundred and twenty in a day", async () => {
+    await triedBefore(20);
     for (let i = 0; i < 40; i++) {
       const started = await auth.startLogin(EMAIL);
       if (!("error" in started)) for (let t = 0; t < 5; t++) await auth.completeLogin(started.challengeId, started.rawCode === "111111" ? "222222" : "111111");
       clock += 30 * MINUTE;
     }
-    expect(failed()).toBe(50);
+    expect(failed()).toBe(120);
     clock += 24 * HOUR;
     const { id, code } = await start();
     expect(await complete(id, code)).toBe("signed_in");
@@ -158,7 +176,8 @@ describe("an address's wrong tries", () => {
     const first = await start();
     const session = await auth.completeLogin(first.id, first.code);
     if ("error" in session) throw new Error(session.error);
-    await spend(4);
+    await triedBefore(50);
+    expect(await auth.startLogin(EMAIL)).toHaveProperty("error", "sign_in_paused");
     expect(await auth.getSession(session.token)).toHaveProperty("user.email", EMAIL);
     expect(await auth.loginWithOAuth({ provider: "google", subject: "g-1", email: EMAIL, emailVerified: true, displayName: null })).toHaveProperty("user.email", EMAIL);
   });
@@ -186,7 +205,7 @@ describe("what a stranger is told", () => {
   it("is that codes are paused, for either", async () => {
     clock = Date.now();
     for (const email of ["known@example.com", "nobody@example.com"]) {
-      await spend(4, email);
+      await spend(10, email);
       const { status, body } = await world.send("POST", "/v1/auth/login/start", { body: { email } });
       expect([status, body.error.code]).toEqual([429, "sign_in_paused"]);
     }
