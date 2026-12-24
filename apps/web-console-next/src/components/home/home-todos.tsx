@@ -33,7 +33,7 @@ export function HomeTodos({ now }: { now: Date }) {
   const inTasks = useKnowledge(orgId).data?.roles.tasks.state === "on";
   const [draft, setDraft] = React.useState("");
 
-  if (todos.isError) return null;
+  if (todos.isError && !todos.data) return null;
   const list = splitTodos(todos.data?.todos ?? [], today);
 
   const tick = (todo: PublicTodo, done: boolean) => update.mutate({ id: todo.id, patch: { done } });

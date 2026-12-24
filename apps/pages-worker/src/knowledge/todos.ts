@@ -14,7 +14,7 @@
 import type { DateValue, PropertyValue, PublicProperty } from "@saas/contracts/databases";
 import type { TaskTodo, TodoToMove, TodosRequest, TodosResponse } from "@saas/contracts/knowledge";
 import { executeBatch, type SqlExecutor } from "@saas/db/d1";
-import { createDatabasesRepository, fills, type DbProperty } from "@saas/db/databases";
+import { createDatabasesRepository, createKnowledgeRepository, fills, type DbProperty } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import type { PagesRepository } from "@saas/db/pages";
 import { filterReadable } from "../access.js";
@@ -22,7 +22,7 @@ import type { PageRouteEnv } from "../authz.js";
 import { recomputeAfter } from "../databases/compute.js";
 import { seedDoc } from "../doc/merge.js";
 import { handleCreateRow, handleUpdateValues } from "../handlers/databases.js";
-import { COMPLETE_FROM, FIRST_OF_TYPE, MINE_SQL, parseJson } from "../handlers/my-tasks.js";
+import { COLUMN_OF, COMPLETE_FROM, FIRST_OF_TYPE, MINE_SQL, parseJson } from "../handlers/my-tasks.js";
 import { handleDeletePage, handleUpdatePage } from "../handlers/pages.js";
 import type { RouteContext } from "../handlers/shared.js";
 import { pagePublicId, parsePagePublicId, propertyPublicId } from "../ids.js";
@@ -30,7 +30,7 @@ import { workspaceSlugAs } from "../inbox-email.js";
 import { keyAfter } from "../positions.js";
 import { FillLater, inProcess } from "./fill.js";
 import { isShared, readKnowledge, type RoleNow } from "./roles.js";
-import { isSameTask, momentOf, TASK_KIND } from "./tasks.js";
+import { momentOf, TASK_KIND, taskWords } from "./tasks.js";
 
 /** To-dos listed at once, as before. */
 const LIST_MAX = 200;
@@ -72,13 +72,13 @@ SELECT r.id, r.title, r.created_at, r.updated_at, r.database_id, d.title AS data
        l.page_id AS source_id, s.title AS source_title,
        CASE WHEN l.page_id IS NOT NULL THEN (SELECT json_extract(u.value, '$') FROM kp_row_values u JOIN kp_db_properties up ON up.id = u.property_id AND up.type = 'url' WHERE u.page_id = r.id ORDER BY up.position LIMIT 1) END AS url
 FROM ${MINE_SQL} mine
-JOIN kp_pages r ON r.id = mine.page_id AND r.org_id = $1 AND r.kind = 'row' AND r.trashed_at IS NULL
+CROSS JOIN kp_pages r ON r.id = mine.page_id AND r.org_id = $1 AND r.kind = 'row' AND r.trashed_at IS NULL
 JOIN kp_pages d ON d.id = r.database_id AND d.org_id = $1 AND d.trashed_at IS NULL
-LEFT JOIN kp_db_properties sp ON sp.id = ${FIRST_OF_TYPE("status")}
+LEFT JOIN kp_db_properties sp ON sp.id = ${COLUMN_OF("status", "status")}
 LEFT JOIN kp_row_values sv ON sv.page_id = r.id AND sv.property_id = sp.id
 LEFT JOIN kp_db_properties cp ON sp.id IS NULL AND cp.id = ${FIRST_OF_TYPE("checkbox")}
 LEFT JOIN kp_row_values cv ON cv.page_id = r.id AND cv.property_id = cp.id
-LEFT JOIN kp_db_properties dp ON dp.id = ${FIRST_OF_TYPE("date")}
+LEFT JOIN kp_db_properties dp ON dp.id = ${COLUMN_OF("due", "date")}
 LEFT JOIN kp_row_values dv ON dv.page_id = r.id AND dv.property_id = dp.id
 LEFT JOIN kp_row_page_links l ON l.rowid = (SELECT x.rowid FROM kp_row_page_links x WHERE x.org_id = $1 AND x.row_id = r.id AND x.kind = '${TASK_KIND}' AND x.removed_at IS NULL LIMIT 1)
 LEFT JOIN kp_pages s ON s.org_id = $1 AND s.id = l.page_id AND s.trashed_at IS NULL`;
@@ -221,16 +221,18 @@ async function changeTask(at: At, { id, text, dueDay, done }: { id: string; text
   const databases = createDatabasesRepository(executor);
   const [properties, stored] = await Promise.all([databases.listProperties(ctx.orgId, page.value.databaseId!), databases.readValues(ctx.orgId, [id])]);
   if (!properties.ok || !stored.ok) throw new FillLater();
-  // The same columns the list reads: the first of their kind.
-  const first = (type: PublicProperty["type"]) => properties.value.find((p) => p.type === type);
+  // The same columns the list reads: in their own Tasks those Keeper writes, elsewhere the first of their kind.
+  const mapped = task.own ? (await createKnowledgeRepository(executor).list(ctx.orgId, ctx.actor.subjectId)).find((r) => r.role === "tasks")?.columns : undefined;
+  const column = (type: PublicProperty["type"], key?: "due" | "status") =>
+    properties.value.find((p) => p.type === type && key !== undefined && p.id === mapped?.[key]) ?? properties.value.find((p) => p.type === type);
   const values: Record<string, PropertyValue> = {};
   if (dueDay !== undefined && dueDay !== task.dueDay) {
-    const date = first("date");
+    const date = column("date", "due");
     if (date) values[propertyPublicId(date.id)] = onDay((stored.value.get(id)?.get(date.id) as DateValue | undefined) ?? null, dueDay);
   }
   if (done !== undefined && done !== (task.doneAt !== null)) {
-    const status = first("status");
-    const checkbox = status ? undefined : first("checkbox");
+    const status = column("status", "status");
+    const checkbox = status ? undefined : column("checkbox");
     const option = optionOf(status, done ? "Complete" : "To-do");
     if (status && option) values[propertyPublicId(status.id)] = option;
     else if (checkbox) values[propertyPublicId(checkbox.id)] = done;
@@ -247,23 +249,22 @@ async function changeTask(at: At, { id, text, dueDay, done }: { id: string; text
 
 // ── Moving ───────────────────────────────────────────────────
 
-/** The ids that have a row in this database, in the trash or not, or had one that was removed for good. */
-async function rowsThere(executor: SqlExecutor, orgId: string, databaseId: string, ids: readonly string[]): Promise<Map<string, "live" | "gone">> {
+/** The ids that have a row in this database, in the trash or not, and when a live one was last changed. */
+async function rowsThere(executor: SqlExecutor, orgId: string, databaseId: string, ids: readonly string[]): Promise<Map<string, { changedAt: number | null }>> {
   const { rows } = await executor.execute<Record<string, unknown>>(
-    `SELECT j.value AS id, p.id IS NOT NULL AND p.trashed_at IS NULL AS live FROM json_each($3) j
-       LEFT JOIN kp_pages p ON p.org_id = $1 AND p.id = j.value AND p.database_id = $2
-      WHERE p.id IS NOT NULL OR (NOT EXISTS (SELECT 1 FROM kp_pages q WHERE q.id = j.value)
-                                 AND EXISTS (SELECT 1 FROM kp_row_fills f WHERE f.org_id = $1 AND f.row_id = j.value AND f.property_id = '${fills.ROW_MADE}'))`,
+    `SELECT p.id, p.trashed_at, p.updated_at FROM json_each($3) j JOIN kp_pages p ON p.org_id = $1 AND p.id = j.value AND p.database_id = $2`,
     [orgId, databaseId, JSON.stringify(ids)],
   );
-  return new Map(rows.map((r) => [String(r.id), Number(r.live) === 1 ? "live" : "gone"]));
+  return new Map(rows.map((r) => [String(r.id), { changedAt: r.trashed_at == null ? Date.parse(String(r.updated_at)) : null }]));
 }
 
 /**
  * A row for each of these, with the to-do's own id, its day, whether it is
  * done, when, and the meeting it came from. Quietly: they are not new, so no
- * automation runs and nobody is told. What a meeting made a task of already is
- * that task. The answer is counted from the database afterwards.
+ * automation runs and nobody is told. What a meeting made a task of already, in
+ * the same words and as done as it is, is that task; anything less gets a row of
+ * its own, as one too many can be seen and one too few cannot. The answer is
+ * counted from the database afterwards.
  */
 async function moveTodos(at: At, wanted: readonly TodoToMove[]): Promise<string[] | null> {
   const { ctx, repo, executor } = at;
@@ -280,14 +281,18 @@ async function moveTodos(at: At, wanted: readonly TodoToMove[]): Promise<string[
   let last: string | null | undefined;
   for (const todo of wanted) {
     if (before.has(todo.id)) {
-      // Copied by a try that stopped. The plain list has the say until it is marked, and only one at a time copies it.
-      if (before.get(todo.id) === "live") await changeTask(at, { id: todo.id, text: todo.text, dueDay: todo.dueDay, done: todo.doneAt !== null });
+      // Copied by a try that stopped. What was changed last holds: the to-do, or since then the row.
+      const { changedAt } = before.get(todo.id)!;
+      if (changedAt !== null && Date.parse(todo.updatedAt) > changedAt) await changeTask(at, { id: todo.id, text: todo.text, dueDay: todo.dueDay, done: todo.doneAt !== null });
       continue;
     }
     if (todo.sourcePageId) {
       const known = await fills.rowsOf(executor, orgId, databaseId, todo.sourcePageId, TASK_KIND);
-      const task = known.find((r) => !taken.has(r.id) && !wanted.some((t) => t.id === r.id) && isSameTask({ task: todo.text, ms: todo.sourceMs }, r));
-      if (task) {
+      const alike = known.find((r) => !r.trashed && !taken.has(r.id) && !wanted.some((t) => t.id === r.id) && taskWords(r.title) !== "" && taskWords(r.title) === taskWords(todo.text));
+      const task = alike ? await readTask(at, alike.id) : null;
+      if (task && (task.doneAt !== null) === (todo.doneAt !== null)) {
+        // The meeting named no day: it stays on the day the to-do had.
+        if (task.dueDay === null) await changeTask(at, { id: task.id, dueDay: todo.dueDay });
         taken.add(task.id);
         same.add(todo.id);
         continue;

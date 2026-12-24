@@ -83,16 +83,17 @@ async function moveTodos(ctx: RouteContext, db: D1Database, pages: Fetcher): Pro
     const batch = claimed.value;
     const answer = await taskTodos(pages, orgPublicId, actor, requestId, {
       do: "move",
-      todos: batch.map((t) => ({ id: t.id, text: t.text, dueDay: t.dueDay, doneAt: t.doneAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString(), sourcePageId: t.sourcePageId, sourceMs: t.sourceMs })),
+      todos: batch.map((t) => ({ id: t.id, text: t.text, dueDay: t.dueDay, doneAt: t.doneAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString(), sourcePageId: t.sourcePageId, sourceMs: t.sourceMs })),
     });
     const there = new Set((answer.ok && answer.value.there) || []);
-    const finished = await repo.finishTodosMove(orgId, actor.subjectId, batch, there, new Date());
+    // Without an answer all of them can be tried again at once. One that was answered and is not there waits its turn behind the others.
+    const answered = answer.ok && Boolean(answer.value.there);
+    const finished = await repo.finishTodosMove(orgId, actor.subjectId, batch, there, answered, new Date());
     // Deleted on the plain list while it was being copied.
     for (const id of finished.ok ? finished.value.deleted : []) if (there.has(id)) await taskTodos(pages, orgPublicId, actor, requestId, { do: "remove", id });
     const moved = finished.ok ? finished.value.moved : 0;
     log(moved === batch.length ? "info" : "warn", "meetings.todos.moved", { asked: batch.length, there: there.size, moved });
-    // Counted short: what is not there stays on the plain list until the next time.
-    if (!finished.ok || there.size < batch.length) return;
+    if (!finished.ok || !answered) return;
   }
 }
 

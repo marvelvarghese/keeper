@@ -74,6 +74,12 @@ const pagesTodos = async (body: object) => {
 };
 const setUp = async (actor?: Actor): Promise<Tasks> => (await ok("POST", "/knowledge", {}, actor)).roles.tasks;
 const rows = async (databaseId: string, actor?: Actor) => (await ok("POST", `/databases/${databaseId}/query`, { limit: 100 }, actor)).rows as Array<{ id: string; title: string; values: Record<string, any> }>;
+/** A database the member made themselves. */
+const own = async () => {
+  const { id } = (await ok("POST", "/pages", { title: "My own", kind: "database" })).page as { id: string };
+  await ok("PUT", `/pages/${id}/restriction`);
+  return { id, properties: await propsOf(id) };
+};
 const propsOf = async (databaseId: string) => (await ok("GET", `/databases/${databaseId}`)).database.properties as Array<{ id: string; type: string; config: { options: Array<{ id: string; name: string }> } }>;
 
 const add = async (text: string, dueDay = DAY, actor?: Actor) => {
@@ -193,9 +199,11 @@ describe("the move", () => {
       const { data } = (await response.json()) as { data: { there: string[] } };
       return Response.json({ data: { there: data.there.slice(0, 2) } });
     };
+    const later = () => db().prepare("UPDATE kg_todos SET moving_at = '2026-01-01T00:00:00.000Z' WHERE moving_at IS NOT NULL").run();
     expect(texts(await list())).toEqual(["One", "Three", "Two"]);
     expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(1);
     after = null;
+    later();
     expect(texts(await list())).toEqual(["One", "Three", "Two"]);
     expect([n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL"), (await rows(tasks.databaseId)).length]).toEqual([0, 3]);
   });
@@ -217,6 +225,65 @@ describe("the move", () => {
     expect(await list("&all=1")).toHaveLength(3);
     expect(texts(await list("&all=1"))).toEqual(["Send the survey to everyone", "Something else said there"]);
     expect(await rows(tasks.databaseId)).toHaveLength(2);
+  });
+
+  it("a meeting's task that is in the trash, as done as the to-do is not, or only like it does not take its place", async () => {
+    const call = await meeting("Weekly sync");
+    const tasks = await setUp();
+    const items = ["Send the survey", "Book a room", "Send the budget to Ana", "Reply to Cy"].map((task) => ({ owner: "Me", task, mine: true, ms: 41_000, due: null }));
+    const filled = await world.env.PAGES_WORKER!.fetch(`https://pages.internal/v1/organizations/${ORG_A_PUBLIC}/knowledge/tasks`, {
+      method: "POST",
+      headers: { "x-internal-caller": "meetings-worker", "content-type": "application/json", "x-actor-subject-id": OWNER.subjectId, "x-actor-subject-type": "user" },
+      body: JSON.stringify({ meetingPageId: call.pageId, items, add: "mine" }),
+    });
+    expect(filled.status).toBe(200);
+    const made = await rows(tasks.databaseId);
+    const id = (title: string) => made.find((r) => r.title === title)!.id;
+    await ok("DELETE", `/pages/${id("Send the survey")}`);
+    await patch(`todo_${id("Book a room").slice(3)}`, { done: true });
+    const source = { meeting_id: uuidOf(call.id), source_page_id: uuidOf(call.pageId), source_title: "Weekly sync", source_ms: 41_000 };
+    for (const text of ["Send the survey", "Book a room", "Send the deck to Ana", "Reply to Cy"]) plain(text, source);
+    await list();
+    const open = (await list("&all=1")).filter((t) => !t.doneAt);
+    expect(texts(open)).toEqual(["Book a room", "Reply to Cy", "Send the budget to Ana", "Send the deck to Ana", "Send the survey"]);
+    expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(0);
+    // The meeting named no day for it, the to-do had one.
+    expect(open.find((t) => t.text === "Reply to Cy")!.dueDay).toBe(DAY);
+  });
+
+  it("one that can never be moved does not hold up the others", async () => {
+    const long = plain("x".repeat(600));
+    for (let i = 0; i < 30; i += 1) plain(`Many ${i}`, { created_at: "2026-12-21T08:00:00.000Z" });
+    // The ids of these are taken, in a Tasks database that is in the trash.
+    const first = await setUp();
+    const stuck = Array.from({ length: 26 }, (_, i) => plain(`Stuck ${i}`, { created_at: "2026-12-19T08:00:00.000Z" }));
+    after = async (body, response) => (body.do === "move" ? Response.json({ error: { code: "internal_error" } }, { status: 503 }) : response);
+    await list();
+    after = null;
+    await ok("DELETE", `/pages/${first.databaseId}`);
+    await setUp();
+    expect(await list()).toHaveLength(57);
+    expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL AND text LIKE 'Many%'")).toBe(0);
+    expect(await list()).toHaveLength(57);
+    expect([long, ...stuck]).toHaveLength(27);
+  });
+
+  it("a half copied Tasks database deleted for good takes nothing with it", async () => {
+    plain("Still to do");
+    const tasks = await setUp();
+    after = async (body, response) => (body.do === "move" ? Response.json({ error: { code: "internal_error" } }, { status: 503 }) : response);
+    await list();
+    after = null;
+    await ok("DELETE", `/pages/${tasks.databaseId}`);
+    await ok("DELETE", `/pages/${tasks.databaseId}?permanent=1`);
+    expect(texts(await list())).toEqual(["Still to do"]);
+    const mine = await own();
+    const has = (type: string) => mine.properties.find((p: { type: string }) => p.type === type)?.id;
+    const column = async (type: string, name: string) => has(type) ?? (await ok("POST", `/databases/${mine.id}/properties`, { type, name })).property.id;
+    await ok("PUT", "/knowledge/tasks", { databaseId: mine.id, columns: { status: await column("status", "Status"), due: await column("date", "Due") } });
+    await list();
+    expect(texts(await list())).toEqual(["Still to do"]);
+    expect((await rows(mine.id)).map((r) => r.title)).toEqual(["Still to do"]);
   });
 
   it("is each member's own", async () => {
@@ -275,6 +342,17 @@ describe("while it is being copied", () => {
     expect(await list("&all=1")).toEqual([]);
   });
 
+  it("changed in Tasks after a copy that stopped before it was marked: that is what stays", async () => {
+    const id = plain("Pay rent");
+    await setUp();
+    after = async (body, response) => (body.do === "move" ? Response.json({ error: { code: "internal_error" } }, { status: 503 }) : response);
+    await list();
+    after = null;
+    await ok("PATCH", `/pages/pg_${id.replaceAll("-", "")}`, { title: "Pay the rent" });
+    await list();
+    expect(texts(await list())).toEqual(["Pay the rent"]);
+  });
+
   it("two looks at once: copied by one, and a task ticked in Tasks stays ticked", async () => {
     const ids = Array.from({ length: 30 }, (_, i) => plain(`Many ${i}`));
     const tasks = await setUp();
@@ -313,6 +391,42 @@ describe("while it is being copied", () => {
     expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(0);
     expect(await list()).toHaveLength(130);
   });
+});
+
+test("a Tasks of the member's own, with another date and another status before Due and Status: those Keeper writes are read and changed", async () => {
+  const mine = await own();
+  const options = [{ name: "Waiting", group: "To-do" }, { name: "Finished", group: "Complete" }].map((o) => ({ ...o, id: "", color: "gray" }));
+  const column = async (type: string, name: string) =>
+    (await ok("POST", `/databases/${mine.id}/properties`, { type, name, ...(type === "status" ? { config: { options } } : {}) })).property.id as string;
+  const [started, stage, due, status] = [await column("date", "Started"), await column("status", "Stage"), await column("date", "Finish by"), await column("status", "Progress")];
+  await ok("PUT", "/knowledge/tasks", { databaseId: mine.id, columns: { status, due } });
+  plain("Finished", { done_at: `${DAY}T09:00:00.000Z` });
+  await list();
+  const todo = await add("For today");
+  expect([todo.dueDay, todo.task?.own]).toEqual([DAY, true]);
+  const today = await list();
+  expect(today.map((t) => [t.text, t.dueDay, t.doneAt !== null])).toEqual(expect.arrayContaining([["For today", DAY, false], ["Finished", DAY, true]]));
+  expect((await ok("GET", "/my-tasks")).tasks.map((t: { title: string; due: unknown }) => [t.title, t.due])).toEqual([["For today", { start: DAY }]]);
+  await patch(todo.id, { dueDay: "2026-12-25", done: true });
+  const row = (await rows(mine.id)).find((r) => r.title === "For today")!;
+  expect([row.values[due], row.values[started] ?? null, row.values[stage] ?? null, row.values[status] != null]).toEqual([{ start: "2026-12-25" }, null, null, true]);
+});
+
+test("the list and my tasks start from what is the member's, not from every page", async () => {
+  await setUp();
+  const seen: string[] = [];
+  const prepare = db().prepare.bind(db());
+  Reflect.set(db(), "prepare", (sql: string) => (seen.push(sql), prepare(sql)));
+  await list("&all=1");
+  await ok("GET", "/my-tasks");
+  Reflect.set(db(), "prepare", prepare);
+  const queries = [...new Set(seen.filter((sql) => sql.includes(") mine")))];
+  expect(queries.length).toBeGreaterThanOrEqual(2);
+  for (const sql of queries) {
+    const plan = (prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>).map((r) => r.detail);
+    expect(plan.filter((d) => /^(SEARCH|SCAN) r\b/.test(d))).toEqual([expect.stringMatching(/\(id=\?\)/)]);
+    expect(plan.findIndex((d) => /^SCAN mine/.test(d))).toBeLessThan(plan.findIndex((d) => /^SEARCH r\b/.test(d)));
+  }
 });
 
 describe("once it is a task", () => {

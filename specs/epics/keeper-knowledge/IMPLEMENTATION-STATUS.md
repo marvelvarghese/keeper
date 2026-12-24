@@ -207,7 +207,14 @@ column for its tasks.
   one (`moving_at`). One changed while being copied is copied again; the copy of
   one deleted meanwhile is taken out.
 - Whether others can open the database is checked again in the write itself, for
-  the move and for quick add.
+  the move and for quick add. A yes given before KE-5 was about what meetings
+  add, so migration 881 takes it back for Tasks and Settings asks again.
+- A to-do stands for a task its meeting made already only when the words are the
+  same, that task is not in the trash, and both are done or both are open. One
+  too many can be seen; one too few cannot.
+- When a copy was made and not marked, what was changed last holds.
+- In the member's own Tasks the due day and status are the columns Keeper writes;
+  in other databases the first of their type.
 - The source of a to-do whose meeting the member can no longer open is a link
   without the meeting's name.
 - The row's id is the to-do's own, so it is copied once and keeps its id.

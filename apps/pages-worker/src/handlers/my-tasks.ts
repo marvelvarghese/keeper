@@ -31,9 +31,16 @@ export const COMPLETE_FROM = STATUS_GROUPS.indexOf("Complete") * 1000;
 export const FIRST_OF_TYPE = (type: string) =>
   `(SELECT p.id FROM kp_db_properties p WHERE p.database_id = r.database_id AND p.org_id = $1 AND p.type = '${type}' ORDER BY p.position LIMIT 1)`;
 
+/** In the member's own Tasks, the column Keeper writes; elsewhere the first of its type (KE-5). $2 the member. */
+export const COLUMN_OF = (key: "status" | "due", type: string) =>
+  `COALESCE((SELECT p.id FROM kp_role_databases t JOIN kp_db_properties p ON p.id = json_extract(t.columns, '$.${key}') AND p.org_id = $1 AND p.database_id = t.page_id AND p.type = '${type}'
+              WHERE t.org_id = $1 AND t.owner = $2 AND t.role = 'tasks' AND t.page_id = r.database_id), ${FIRST_OF_TYPE(type)})`;
+
 /**
  * The rows that are the member's: those that name them, and in their own Tasks
- * those that name nobody (KE-5). $1 the workspace, $2 the member.
+ * those that name nobody (KE-5). $1 the workspace, $2 the member. Joined with
+ * CROSS JOIN, which SQLite keeps in the order written: it would otherwise start
+ * from every page of the workspace.
  */
 export const MINE_SQL = `(
   SELECT page_id FROM kp_row_people WHERE org_id = $1 AND user_id = $2
@@ -46,13 +53,13 @@ export const MY_TASKS_SQL = `
 SELECT r.id, r.title, r.icon, r.database_id, d.title AS database_title,
        dv.value AS due_value, sv.value AS status_value, sp.config AS status_config
 FROM ${MINE_SQL} mine
-JOIN kp_pages r ON r.id = mine.page_id AND r.org_id = $1 AND r.kind = 'row' AND r.trashed_at IS NULL
+CROSS JOIN kp_pages r ON r.id = mine.page_id AND r.org_id = $1 AND r.kind = 'row' AND r.trashed_at IS NULL
 JOIN kp_pages d ON d.id = r.database_id AND d.org_id = $1 AND d.trashed_at IS NULL
-LEFT JOIN kp_db_properties sp ON sp.id = ${FIRST_OF_TYPE("status")}
+LEFT JOIN kp_db_properties sp ON sp.id = ${COLUMN_OF("status", "status")}
 LEFT JOIN kp_row_values sv ON sv.page_id = r.id AND sv.property_id = sp.id
 LEFT JOIN kp_db_properties cp ON sp.id IS NULL AND cp.id = ${FIRST_OF_TYPE("checkbox")}
 LEFT JOIN kp_row_values cv ON cv.page_id = r.id AND cv.property_id = cp.id
-LEFT JOIN kp_db_properties dp ON dp.id = ${FIRST_OF_TYPE("date")}
+LEFT JOIN kp_db_properties dp ON dp.id = ${COLUMN_OF("due", "date")}
 LEFT JOIN kp_row_values dv ON dv.page_id = r.id AND dv.property_id = dp.id
 WHERE (sv.sort_num IS NULL OR sv.sort_num < $3)
   AND (cv.sort_num IS NULL OR cv.sort_num <> 1)

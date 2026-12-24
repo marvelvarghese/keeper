@@ -332,7 +332,8 @@ those are marked. One changed meanwhile is not, and is copied again; the copy of
 one deleted meanwhile goes to the trash. A row has its to-do's own id, so a copy
 that stopped half way shows nothing twice, a second one makes nothing twice, and a
 to-do keeps its id. With `all=1` the list is every open task that names the
-member. Nothing deletes from `kg_todos` when it moves.
+member. One that could not be copied waits a minute, so that the others go first.
+Nothing deletes from `kg_todos` when it moves.
 
 **The brief before a meeting (KE-6).** `POST …/meeting-briefs` takes the invite
 as the app has it. pages-worker's `…/knowledge/brief` says who is from outside,

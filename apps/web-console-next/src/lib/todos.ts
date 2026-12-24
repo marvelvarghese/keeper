@@ -51,6 +51,12 @@ export function splitTodos<T extends TodoLike>(todos: readonly T[], today: strin
   return { today: ordered.filter(isToday), later: ordered.filter((t) => !isToday(t)) };
 }
 
+/** The list with one that was just saved: in the place it was shown in, or at the end when the list was read again meanwhile. */
+export function withAdded<T extends { id: string }>(todos: readonly T[], shownAs: string, saved: T): T[] {
+  const others = todos.filter((t) => t.id !== saved.id);
+  return others.some((t) => t.id === shownAs) ? others.map((t) => (t.id === shownAs ? saved : t)) : [...others, saved];
+}
+
 /** "3 left", or "All done" once nothing is open. */
 export function leftLabel(todos: readonly TodoLike[]): string {
   const open = todos.filter((t) => !t.doneAt).length;

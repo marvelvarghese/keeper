@@ -533,11 +533,12 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   claimTodosToMove(orgId: Uuid, userId: string, limit: number, at: Date, stopped: Date): Promise<MeetingsResult<Todo[]>>;
   /**
    * KE-5: of these claimed ones, `there` are in Tasks. One changed since it was
-   * read (`updatedAt`) stays, to be copied as it is now, and so does one that is
-   * not there; both are free to be claimed again. `deleted` were removed from
-   * the plain list meanwhile: their copies are not wanted.
+   * read (`updatedAt`) stays, free to be claimed again as it is now. When the
+   * copying was `answered`, one that is not there stays claimed, so that the
+   * others go first; without an answer all are free again. `deleted` were removed
+   * from the plain list meanwhile: their copies are not wanted.
    */
-  finishTodosMove(orgId: Uuid, userId: string, claimed: ReadonlyArray<Pick<Todo, "id" | "updatedAt">>, there: ReadonlySet<string>, at: Date): Promise<MeetingsResult<{ moved: number; deleted: string[] }>>;
+  finishTodosMove(orgId: Uuid, userId: string, claimed: ReadonlyArray<Pick<Todo, "id" | "updatedAt">>, there: ReadonlySet<string>, answered: boolean, at: Date): Promise<MeetingsResult<{ moved: number; deleted: string[] }>>;
   /** Remove one of the member's to-dos; false when there was none. */
   deleteTodo(orgId: Uuid, userId: string, id: Uuid): Promise<MeetingsResult<boolean>>;
 

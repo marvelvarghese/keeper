@@ -748,7 +748,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       try {
         const result = await executor.execute<Row>(
           `UPDATE kg_todos SET moving_at = $4
-            WHERE id IN (SELECT id FROM kg_todos WHERE org_id = $1 AND user_id = $2 AND moved_at IS NULL AND (moving_at IS NULL OR moving_at < $5) ORDER BY created_at ASC, id ASC LIMIT $3)
+            WHERE id IN (SELECT id FROM kg_todos WHERE org_id = $1 AND user_id = $2 AND moved_at IS NULL AND (moving_at IS NULL OR moving_at < $5) ORDER BY moving_at IS NOT NULL, moving_at ASC, created_at ASC, id ASC LIMIT $3)
               AND moved_at IS NULL AND (moving_at IS NULL OR moving_at < $5)
             RETURNING *`,
           [orgId, userId, limit, at.toISOString(), stopped.toISOString()],
@@ -759,15 +759,16 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       }
     },
 
-    async finishTodosMove(orgId, userId, claimed, there, at): Promise<MeetingsResult<{ moved: number; deleted: string[] }>> {
+    async finishTodosMove(orgId, userId, claimed, there, answered, at): Promise<MeetingsResult<{ moved: number; deleted: string[] }>> {
       try {
         const all = JSON.stringify(claimed.map((t) => ({ id: t.id, at: t.updatedAt.toISOString(), there: there.has(t.id) ? 1 : 0 })));
         const result = await executor.execute<Row>(
-          `UPDATE kg_todos SET moving_at = NULL,
+          `UPDATE kg_todos SET
+                  moving_at = CASE WHEN $5 = 1 AND EXISTS (SELECT 1 FROM json_each($3) j WHERE json_extract(j.value, '$.id') = kg_todos.id AND json_extract(j.value, '$.there') = 0) THEN moving_at END,
                   moved_at = CASE WHEN EXISTS (SELECT 1 FROM json_each($3) j WHERE json_extract(j.value, '$.id') = kg_todos.id AND json_extract(j.value, '$.at') = kg_todos.updated_at AND json_extract(j.value, '$.there') = 1) THEN $4 END
             WHERE org_id = $1 AND user_id = $2 AND moved_at IS NULL AND id IN (SELECT json_extract(value, '$.id') FROM json_each($3))
             RETURNING id, moved_at`,
-          [orgId, userId, all, at.toISOString()],
+          [orgId, userId, all, at.toISOString(), answered ? 1 : 0],
         );
         const left = new Set(result.rows.map((r) => String(r.id)));
         const known = await executor.execute<Row>(`SELECT id FROM kg_todos WHERE org_id = $1 AND user_id = $2 AND id IN (SELECT json_extract(value, '$.id') FROM json_each($3))`, [orgId, userId, all]);

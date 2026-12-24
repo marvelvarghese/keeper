@@ -446,6 +446,8 @@ export interface TodoToMove {
   dueDay: string;
   doneAt: string | null;
   createdAt: string;
+  /** When the member last changed it: a row they changed later than this stays as it is. */
+  updatedAt: string;
   sourcePageId: string | null;
   sourceMs: number | null;
 }

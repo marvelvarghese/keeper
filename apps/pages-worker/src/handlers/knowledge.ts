@@ -439,7 +439,7 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
     for (const name of missingRequired(role, columns)) wrong.push(`${name} is needed, or Keeper cannot tell two rows apart`);
     if (wrong.length > 0) return validationError(requestId, { columns: wrong });
     if (!teamspaceId && body.allowShared !== true && (await isShared(executor, orgId, databaseId, actor.subjectId))) {
-      return errorResponse(KNOWLEDGE_ERROR_CODES.SHARED, "Other people can open this database, and would see what Keeper adds from your meetings", 409, requestId);
+      return errorResponse(KNOWLEDGE_ERROR_CODES.SHARED, `Other people can open this database, and would see what Keeper adds from your meetings${role === "tasks" ? ", and every to-do you have or add on Home" : ""}`, 409, requestId);
     }
 
     // What links it to the member's other databases, where it has nothing yet.
@@ -573,9 +573,11 @@ function readTodos(body: Record<string, unknown>): TodosRequest | null {
       if (!Array.isArray(body.todos) || body.todos.length === 0 || body.todos.length > MOVE_MAX) return null;
       const read: TodoToMove[] = [];
       for (const t of body.todos as Array<Record<string, unknown> | null>) {
-        if (!t || !isId(t.id) || !isText(t.text) || !isDay(t.dueDay) || !isTime(t.createdAt)) return null;
+        // One that cannot be a task stays where it is, and does not hold up the others.
+        if (t && isId(t.id) && !isText(t.text)) continue;
+        if (!t || !isId(t.id) || !isText(t.text) || !isDay(t.dueDay) || !isTime(t.createdAt) || !isTime(t.updatedAt)) return null;
         if (!(t.doneAt === null || isTime(t.doneAt)) || !(t.sourcePageId === null || isId(t.sourcePageId))) return null;
-        read.push({ id: t.id, text: t.text, dueDay: t.dueDay, doneAt: t.doneAt, createdAt: t.createdAt, sourcePageId: t.sourcePageId, sourceMs: typeof t.sourceMs === "number" && Number.isFinite(t.sourceMs) ? t.sourceMs : null });
+        read.push({ id: t.id, text: t.text, dueDay: t.dueDay, doneAt: t.doneAt, createdAt: t.createdAt, updatedAt: t.updatedAt, sourcePageId: t.sourcePageId, sourceMs: typeof t.sourceMs === "number" && Number.isFinite(t.sourceMs) ? t.sourceMs : null });
       }
       return { do: "move", todos: read };
     }
