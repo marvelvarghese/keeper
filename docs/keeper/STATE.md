@@ -241,7 +241,11 @@ One task, one branch, one pull request. Everything below is done with `git`,
    finds on the same branch, with a test that fails before and passes after.
 6. **Merge** only when every check is green and the PR is mergeable: squash.
    Never force-push a shared branch; merge `main` into it instead.
-7. **Watch the deploy** (`gh run list --branch main`, `gh run watch`). If a
+   Leave some seconds between two merges: `main`'s CI runs go one at a time in
+   the order they came to wait (KR-26), which GitHub does not promise for two
+   that come at the same moment.
+7. **Watch the deploy** (`gh run list --branch main`, `gh run watch`). It may
+   wait for the runs before it; one that hangs ends after 90 minutes. If a
    lane fails on something transient (a D1 `401 Authentication error` has
    happened once), `gh run rerun <id> --failed` once, then investigate.
 8. **Verify on stage** in a browser with a throwaway account, and record
@@ -271,6 +275,9 @@ One task, one branch, one pull request. Everything below is done with `git`,
   redeploy the Workers that bundle it. Bump the last-line
   `# orun: redeploy <task> <stamp>` marker in each affected Worker's
   `component.yaml`.
+- **Never rerun an old run of `main`, or deploy an old commit by hand**, once a
+  newer one has deployed: it joins the queue like any other and puts its older
+  Workers back. Bump the redeploy marker on `main` instead.
 - **D1 limits:** at most 100 bound parameters per statement (use
   `selectWhereIn` from `@saas/db/d1` for `IN` lists); about 2 MB per row;
   `executor.transaction()` is not atomic, `executeBatch` is. The SQL
