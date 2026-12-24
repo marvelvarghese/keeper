@@ -18,7 +18,7 @@ import { createCommentsRepository, createInboxRepository, type InboxFilter, type
 import type { SqlExecutor } from "@saas/db/d1";
 import { effectiveActorId, effectiveActorType } from "../agent-scope.js";
 import { isAllowed, requireBindings, type ActorContext, type PageRouteEnv } from "../authz.js";
-import { filterReadable } from "../access.js";
+import { atLeast, filterReadable, resolveAccess } from "../access.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
 import { commentPublicId, pagePublicId, parseOrgPublicId } from "../ids.js";
 import { decodeTimeCursor, encodeTimeCursor } from "../pagination.js";
@@ -153,6 +153,8 @@ function toPublic(item: InboxItem): PublicInboxItem {
   };
 }
 
+const countOf = (pages: ReadonlyArray<{ count: number }>) => pages.reduce((sum, page) => sum + page.count, 0);
+
 /** `/v1/organizations/{org}/inbox…`: `rest` is what follows `inbox`. */
 export async function handleInbox(ctx: Omit<RouteContext, "orgId">, orgPublic: string, rest: string): Promise<Response> {
   const { request, requestId, actor } = ctx;
@@ -179,17 +181,19 @@ export async function handleInbox(ctx: Omit<RouteContext, "orgId">, orgPublic: s
       if (cursor === null) return validationError(requestId, { cursor: ["Is not a cursor this list issued"] });
       const [listed, unread] = await Promise.all([
         inbox.list(orgId, userId, filter as InboxFilter, INBOX_PAGE_SIZE + 1, cursor ? { createdAt: cursor.at, id: cursor.id } : undefined),
-        inbox.unreadCount(orgId, userId),
+        inbox.unreadByPage(orgId, userId),
       ]);
       if (!listed.ok || !unread.ok) return unavailable(requestId);
       const items = listed.value.slice(0, INBOX_PAGE_SIZE);
       const last = items.at(-1);
       const next = listed.value.length > INBOX_PAGE_SIZE && last ? encodeTimeCursor(last.createdAt.toISOString(), last.id) : null;
+      // KS-4 review: an item on a page the member can no longer open (restricted
+      // since, or a grant gone) is left out, and not counted (KR-28).
+      const levels = await resolveAccess(bindings, actor, orgId, [...items, ...unread.value].map((i) => i.pageId), requestId);
+      const readable = <T extends { pageId: string }>(list: readonly T[]) => list.filter((i) => atLeast(levels.get(i.pageId) ?? "none", "view"));
       return Response.json(
-        // KS-4 review: an item on a page the member can no longer open (restricted
-        // since, or a grant gone) is left out.
         {
-          data: { items: (await filterReadable(bindings, actor, orgId, items, (i) => i.pageId, requestId)).map(toPublic), unreadCount: unread.value, nextCursor: next },
+          data: { items: readable(items).map(toPublic), unreadCount: countOf(readable(unread.value)), nextCursor: next },
           meta: { requestId, cursor: next },
         },
         { status: 200 },
@@ -222,7 +226,8 @@ export async function handleInbox(ctx: Omit<RouteContext, "orgId">, orgPublic: s
     if (!updated.ok) {
       return updated.error.kind === "not_found" ? errorResponse("not_found", "Not found", 404, requestId) : unavailable(requestId);
     }
-    const unread = await inbox.unreadCount(orgId, userId);
-    return successResponse({ item: toPublic(updated.value), unreadCount: unread.ok ? unread.value : null }, requestId);
+    const unread = await inbox.unreadByPage(orgId, userId);
+    const count = unread.ok ? countOf(await filterReadable(bindings, actor, orgId, unread.value, (i) => i.pageId, requestId)) : null;
+    return successResponse({ item: toPublic(updated.value), unreadCount: count }, requestId);
   });
 }

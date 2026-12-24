@@ -4,7 +4,7 @@
 // backlinks leaving it out.
 
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decideAccess, type WorkspaceAccess } from "@pages-worker/access";
 import { BUILDER, OWNER, VIEWER, createWorld, pageUuid, type World } from "./harness.js";
