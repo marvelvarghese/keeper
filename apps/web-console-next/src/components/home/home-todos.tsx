@@ -14,7 +14,7 @@ import { pagePath } from "@/lib/routes";
 import { dueLabel } from "@/lib/my-tasks";
 import { isLate, leftLabel, localDay, momentHash, nextDay, splitTodos } from "@/lib/todos";
 import { HOME_HEADING } from "./home-view";
-import { isBeingAdded, useTodoActions, useTodos } from "./use-todos";
+import { useTodoActions, useTodos } from "./use-todos";
 
 /**
  * Home → To do today (KG-27, KE-5): the member's one list. What is due today
@@ -129,7 +129,6 @@ function Row({
         type="checkbox"
         aria-label={`Done: ${text}`}
         checked={todo.doneAt !== null}
-        disabled={isBeingAdded(todo)}
         onChange={(e) => onTick(todo, e.target.checked)}
         className="mt-px h-[22px] w-[22px] shrink-0 accent-primary"
       />
@@ -155,7 +154,7 @@ function Row({
       </span>
       {isLate(todo, today) ? <span className="shrink-0 rounded-[7px] bg-[var(--ink-late-bg)] px-2 py-0.5 text-[13px] font-bold text-[var(--ink-late)]">Late</span> : null}
       {!todo.doneAt && todo.dueDay && todo.dueDay > today ? <span className="shrink-0 pt-0.5 text-sm text-muted-foreground">{dueLabel({ start: todo.dueDay }, now)}</span> : null}
-      {onTomorrow && !isBeingAdded(todo) ? (
+      {onTomorrow ? (
         <button
           type="button"
           onClick={() => onTomorrow(todo)}

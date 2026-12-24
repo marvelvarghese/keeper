@@ -52,23 +52,24 @@ export async function readKnowledge(executor: SqlExecutor, bindings: PageRouteEn
     const found = await pages.getPage(orgId, row.pageId as Uuid);
     if (!found.ok && found.error.kind !== "not_found") throw new KnowledgeUnavailable();
     const page = found.ok ? found.value : null;
-    return { row, page, live: page !== null && page.kind === kind && !page.trashedAt && atLeast(levels.get(row.pageId) ?? "none", "edit") };
+    if (!page || page.kind !== kind || page.trashedAt) return { row, page, live: false };
+    let level = levels.get(row.pageId) ?? "none";
+    // Made since the levels were asked, by another set-up: it is there, and not closed.
+    if (level === "none") level = (await resolveAccess(bindings, actor, orgId, [row.pageId], requestId)).get(row.pageId) ?? "none";
+    return { row, page, live: atLeast(level, "edit") };
   };
   const homeRow = rows.find((r) => r.role === HOME);
   const aboutRow = rows.find((r) => r.role === ABOUT);
-  const out: Knowledge = { home: homeRow ? await read(homeRow, "page") : null, about: aboutRow ? await read(aboutRow, "page") : null, roles: {} };
-  for (const role of KNOWLEDGE_ROLES) {
+  const readRole = async (role: KnowledgeRole): Promise<RoleNow | null> => {
     const row = rows.find((r) => r.role === role);
-    if (!row) continue;
-    const now = await read(row, "database");
-    let properties: DbProperty[] = [];
-    if (now.live) {
-      const listed = await databases.listProperties(orgId, row.pageId);
-      if (!listed.ok) throw new KnowledgeUnavailable();
-      properties = listed.value;
-    }
-    out.roles[role] = { role, ...now, properties, columns: new Map() };
-  }
+    if (!row) return null;
+    const [now, listed] = await Promise.all([read(row, "database"), databases.listProperties(orgId, row.pageId)]);
+    if (now.live && !listed.ok) throw new KnowledgeUnavailable();
+    return { role, ...now, properties: now.live && listed.ok ? listed.value : [], columns: new Map() };
+  };
+  const [home, about, ...roles] = await Promise.all([homeRow ? read(homeRow, "page") : null, aboutRow ? read(aboutRow, "page") : null, ...KNOWLEDGE_ROLES.map(readRole)]);
+  const out: Knowledge = { home, about, roles: {} };
+  for (const now of roles) if (now) out.roles[now.role] = now;
   for (const now of Object.values(out.roles)) fillColumns(now, out);
   return out;
 }
@@ -93,10 +94,10 @@ export function asMatchable(p: DbProperty) {
 /** Whether anyone but the member can open the page, on the web included. When it can't be told, yes. Published with a page above it, a page is on the web too; a database is not. */
 export async function isShared(executor: SqlExecutor, orgId: Uuid, pageId: string, member: string): Promise<boolean> {
   const sharing = createSharingRepository(executor);
-  const chain = await sharing.chain(orgId, pageId as Uuid);
+  const [chain, outsiders] = await Promise.all([sharing.chain(orgId, pageId as Uuid), sharing.outsiders(orgId, pageId as Uuid).catch(() => ({ public: true }))]);
   if (!chain.ok || !chain.value.restrictedAt) return true;
   if (chain.value.grants.some((g) => g.principal !== member)) return true;
-  if (!(await sharing.outsiders(orgId, pageId as Uuid)).public) return false;
+  if (!outsiders.public) return false;
   const { rows } = await executor.execute(`SELECT 1 AS hit FROM kp_pages p WHERE p.org_id = $1 AND p.id = $2 AND (p.kind = 'page' OR EXISTS (SELECT 1 FROM kp_public_links l WHERE l.org_id = $1 AND l.page_id = p.id))`, [orgId, pageId]);
   return rows.length > 0;
 }

@@ -211,6 +211,36 @@ describe("they are the member's to change", () => {
   });
 });
 
+test("many set-ups at once make one of each", async () => {
+  const all = await Promise.all(Array.from({ length: 12 }, () => setUp()));
+  const ids = (k: Knowledge) => [k.roles.people.databaseId, k.roles.companies.databaseId, k.roles.tasks.databaseId];
+  expect(new Set(all.map((k) => ids(k).join())).size).toBe(1);
+  expect(world.database.count("kp_databases")).toBe(3);
+});
+
+describe("deleted for good", () => {
+  test("one database, or the page with all of them: set up again, they are new ones", async () => {
+    const first = await setUp();
+    const purge = async (id: string) => {
+      await ok("DELETE", `/pages/${id}`);
+      await ok("DELETE", `/pages/${id}?permanent=1`);
+    };
+    await purge(first.roles.tasks.databaseId!);
+    const second = await setUp();
+    expect(second.roles.tasks).toMatchObject({ state: "on", shared: false });
+    expect(second.roles.tasks.databaseId).not.toBe(first.roles.tasks.databaseId);
+    expect(second.roles.people.databaseId).toBe(first.roles.people.databaseId);
+    await row(second.roles.tasks.databaseId!, "A task");
+    await purge(second.pageId!);
+    const third = await setUp();
+    for (const role of ["people", "companies", "tasks"] as const) {
+      expect(third.roles[role].state).toBe("on");
+      expect(third.roles[role].databaseId).not.toBe(second.roles[role].databaseId);
+      expect((await call("GET", `/databases/${third.roles[role].databaseId}`)).status).toBe(200);
+    }
+  });
+});
+
 describe("a database the member already has", () => {
   async function contacts(opts: { restricted?: boolean; email?: boolean; actor?: Actor } = {}) {
     const actor = opts.actor ?? BUILDER;

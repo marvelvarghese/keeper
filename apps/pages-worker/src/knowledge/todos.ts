@@ -52,7 +52,7 @@ export async function todos(at: At, request: TodosRequest): Promise<TodosRespons
     }
     case "add": {
       const id = await addTask(at, request.text, request.dueDay);
-      return { todo: id ? await readTask(at, id) : null };
+      return { todo: id ? await readTask(at, id, new Set([id])) : null };
     }
     case "change":
       return changeTask(at, request);
@@ -95,10 +95,11 @@ LIMIT ${LIST_MAX}`;
 const ONE_SQL = `${COLUMNS}
 WHERE r.id = $4 AND $3 = $3`;
 
-async function present({ ctx, bindings }: At, rows: ReadonlyArray<Record<string, unknown>>): Promise<TaskTodo[]> {
+/** `known`: what of these the member may open, when that was asked a moment ago. */
+async function present({ ctx, bindings }: At, rows: ReadonlyArray<Record<string, unknown>>, known?: ReadonlySet<string>): Promise<TaskTodo[]> {
   const sources = rows.flatMap((r) => (r.source_title == null ? [] : [String(r.source_id)]));
   // Only rows the member may open, and the names of only those meetings.
-  const open = new Set(await filterReadable(bindings, ctx.actor, ctx.orgId, [...new Set([...rows.map((r) => String(r.id)), ...sources])], (id) => id, ctx.requestId));
+  const open = known ?? new Set(await filterReadable(bindings, ctx.actor, ctx.orgId, [...new Set([...rows.map((r) => String(r.id)), ...sources])], (id) => id, ctx.requestId));
   return rows.flatMap((r) => {
     if (!open.has(String(r.id))) return [];
     // A stretch of days is due on its last.
@@ -132,9 +133,9 @@ async function readTasks(at: At, { day, doneSince, all }: Extract<TodosRequest, 
 }
 
 /** One of the member's tasks, or null when it is not one of theirs. */
-async function readTask(at: At, id: string): Promise<TaskTodo | null> {
+async function readTask(at: At, id: string, known?: ReadonlySet<string>): Promise<TaskTodo | null> {
   const { rows } = await at.executor.execute<Record<string, unknown>>(ONE_SQL, [at.ctx.orgId, at.ctx.actor.subjectId, COMPLETE_FROM, id]);
-  return (await present(at, rows))[0] ?? null;
+  return (await present(at, rows, known))[0] ?? null;
 }
 
 /** Whether the member has a Tasks database that is on: worth asking whether it can be used. */
@@ -213,16 +214,14 @@ export function onDay(was: DateValue | null, day: string): DateValue {
 }
 
 async function changeTask(at: At, { id, text, dueDay, done }: { id: string; text?: string; dueDay?: string; done?: boolean }): Promise<TodosResponse> {
-  const { ctx, repo, executor } = at;
-  const task = await readTask(at, id);
-  if (!task) return { todo: null };
-  const page = await repo.getPage(ctx.orgId, id as Uuid);
-  if (!page.ok) throw new FillLater();
+  const { ctx, executor } = at;
   const databases = createDatabasesRepository(executor);
-  const [properties, stored] = await Promise.all([databases.listProperties(ctx.orgId, page.value.databaseId!), databases.readValues(ctx.orgId, [id])]);
+  const [task, stored, roles] = await Promise.all([readTask(at, id), databases.readValues(ctx.orgId, [id]), createKnowledgeRepository(executor).list(ctx.orgId, ctx.actor.subjectId)]);
+  if (!task) return { todo: null };
+  const properties = await databases.listProperties(ctx.orgId, parsePagePublicId(task.databaseId)!);
   if (!properties.ok || !stored.ok) throw new FillLater();
   // The same columns the list reads: in their own Tasks those Keeper writes, elsewhere the first of their kind.
-  const mapped = task.own ? (await createKnowledgeRepository(executor).list(ctx.orgId, ctx.actor.subjectId)).find((r) => r.role === "tasks")?.columns : undefined;
+  const mapped = task.own ? roles.find((r) => r.role === "tasks")?.columns : undefined;
   const column = (type: PublicProperty["type"], key?: "due" | "status") =>
     properties.value.find((p) => p.type === type && key !== undefined && p.id === mapped?.[key]) ?? properties.value.find((p) => p.type === type);
   const values: Record<string, PropertyValue> = {};
@@ -244,7 +243,9 @@ async function changeTask(at: At, { id, text, dueDay, done }: { id: string; text
   if (all.some((r) => r.status >= 500)) throw new FillLater();
   // Theirs to see and not to change.
   if (all.some((r) => !r.ok)) return { todo: null };
-  return { todo: await readTask(at, id) };
+  // What they could open a moment ago, its meeting only if it was named then.
+  const source = task.source?.title ? parsePagePublicId(task.source.pageId) : null;
+  return { todo: await readTask(at, id, new Set([id, ...(source ? [source] : [])])) };
 }
 
 // ── Moving ───────────────────────────────────────────────────
