@@ -218,15 +218,15 @@ const FORWARDED_HEADERS = [
   "idempotency-key",
 ];
 
-// The methods whose body pages-worker reads. PUT /favorites/{id} and PUT
-// …/restriction carry none; PUT …/grants (KS-7), …/public-link (KS-9) and
-// …/knowledge/{role} (KE-1) do.
-const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH"]);
-const PUT_WITH_BODY: readonly RegExp[] = [ORG_PAGE_GRANTS_RE, ORG_PAGE_PUBLIC_LINK_RE, ORG_KNOWLEDGE_ROLE_RE];
+// The methods whose body is handed on. A PUT's is, but for those that carry
+// none: named here, as a route left off a list of those that do reaches
+// pages-worker empty and is refused (KX-6's was).
+const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PATCH", "PUT"]);
+const PUT_WITHOUT_BODY: readonly RegExp[] = [ORG_FAVORITE_ID_RE, ORG_PAGE_RESTRICTION_RE, ORG_PAGE_TEMPLATE_RE, ORG_FORM_LINK_RE];
 
 function forwardsBody(method: string, pathname: string): boolean {
-  if (BODY_METHODS.has(method)) return true;
-  return method === "PUT" && PUT_WITH_BODY.some((re) => re.test(pathname));
+  if (!BODY_METHODS.has(method)) return false;
+  return method !== "PUT" || !PUT_WITHOUT_BODY.some((re) => re.test(pathname));
 }
 
 export function isPagesRoute(pathname: string): boolean {
