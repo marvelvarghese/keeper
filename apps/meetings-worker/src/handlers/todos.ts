@@ -119,15 +119,17 @@ export async function handleListTodos(ctx: RouteContext): Promise<Response> {
   const tz = Number(url.searchParams.get("tz") ?? "0");
   if (!Number.isInteger(tz) || Math.abs(tz) > 14 * 60) return validationError(requestId, { tz: ["Must be minutes east of UTC"] });
   const since = new Date(new Date(`${day}T00:00:00Z`).getTime() - tz * 60_000);
-  if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
   const all = url.searchParams.get("all") === "1";
   return withRepository(bindings.db, requestId, async (repo) => {
     const readTasks = () => taskTodos(bindings.pages, ctx.orgPublicId, actor, requestId, { do: "list", day, doneSince: since.toISOString(), all });
-    const [listed, state, first] = await Promise.all([
+    // Read while it is asked whether they may: without a yes nothing of it is used.
+    const [allowed, listed, state, first] = await Promise.all([
+      isAllowed(bindings, actor, orgId, ["meeting.read"], requestId),
       repo.listTodos(orgId, actor.subjectId, day, since),
       repo.todosMoveState(orgId, actor.subjectId, new Date(Date.now() - JUST_MOVED_MS)),
       readTasks(),
     ]);
+    if (!allowed) return notFoundResponse(requestId);
     // One that moved between the two reads is in neither: the tasks are read again, after it.
     const tasks = state.ok && state.value.justMoved ? await readTasks() : first;
     if (tasks.ok && tasks.value.on && state.ok && state.value.unmoved) ctx.waitUntil?.(moveTodos(ctx, bindings.db, bindings.pages));

@@ -288,7 +288,9 @@ async function setUp(around: Around, wanted: readonly KnowledgeRole[]): Promise<
   if (!teamspaceId && (!home || (home.page && !home.live))) claims.push({ role: HOME, pageId: crypto.randomUUID(), columns: {}, ...(home ? { replaces: home.row.pageId } : {}) });
   for (const role of making) {
     const now = before.roles[role];
-    if (now && !now.page) {
+    // One deleted for good left its database behind: that id is used up, and it gets another.
+    const usedUp = now && !now.page && (await createDatabasesRepository(executor).getDatabase(orgId, now.row.pageId)).ok;
+    if (now && !now.page && !usedUp) {
       if (!now.row.on) await table.setOn(orgId, owner, role, true, at);
       continue;
     }
