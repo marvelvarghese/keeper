@@ -18,6 +18,7 @@
 //! | `whisper_model_download` | KG-12: download it (the URL is fixed in Rust), verify, keep |
 //! | `whisper_model_remove` | KG-12: delete it |
 //! | `dictation_start`, `dictation_stop`, `dictation_cancel` | KY-4: voice typing (`dictation.rs`) |
+//! | `slides_start`, `slides_stop` | KY-3: the slides of the call's window (`slides.rs`) |
 //!
 //! | event (to the main window) | payload |
 //! |---|---|
@@ -87,6 +88,9 @@ pub const COMMANDS: &[&str] = &[
     "dictation_start",
     "dictation_stop",
     "dictation_cancel",
+    // KY-3 (slides.rs).
+    "slides_start",
+    "slides_stop",
 ];
 
 /// The capability's identifier.
@@ -129,6 +133,9 @@ pub(crate) struct Inner {
     /// KY-4: voice typing, with the same model.
     #[cfg(desktop)]
     pub(crate) dictation: Dictation,
+    /// KY-3: the slides of the call's window.
+    #[cfg(desktop)]
+    pub(crate) slides: crate::slides::Slides,
     #[cfg(desktop)]
     pub(crate) downloading: AtomicBool,
     #[cfg(desktop)]
@@ -164,6 +171,7 @@ impl AudioState {
             ),
             models,
             worker,
+            slides: crate::slides::Slides::default(),
             downloading: AtomicBool::new(false),
             cancel_download: AtomicBool::new(false),
         }))
@@ -196,6 +204,18 @@ impl AudioState {
     #[cfg(desktop)]
     pub fn is_recording(&self) -> bool {
         self.0.active.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// KY-3: the call that is on, as the watcher noticed it.
+    #[cfg(desktop)]
+    pub fn note_call(&self, call: Option<crate::calls::CallApp>) {
+        self.0.slides.note_call(call);
+    }
+
+    /// KY-3: the meeting that is being recorded.
+    #[cfg(desktop)]
+    pub fn recording_meeting(&self) -> Option<String> {
+        self.0.active.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.meeting_id().to_string())
     }
 
     /// KY-4: someone is dictating, so the busy microphone is ours.
@@ -351,7 +371,14 @@ pub struct StopReport {
 
 #[tauri::command]
 pub async fn audio_stop(state: State<'_, AudioState>) -> Result<StopReport, String> {
-    let Some(recorder) = state.take_active() else {
+    let active = state.take_active();
+    // KY-3: taken first, so slides that start just now find no recording.
+    #[cfg(desktop)]
+    {
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || state.0.slides.stop()).await.map_err(err)?;
+    }
+    let Some(recorder) = active else {
         return Ok(StopReport { stopped: false, meeting_id: None });
     };
     let meeting_id = recorder.meeting_id().to_string();
@@ -378,6 +405,8 @@ pub struct Status {
     transcribing: bool,
     /// KY-4: this build has the dictation commands.
     dictation: bool,
+    /// KY-3: this app offers the slides of the call's window.
+    slides: bool,
 }
 
 #[tauri::command]
@@ -396,6 +425,10 @@ pub fn audio_status(state: State<'_, AudioState>) -> Status {
         device_transcription: device_transcription(&state),
         transcribing: active.as_ref().is_some_and(|r| r.transcribing()),
         dictation: cfg!(desktop),
+        #[cfg(desktop)]
+        slides: crate::slides::offered(),
+        #[cfg(mobile)]
+        slides: false,
     }
 }
 
@@ -439,7 +472,13 @@ pub async fn audio_chunk_done(state: State<'_, AudioState>, meeting_id: String, 
 pub async fn audio_wipe(state: State<'_, AudioState>) -> Result<(), String> {
     #[cfg(desktop)]
     end_dictation(state.inner()).await?;
-    if let Some(recorder) = state.take_active() {
+    let active = state.take_active();
+    #[cfg(desktop)]
+    {
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || state.0.slides.stop()).await.map_err(err)?;
+    }
+    if let Some(recorder) = active {
         tauri::async_runtime::spawn_blocking(move || recorder.stop()).await.map_err(err)?;
     }
     state.0.outbox.wipe().map_err(err)
@@ -474,6 +513,7 @@ mod tests {
             let module = match command.split('_').next() {
                 Some("whisper") => "whisper",
                 Some("dictation") => "dictation",
+                Some("slides") => "slides",
                 _ => "audio",
             };
             assert!(lib_rs.contains(&format!("{module}::{command},")), "{command} missing from the invoke handler");

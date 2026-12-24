@@ -135,9 +135,9 @@ export function MeetingBar({
   // the server uses the meeting's.
   const templateId = templates.data ? pickerValue(meeting.templateId, templates.data) : undefined;
   const [shareTab, setShareTab] = React.useState(false);
-  // KY-1: only of a shared tab or window, in a browser, and where the workspace keeps slides.
+  // KY-1: only of a shared tab or window, or (KY-3) of the call's window in a desktop app that offers it, and where the workspace keeps slides.
   const workspaceChoices = useMeetingPrefs(orgId).data?.workspace;
-  const slidesOffered = rec.support.tabAudio && !rec.support.native && workspaceChoices?.snapshots === true;
+  const slidesOffered = rec.support.tabAudio && (!rec.support.native || rec.support.native.slides === true) && workspaceChoices?.snapshots === true;
   const [keepSlides, setKeepSlides] = React.useState(false);
   React.useEffect(() => setKeepSlides(readKeepSlides(meeting.id)), [meeting.id]);
   const [consentOpen, setConsentOpen] = React.useState(false);
@@ -452,7 +452,7 @@ function RecordControls({
       {rec.support.tabAudio && shareTab && keepSlides !== null ? (
         <label
           className="inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground touch:min-h-10"
-          title="A picture of each slide in the shared tab or window, beside the transcript and for who reads it. Never of a whole screen."
+          title={`A picture of each slide in ${rec.support.native ? "the call's window" : "the shared tab or window"}, beside the transcript and for who reads it. Never of a whole screen.`}
         >
           <input
             type="checkbox"

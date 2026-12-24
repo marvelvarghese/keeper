@@ -3,6 +3,8 @@ import {
   DEVICE_SEGMENT_EVENT,
   MODEL_PROGRESS_EVENT,
   NATIVE_COMMANDS,
+  SLIDE_EVENT,
+  SLIDES_WINDOW_EVENT,
   deviceOf,
   type DeviceChunkTranscript,
   PCM_EVENT,
@@ -162,6 +164,9 @@ describe("tauriBridge", () => {
     expect(rust).toContain(`pub const CHUNK_EVENT: &str = "${CHUNK_EVENT}"`);
     expect(rust).toContain(`pub const PCM_EVENT: &str = "${PCM_EVENT}"`);
     expect(rust).toContain(`pub const DEVICE_SEGMENT_EVENT: &str = "${DEVICE_SEGMENT_EVENT}"`);
+    const slides = readFileSync(new URL("../../../apps/desktop/src-tauri/src/slides.rs", import.meta.url), "utf8");
+    expect(slides).toContain(`pub const SLIDE_EVENT: &str = "${SLIDE_EVENT}"`);
+    expect(slides).toContain(`pub const WINDOW_EVENT: &str = "${SLIDES_WINDOW_EVENT}"`);
     const whisper = readFileSync(new URL("../../../apps/desktop/src-tauri/src/whisper.rs", import.meta.url), "utf8");
     expect(whisper).toContain(`pub const PROGRESS_EVENT: &str = "${MODEL_PROGRESS_EVENT}"`);
   });

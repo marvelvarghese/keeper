@@ -10,8 +10,8 @@
 
 [workspace]
 resolver = "2"
-members = ["keeper-audio", "keeper-whisper", "keeper-mobile-audio"]
-default-members = [".", "keeper-audio", "keeper-whisper", "keeper-mobile-audio"]
+members = ["keeper-audio", "keeper-whisper", "keeper-mobile-audio", "keeper-snap"]
+default-members = [".", "keeper-audio", "keeper-whisper", "keeper-mobile-audio", "keeper-snap"]
 
 [package]
 name = "memorize"
@@ -64,6 +64,8 @@ tauri-plugin-autostart = "2"
 # opt-in model download. Desktop only: the phones upload their audio as the
 # browser does (KG-13; whisper.cpp on Android and iOS is a later step).
 keeper-whisper = { path = "keeper-whisper" }
+# KY-3: the slides of a call's window.
+keeper-snap = { path = "keeper-snap" }
 
 [profile.release]
 codegen-units = 1

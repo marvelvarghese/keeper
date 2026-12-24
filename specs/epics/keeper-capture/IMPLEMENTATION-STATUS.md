@@ -116,3 +116,39 @@ language; Bluetooth headphones; that a meeting being recorded refuses it; and
 that Keeper does not take it for a call. On the Mac also: refuse the microphone,
 and see that Keeper says so and not "Nothing heard"; and press Record while
 holding the shortcut, and see that only the recording has the microphone.
+
+## KY-3
+
+Built and off (`KEEPER_SLIDES=1` turns it on for one start of the app). Tested in
+a container: the rules against the browser's on one table, choosing the window,
+the pictures, the page's side. **No window was ever captured**: the Mac and
+Windows code is compiled, and never ran.
+
+- **Only a window whose title says it is the meeting**, and only Zoom's, Teams'
+  or a browser's: the design says "the largest on-screen window" of the app. But
+  that may be a chat, a calendar or, in a browser, any tab. A title in another
+  language may not be known, and then no slide is kept.
+- **macOS 14 at least**, where one window's picture can be asked for. Sound needs
+  only 13.
+- **On a Mac the call must have been noticed before the recording began**, with
+  "Watch for calls" on: once Keeper uses the microphone, macOS does not say who
+  else does.
+- **The moment is when a look found it**, up to 5 seconds late.
+
+A person must do this on a Mac (14 or later) **and** on Windows, with made-up
+slides, in **Zoom, Teams and Meet**, and write down what came of it:
+
+1. Start the app with `KEEPER_SLIDES=1`. In a call where someone else shares a
+   deck of 10 slides or more, press Record with "Keep its slides" on.
+2. The panel says "Keeping slides", the indicator too. Each slide is there once,
+   within 5 seconds of when it was shown.
+3. With only faces in the window for five minutes, nothing is kept. If faces are
+   kept, write down how many: that decides whether it ships.
+4. Put another window over the call, then minimise it: no picture of the other
+   window is ever kept, and the panel says it is looking for the call's window.
+5. In Zoom and Teams, open the chat, the calendar and the home window; in the
+   browser, go to another tab. None of them is ever kept.
+6. After the call is over and while still recording, nothing more is kept.
+7. The app in another language than English, if someone uses one.
+8. On Windows, whether the border around the window is acceptable.
+9. "Turn slides off", and the workspace's switch, stop it at once.

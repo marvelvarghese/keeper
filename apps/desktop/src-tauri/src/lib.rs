@@ -25,7 +25,8 @@
 //! added at start, lets the MAIN window call the seven `audio_*` commands
 //! (and KG-12's three `whisper_model_*` ones: status, download from a URL
 //! fixed in Rust, remove; and KY-4's three `dictation_*` ones, which answer
-//! text and never audio) and listen to events, and only while it shows the
+//! text and never audio; and KY-3's two `slides_*` ones, for the window of the
+//! call alone) and listen to events, and only while it shows the
 //! app's own origin
 //! (`remote.urls` = `<app origin>/*`, `local` off). The quick-note window,
 //! any other site the main window navigates to, and the bundled placeholder
@@ -53,6 +54,8 @@ mod call_watch;
 mod calls;
 #[cfg(desktop)]
 mod dictation;
+#[cfg(desktop)]
+mod slides;
 mod links;
 #[cfg(mobile)]
 mod mobile_audio;
@@ -233,6 +236,8 @@ pub fn run() {
             dictation::dictation_start,
             dictation::dictation_stop,
             dictation::dictation_cancel,
+            slides::slides_start,
+            slides::slides_stop,
         ]);
     }
 

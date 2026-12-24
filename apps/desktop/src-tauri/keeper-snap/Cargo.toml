@@ -1,0 +1,43 @@
+# keeper-snap (keeper-capture KY-3, design §3): the slides of a call's window.
+# A look at that one window every 5 seconds, by the browser's rules (KY-1,
+# apps/web-console-next/src/lib/meetings/slides.ts); one that changed and stood
+# is handed over as a WebP. Nothing is written to disk.
+# See ../../README.md ("Slides of a call's window").
+
+[package]
+name = "keeper-snap"
+version = "0.1.0"
+description = "Slides of a call's window for the Memorize desktop app"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+# Google's libwebp, built from its bundled source. Not on the phones.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+webp = { version = "0.3", default-features = false }
+
+# Pinned with keeper-audio's. A single picture of a window needs macOS 14.
+[target.'cfg(target_os = "macos")'.dependencies]
+screencapturekit = { version = "=12.0.2", features = ["macos_14_0"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.61", features = [
+  "Foundation",
+  "Graphics_Capture",
+  "Graphics_DirectX",
+  "Graphics_DirectX_Direct3D11",
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_System_Threading",
+  "Win32_System_WinRT",
+  "Win32_System_WinRT_Direct3D11",
+  "Win32_System_WinRT_Graphics_Capture",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+serde_json = "1"

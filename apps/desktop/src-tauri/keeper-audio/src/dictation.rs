@@ -448,13 +448,14 @@ mod tests {
 
     #[test]
     fn one_that_nobody_ends_lets_go_of_the_microphone_and_no_later_one_does() {
-        let b = bench_for(2.0, 0.1, "Hello.", Duration::from_millis(300), KEEP_ENGINE);
+        // Whole seconds: a busy machine wakes a thread some hundred milliseconds late.
+        let b = bench_for(2.0, 0.1, "Hello.", Duration::from_secs(3), KEEP_ENGINE);
         b.dictation.start().unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(2500));
         b.dictation.cancel(None);
         // The first one's time ends during the second, and leaves it alone.
         b.dictation.start().unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(1000));
         assert!(b.dictation.is_running() && b.open.load(Ordering::SeqCst));
         let until = Instant::now() + Duration::from_secs(10);
         while b.dictation.is_running() && Instant::now() < until {

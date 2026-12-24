@@ -144,13 +144,15 @@ export function fitWithin(width: number, height: number, most: number): { width:
 export type SlidesState =
   /** Not asked for. */
   | { kind: "off" }
-  | { kind: "on"; kept: number }
+  /** `looking` (KY-3): the call's window is not on screen now. */
+  | { kind: "on"; kept: number; looking?: boolean }
   /** Turned on, and nothing is kept: why. */
-  | { kind: "none"; why: "screen" | "unknown" | "unreadable" | "not_shared" | "workspace" | "ended" | "full" | "turned_off" | "refused"; kept: number };
+  | { kind: "none"; why: "screen" | "unknown" | "unreadable" | "not_shared" | "workspace" | "ended" | "full" | "turned_off" | "refused" | "no_window_access"; kept: number };
 
 export function slidesLine(state: SlidesState): string | null {
   const kept = state.kind === "off" || state.kept === 0 ? "" : state.kept === 1 ? " 1 slide kept." : ` ${state.kept} slides kept.`;
   if (state.kind === "off") return null;
+  if (state.kind === "on" && state.looking) return `Slides are on: looking for the call's window.${kept}`;
   if (state.kind === "on") return state.kept === 0 ? "Keeping slides" : state.kept === 1 ? "Keeping slides, 1 so far" : `Keeping slides, ${state.kept} so far`;
   switch (state.why) {
     case "screen":
@@ -169,6 +171,8 @@ export function slidesLine(state: SlidesState): string | null {
       return `A meeting keeps 100 slides at most.${kept}`;
     case "refused":
       return `Slides can't be kept for this meeting.${kept}`;
+    case "no_window_access":
+      return `No slides: this computer can't show Memorize the call's window.${kept}`;
     case "turned_off":
       return `Slides are off for this meeting.${kept}`;
   }

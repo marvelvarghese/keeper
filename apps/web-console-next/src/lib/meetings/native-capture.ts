@@ -68,6 +68,9 @@ export const NATIVE_COMMANDS = [
   "dictation_start",
   "dictation_stop",
   "dictation_cancel",
+  // KY-3: the slides of the call's window (lib/meetings/native-slides.ts).
+  "slides_start",
+  "slides_stop",
 ] as const;
 export type NativeCommand = (typeof NATIVE_COMMANDS)[number];
 
@@ -81,7 +84,12 @@ export const MODEL_PROGRESS_EVENT = "whisper://progress";
 export const CALL_RECORD_EVENT = "call://record";
 /** KG-20: the call ended while Keeper records `{app}`. */
 export const CALL_ENDED_EVENT = "call://ended";
+/** KY-3: whether the call's window is on screen, and a slide of it. */
+export const SLIDES_WINDOW_EVENT = "slides://window";
+export const SLIDE_EVENT = "slides://slide";
 export type NativeEvent =
+  | typeof SLIDES_WINDOW_EVENT
+  | typeof SLIDE_EVENT
   | typeof CHUNK_EVENT
   | typeof PCM_EVENT
   | typeof DEVICE_SEGMENT_EVENT
@@ -169,6 +177,8 @@ export interface NativeStatus {
   transcribing?: boolean;
   /** KY-4: the shell can take dictation (absent from an older desktop build). */
   dictation?: boolean;
+  /** KY-3: the shell offers the slides of the call's window. */
+  slides?: boolean;
 }
 
 /** KG-12: where a chunk is with the device's transcription. */

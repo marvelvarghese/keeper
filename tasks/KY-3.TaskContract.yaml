@@ -6,10 +6,9 @@ spec:
   goal: "The desktop app keeps the slides of a meeting window."
   affects:
     - "apps/desktop/**"
-    - "default/keeper/meetings-worker"
-    - "default/keeper/meetings-worker-tests"
     - "default/keeper/web-console-next"
     - "default/keeper/web-console-next-tests"
+    - "docs/keeper/STATE.md"
     - "specs/epics/keeper-capture/IMPLEMENTATION-STATUS.md"
     - "tasks/KY-3.TaskContract.yaml"
   doneWhen:
