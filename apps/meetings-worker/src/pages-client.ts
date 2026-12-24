@@ -519,6 +519,17 @@ export function briefSources(pages: Fetcher, orgPublicId: string, actor: ActorCo
   return postKnowledge(pages, orgPublicId, "brief", actor, requestId, body);
 }
 
+/** Tells pages-worker that a workspace has notes to post to Slack (KX-6). Never throws. */
+export async function wakeNotePosts(pages: Fetcher, orgPublicId: string, requestId: string): Promise<void> {
+  try {
+    const headers = actorHeaders({ subjectId: "meetings-worker", subjectType: "system", email: null }, requestId, false);
+    headers.set("x-internal-caller", "meetings-worker");
+    await (await pages.fetch(`${PAGES_ORIGIN}/v1/organizations/${encodeURIComponent(orgPublicId)}/note-posts/wake`, { method: "POST", headers })).body?.cancel();
+  } catch {
+    // The sweeper wakes it again.
+  }
+}
+
 // ── What the member applies in the chat (keeper-chat KH-4) ───
 
 /** Sent on these writes instead: a page's history then says they came from the chat. Attribution, not authority, as above. */

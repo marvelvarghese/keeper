@@ -15,6 +15,7 @@ import { githubStatement, type GithubMode } from "./github.js";
 export { checkValue, typedColumns, type TypedColumns, type ValueCheck } from "./values.js";
 export * from "./automations.js";
 export * from "./slack.js";
+export * from "./note-posts.js";
 export * from "./github.js";
 export * from "./knowledge.js";
 export * as fills from "./fills.js";

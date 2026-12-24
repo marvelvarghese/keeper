@@ -47,7 +47,7 @@ import { fillBefore } from "../fill-people.js";
 import { meetingDay, tasksIn } from "./action-items.js";
 import { actionItems, itemsFor, memberFirstNames } from "../enhance/todos.js";
 import { buildEnhancePrompt, formatOffset, type TranscriptLine } from "../llm/prompt.js";
-import { aboutMe, appendPageBlocks, deleteFiles, getPageContent, fillTasks } from "../pages-client.js";
+import { aboutMe, appendPageBlocks, deleteFiles, getPageContent, fillTasks, wakeNotePosts } from "../pages-client.js";
 import { toPublicEnhanceRun, toPublicMeeting } from "../present.js";
 import { accessibleMeeting } from "./audio.js";
 import { mayReadTranscript, turnedOff } from "../workspace-choices.js";
@@ -535,7 +535,9 @@ async function writeNotes(ctx: RouteContext, input: WriteNotesInput): Promise<"s
     },
     by: eventBy(ctx),
   });
-  if (!succeeded.ok || !succeeded.value) return fail("provider_error", usage);
+  if (!succeeded.ok || !succeeded.value.finished) return fail("provider_error", usage);
+  // KX-6: a wake that is lost is made again by the sweeper.
+  if (succeeded.value.posts) await wakeNotePosts(input.pages, ctx.orgPublicId, requestId);
   // KG-27: the action items naming the member become their to-dos, once per
   // meeting and text. A failure here costs the to-dos, never the notes.
   // KE-4: with a Tasks database they are its rows instead; the list is for those without.

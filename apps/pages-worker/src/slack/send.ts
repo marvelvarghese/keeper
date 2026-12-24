@@ -23,8 +23,8 @@ export interface SlackMessage {
 
 export type SlackResult =
   | { ok: true }
-  /** `final`: trying again will not help. `turnedOff`: this message is what turned it off. */
-  | { ok: false; problem: string; final: boolean; turnedOff: boolean }
+  /** `final`: trying again will not help. `turnedOff`: this message is what turned it off. `unsure`: it may have arrived. */
+  | { ok: false; problem: string; final: boolean; turnedOff: boolean; unsure?: true }
   /** Others are waiting to go first. */
   | { ok: false; busy: true };
 
@@ -91,7 +91,7 @@ export async function sendToSlack(env: Env, repo: SlackRepository, given: SlackD
     });
     await response.body?.cancel();
   } catch {
-    return failed("Slack did not answer");
+    return { ok: false, problem: "Slack did not answer", final: false, turnedOff: false, unsure: true };
   }
   const at = new Date().toISOString();
   if (response.ok) {

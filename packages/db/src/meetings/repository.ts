@@ -2,6 +2,7 @@ import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executo
 import { isUniqueViolation } from "../d1/errors.js";
 import type { Uuid } from "../ids/index.js";
 import { meetingEventStatement, recordingStopped } from "./events.js";
+import { queueNotePosts } from "../databases/note-posts.js";
 import { createMeetingSharingRepository } from "./sharing.js";
 import { settingOn } from "../pages/workspace-settings.js";
 import type {
@@ -1186,9 +1187,10 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       }
     },
 
-    async succeedEnhanceRun(input: SucceedEnhanceRunInput): Promise<MeetingsResult<boolean>> {
+    async succeedEnhanceRun(input: SucceedEnhanceRunInput): Promise<MeetingsResult<{ finished: boolean; posts: boolean }>> {
       const now = input.now.toISOString();
       const statements: SqlStatement[] = [
+        queueNotePosts(input.orgId, input.meetingId, input.runId, now),
         // While the run is still `running`, so it is said once, by whoever finishes it.
         meetingEventStatement({
           type: "meeting.notes_ready",
@@ -1241,7 +1243,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       ];
       try {
         const results = await executeBatch(executor, statements);
-        return { ok: true, value: (results[1]?.rowCount ?? 0) > 0 };
+        return { ok: true, value: { finished: (results[2]?.rowCount ?? 0) > 0, posts: (results[0]?.rowCount ?? 0) > 0 } };
       } catch {
         return internal("Failed to finish enhance run");
       }

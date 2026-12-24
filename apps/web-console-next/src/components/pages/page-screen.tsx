@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, Repeat, SmilePlus, Star, Trash2 } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, Hash, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, Repeat, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import type { PublicChatPrompt } from "@saas/contracts/chat";
 import { useFrame } from "@/components/app/frame-context";
@@ -27,6 +27,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
+import { seriesKeyOf } from "@/lib/meetings/note-posts";
 import { appName } from "@/lib/app-config";
 import { cn } from "@/lib/cn";
 import { parseCover } from "@/lib/covers";
@@ -45,6 +46,7 @@ import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { meetingLine } from "@/lib/meetings/meeting-line";
 import { MeetingBrief } from "@/components/meetings/meeting-brief";
 import { MeetingTasks } from "@/components/meetings/meeting-tasks";
+import { NotePostsDialog } from "@/components/meetings/note-posts";
 import { SeriesFiling, useMeetingSeries } from "@/components/meetings/series-filing";
 import { FollowUpDialog } from "@/components/meetings/follow-up";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
@@ -304,6 +306,9 @@ function LoadedPage({
   const isMeetingPage = meeting !== null;
   // KX-5: a recurring meeting goes where the last one was filed.
   const series = useMeetingSeries(workspace.id, meeting, page, guest === null);
+  // KX-6: its notes posted to Slack each time; for whoever made both it and its page.
+  const seriesKey = guest === null && meeting?.createdBy === user?.id && page.createdBy === user?.id ? seriesKeyOf(meeting?.calendarEvent) : null;
+  const [notePostsOpen, setNotePostsOpen] = React.useState(false);
   // KP-16: once Enhance has written, the Enhanced / My notes switch.
   const notesScope = React.useRef<HTMLDivElement>(null);
   const notesView = useNotesView(workspace.id, meeting, notesScope, "[data-notes-scope]");
@@ -401,10 +406,12 @@ function LoadedPage({
               commentsOpen={commentsOpen}
               onFollowUp={onFollowUp}
               onStopFiling={series.filedHere ? () => void series.forget() : null}
+              onPostNotes={seriesKey ? () => setNotePostsOpen(true) : null}
             />,
             topbar.actions,
           )
         : null}
+      {seriesKey ? <NotePostsDialog series={seriesKey} open={notePostsOpen} onOpenChange={setNotePostsOpen} /> : null}
       {onFollowUp ? <FollowUpDialog page={page} open={followUpOpen} onOpenChange={setFollowUpOpen} /> : null}
       <div className="flex min-h-full">
         <div ref={pageColumn} className={cn("min-w-0 flex-1", meeting && "flex flex-col")}>
@@ -885,6 +892,7 @@ function PageActions({
   commentsOpen,
   onFollowUp,
   onStopFiling,
+  onPostNotes,
 }: {
   page: PublicPage;
   present: Present[];
@@ -896,6 +904,8 @@ function PageActions({
   onFollowUp: (() => void) | null;
   /** KX-5: while every meeting of this series is filed where this one is. */
   onStopFiling: (() => void) | null;
+  /** KX-6; null for a meeting that is not one of a series. */
+  onPostNotes: (() => void) | null;
 }) {
   const { workspace, guest } = useFrame();
   const { toast } = useToast();
@@ -1008,6 +1018,12 @@ function PageActions({
             <DropdownMenuItem onSelect={onStopFiling}>
               <Repeat aria-hidden />
               Stop filing the others here
+            </DropdownMenuItem>
+          ) : null}
+          {onPostNotes ? (
+            <DropdownMenuItem onSelect={onPostNotes}>
+              <Hash aria-hidden />
+              Post notes to Slack
             </DropdownMenuItem>
           ) : null}
           {onFollowUp ? (

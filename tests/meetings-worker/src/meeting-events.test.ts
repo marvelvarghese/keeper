@@ -6,6 +6,7 @@ import { createMeetingsRepository, meetingEventStatement } from "@saas/db/meetin
 import { isPageHidden } from "@saas/db/pages";
 import { hashParticipantToken } from "@meetings-worker/handlers/participants";
 import { route } from "@meetings-worker/router";
+import { sweep } from "@meetings-worker/sweeper";
 import { BUILDER, createWorld, ORG_A, ORG_A_PUBLIC, OWNER, uuidOf, VIEWER, type World } from "./harness.js";
 
 let world: World;
@@ -194,7 +195,7 @@ describe("meeting.notes_ready", () => {
       usage: { id: crypto.randomUUID(), resourceId: m.id, metric: "x", quantity: 1, idempotencyKey: "again", metadata: {} },
       by: { actorType: "user", actorId: OWNER.subjectId, requestId: "req_test" },
     });
-    expect(again).toEqual({ ok: true, value: false });
+    expect(again).toEqual({ ok: true, value: { finished: false, posts: false } });
     expect(events("meeting.notes_ready")).toHaveLength(1);
   });
 
@@ -262,4 +263,43 @@ describe("meeting.shared", () => {
 it("someone who may only look makes no event", async () => {
   expect((await world.call("POST", "/meetings", { actor: VIEWER, body: { title: "No" } })).status).toBe(404);
   expect(events()).toEqual([]);
+});
+
+describe("notes for Slack (KX-6)", () => {
+  const rule = (scope: string, scopeId: string, owner: string, channel = "slk_1") =>
+    world.database.db.prepare("INSERT INTO kx_note_rules (id, org_id, scope, scope_id, owner, destination_id, author, channel_seen, chosen_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'x', '2026', '2026')").run(crypto.randomUUID(), ORG_A, scope, scopeId, owner, channel, OWNER.subjectId);
+  const queued = () => world.database.db.prepare("SELECT meeting_id, destination_id, status FROM kx_note_posts").all();
+  const wakes = () => world.pages.calls.filter((c) => c.path.endsWith("/note-posts/wake"));
+  async function enhanced(body: Record<string, unknown>) {
+    const m = await create(body);
+    world.pages.blocks.set(m.pageId, [{ id: crypto.randomUUID(), type: "paragraph", props: {}, content: [{ type: "text", text: "a note", styles: {} }] }]);
+    world.database.db.prepare("UPDATE kg_meetings SET state = 'ready' WHERE id = ?").run(uuidOf(m.id));
+    for (const confirm of [false, true]) expect((await world.call("POST", `/meetings/${m.id}/enhance`, { body: { confirm } })).status).toBe(200);
+    return m;
+  }
+
+  it("are queued once when the notes of a chosen series are ready, and pages-worker is told", async () => {
+    rule("series", "google:weekly", OWNER.subjectId);
+    const m = await enhanced({ title: "Weekly", calendarEvent: { ...EVENT, seriesId: "weekly" } });
+    expect(queued()).toEqual([{ meeting_id: uuidOf(m.id), destination_id: "slk_1", status: "queued" }]);
+    expect(wakes()).toMatchObject([{ method: "POST", headers: { "x-internal-caller": "meetings-worker" } }]);
+  });
+
+  it("are not for anyone else's series, or a meeting that is in none; and nobody is woken", async () => {
+    rule("series", "google:weekly", VIEWER.subjectId);
+    rule("teamspace", crypto.randomUUID(), "");
+    await enhanced({ title: "Weekly", calendarEvent: { ...EVENT, seriesId: "weekly" } });
+    await enhanced({ title: "Once" });
+    expect(queued()).toEqual([]);
+    expect(wakes()).toEqual([]);
+  });
+
+  it("are asked for again by the sweeper when the word was lost", async () => {
+    rule("series", "google:weekly", OWNER.subjectId);
+    await enhanced({ title: "Weekly", calendarEvent: { ...EVENT, seriesId: "weekly" } });
+    await sweep(world.env, () => new Date(Date.now() + 60_000));
+    expect(wakes()).toHaveLength(1);
+    await sweep(world.env, () => new Date(Date.now() + 6 * 60_000));
+    expect(wakes()).toHaveLength(2);
+  });
 });

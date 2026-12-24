@@ -609,7 +609,8 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
    * and the usage record, keyed so it is recorded once. `false` when the run
    * was not running (nothing written).
    */
-  succeedEnhanceRun(input: SucceedEnhanceRunInput): Promise<MeetingsResult<boolean>>;
+  /** `posts`: it queued notes to be posted to Slack (KX-6). */
+  succeedEnhanceRun(input: SucceedEnhanceRunInput): Promise<MeetingsResult<{ finished: boolean; posts: boolean }>>;
   /** `running` → `failed` with an error code. `false` when it was not running. */
   failEnhanceRun(input: FailEnhanceRunInput): Promise<MeetingsResult<boolean>>;
   getEnhanceRun(orgId: Uuid, runId: Uuid): Promise<MeetingsResult<EnhanceRun>>;
