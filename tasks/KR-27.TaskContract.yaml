@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-27
+spec:
+  goal: Removing a member from a workspace also ends the invitations waiting for their email address there.
+  affects:
+    - default/keeper/db
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - tasks/KR-27.TaskContract.yaml
+  doneWhen:
+    - every way of being removed ends them (Settings, leaving, SCIM), in the batch that removes the person, with their audit entries
+    - an invitation made after the removal works, and a removal said twice leaves it
+    - stage shows a removal, and a new invitation accepted
+  gates: []
