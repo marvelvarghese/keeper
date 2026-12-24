@@ -223,9 +223,17 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
         }`,
         params: who,
       },
-      // KR-25: only with the row this batch wrote. For somebody who was out already, a share is from after their removal.
+      // KR-25, KR-27: only with the row this batch wrote. For somebody who was out already, a share is from after their removal.
       ...(active
         ? [
+            // Invitations made after the read above; those before it ended with their entries.
+            {
+              text: `UPDATE membership_organization_invitations SET status = 'revoked', revoked_at = $4
+                      WHERE org_id = $1 AND email_lower IN ($5, (SELECT email_lower FROM identity_users WHERE id = $2)) AND ${PENDING}
+                      AND EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $1 AND subject_id = $3 AND status = 'removed' AND updated_at = $4)
+                      RETURNING id, role`,
+              params: [...maker, subjectId, at, email],
+            },
             {
               text: `DELETE FROM kp_page_grants WHERE org_id = $1 AND principal = ${byEmail(2)}
                       AND EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $1 AND subject_id = $3 AND status = 'removed' AND updated_at = $4)
@@ -241,10 +249,11 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
     if (now?.status === "active") return active ? { ok: true, value: { kind: "last_owner" } } : "changed";
     // Somebody else took them out after this read: the entries above were for a member, so none was written.
     const beaten = active && (results[before.length]?.rows.length ?? 0) === 0;
-    // The entries of more than fit in the batch, and of keys made after this read.
+    // The entries of more than fit in the batch, and of keys and invitations made after this read.
     const written = new Set(beaten ? [] : keyEntries.slice(0, ENTRIES_MAX).map(({ key }) => key.id));
     const ended = (results[before.length + leaving.length + 1]?.rows ?? []) as Row[];
-    const late = [...(beaten ? [] : entries.slice(ENTRIES_MAX)), ...(recordKey ? ended.map(keyOf).filter((key) => !written.has(key.id)).map(recordKey) : [])];
+    const lateInvitations = active && recordInvitation ? ((results.at(-3)?.rows ?? []) as Row[]).map((r) => recordInvitation({ id: String(r.id), role: String(r.role) })) : [];
+    const late = [...lateInvitations, ...(beaten ? [] : entries.slice(ENTRIES_MAX)), ...(recordKey ? ended.map(keyOf).filter((key) => !written.has(key.id)).map(recordKey) : [])];
     for (let i = 0; i < late.length; i += 25) {
       // They are out: an entry that fails here must not make it look as if they were not.
       await executeBatch(executor, late.slice(i, i + 25).flatMap((record) => record((n) => ({ where: `$${n} = 1`, params: [1] })))).catch(() =>

@@ -60,6 +60,25 @@ it.each([
   expect(standing()).toBe("removed");
 });
 
+it("ends one made at the same moment, with its entry", async () => {
+  const batch = world.env.PLATFORM_DB!.batch.bind(world.env.PLATFORM_DB);
+  let calls = 0;
+  world.env.PLATFORM_DB!.batch = (async (statements: never) => {
+    const done = await batch(statements);
+    // Between the removal's read and its write.
+    if (++calls === 1) {
+      world.rows(
+        `INSERT INTO membership_organization_invitations (id, org_id, email, email_lower, role, token_hash, status, invited_by, expires_at) VALUES (?, ?, ?, ?, 'viewer', 'h', 'pending', ?, '2099-01-01T00:00:00.000Z')`,
+        crypto.randomUUID(), ORG, EMAIL, EMAIL, OWNER,
+      );
+    }
+    return done;
+  }) as never;
+  expect((await scimRemove()).body.data.outcome).toBe("removed");
+  expect(statuses()).toEqual([`${EMAIL} revoked`]);
+  expect(world.rows(`SELECT id FROM events_event_log WHERE type = 'invite.revoked'`)).toHaveLength(1);
+});
+
 it("ends them when somebody leaves", async () => {
   account(OWNER, "owner@example.com");
   await invite("owner@example.com");
@@ -67,11 +86,14 @@ it("ends them when somebody leaves", async () => {
   expect(statuses()).toEqual(["owner@example.com revoked"]);
 });
 
-it("leaves one made after the removal, which lets them back in", async () => {
-  expect((await remove(ADMIN, BUILDER)).status).toBe(200);
+it.each([
+  ["an admin's", async () => void (await remove(ADMIN, BUILDER))],
+  // As identity-worker sends it: with their address, and when they went.
+  ["the directory's, said again", async () => (await scimRemove({ email: EMAIL })).body.data.since as string],
+])("leaves one made after the removal (%s), which lets them back in", async (_whose, takeOut) => {
+  const since = await takeOut();
   const token = await invite(EMAIL);
-  // The directory says it too, later: they were out already.
-  expect((await scimRemove()).body.data.outcome).toBe("not_a_member");
+  if (since) expect((await scimRemove({ email: EMAIL, done: since })).body.data).toEqual({ outcome: "not_a_member", since });
   expect(statuses()).toEqual([`${EMAIL} pending`]);
   expect(await accept(token)).toBe(200);
   expect(standing()).toBe("active");
