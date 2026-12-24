@@ -250,10 +250,12 @@ Median of 15, in milliseconds:
 | Add | 622 | 2663 |
 | Tick | 607 | 2244 |
 
+**Not met:** design §4 says Home's list keeps its speed, and it does not yet.
 Adding and ticking write a row now, as in a database, where the same day a row
-took 1471 and a status 1544. Home shows both at once, so the wait is not seen,
-but the reads around the write were more than needed and one after another. They
-now run side by side.
+took 1471 and a status 1544. The reads around the write were more than needed
+and one after another; they now run side by side, to be measured once live. What
+any row costs is left. Home shows an add and a tick at once, and a new to-do can
+be ticked before it is saved: that is sent when it is.
 
 ## KE-4 — as built
 

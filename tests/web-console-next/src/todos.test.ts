@@ -26,10 +26,13 @@ describe("KG-27: to-dos on Home", () => {
   });
 
   it("KE-5: one just saved is on the list once, whether or not the list was read again while it was", () => {
-    const [a, saved] = [{ id: "a" }, { id: "saved" }];
-    expect(withAdded([a, { id: "new" }], "new", saved)).toEqual([a, saved]);
+    const at = (id: string, doneAt: string | null = null, dueDay = "2026-12-16") => ({ id, dueDay, doneAt });
+    const [a, saved] = [at("a"), at("saved")];
+    expect(withAdded([a, at("new")], "new", saved)).toEqual([a, saved]);
+    // Ticked, or moved to tomorrow, while it was being saved.
+    expect(withAdded([a, at("new", "now", "2026-12-17")], "new", saved)).toEqual([a, at("saved", "now", "2026-12-17")]);
     expect(withAdded([a], "new", saved)).toEqual([a, saved]);
-    expect(withAdded([saved, a, { id: "new" }], "new", saved)).toEqual([a, saved]);
+    expect(withAdded([saved, a, at("new")], "new", saved)).toEqual([a, saved]);
   });
 
   it("links a moment in the meeting the way Enhance's notes do", () => {
