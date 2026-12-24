@@ -8,8 +8,8 @@ spec:
     - .github/workflows/ci.yml
     - docs/keeper/STATE.md
     - docs/keeper/baseline-map.md
-    - specs/epics/keeper-release/epic.yaml
-    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - docs/keeper/antigravity-prompt.md
+    - ai/context/operations.md
     - tasks/KR-26.TaskContract.yaml
   doneWhen:
     - no run on main is cancelled or replaced while it waits, so no commit's components are skipped
