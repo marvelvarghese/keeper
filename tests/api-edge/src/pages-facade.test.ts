@@ -13,6 +13,7 @@ import {
   isPageDocSave,
   isPagesRoute,
   pagesRouteFamily,
+  ROUTES,
 } from "@api-edge/pages-facade";
 import { isAuditRoute } from "@api-edge/audit-facade";
 import { isBillingRoute } from "@api-edge/billing-facade";
@@ -392,6 +393,23 @@ describe("handlePagesRoute forwarding", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.init.body).toBeDefined();
     expect(await new Response(calls[0]!.init.body as BodyInit).text()).toBe(body);
+  });
+
+  it("KX-6: forwards the body of every PUT that pages-worker reads one of", async () => {
+    // Every PUT the edge serves is in one of these; a new one has to be put in the right one.
+    const withBody = ["/note-posts", `/pages/${PAGE}/relations/prop_1`, `/pages/${PAGE}/grants`, `/pages/${PAGE}/public-link`, "/knowledge/people"];
+    const without = [`/favorites/${PAGE}`, `/pages/${PAGE}/restriction`, `/pages/${PAGE}/template`, "/databases/db_1/views/view_1/form-link"];
+    const puts = ROUTES.filter((r) => r.methods.has("PUT"));
+    for (const { pattern } of puts) expect([String(pattern), [...withBody, ...without].filter((path) => pattern.test(BASE + path)).length]).toEqual([String(pattern), 1]);
+    expect(puts).toHaveLength(withBody.length + without.length);
+    const body = JSON.stringify({ any: "thing" });
+    for (const path of [...withBody, ...without]) {
+      const { fetcher: identity } = createIdentityFetcher();
+      const { fetcher: pages, calls } = createFakeFetcher();
+      await handlePagesRoute(makeRequest("PUT", BASE + path, { body }), { IDENTITY_WORKER: identity, PAGES_WORKER: pages, ENVIRONMENT: "test" }, "req_edge_1", BASE + path);
+      const got = calls[0]!.init.body;
+      expect([path, got ? await new Response(got as BodyInit).text() : null]).toEqual([path, withBody.includes(path) ? body : null]);
+    }
   });
 
   it("sends no body on PUT or DELETE even when the caller supplies one", async () => {
