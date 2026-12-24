@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-24
+spec:
+  goal: An address's sign-in codes pause after 50 wrong tries in an hour or 120 in a day, as many as the codes it is sent take.
+  affects:
+    - default/keeper/db
+    - default/keeper/identity-worker
+    - default/keeper/identity-worker-tests
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-24.TaskContract.yaml
+  doneWhen:
+    - an address's codes pause after 50 wrong tries in an hour, and after 120 in a day, and it ends by itself
+    - a code still takes five wrong tries, and the limits on codes sent stay as they are
+    - stage shows a sign-in after 20 wrong tries in the hour
+  gates: []

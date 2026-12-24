@@ -68,8 +68,9 @@ A sign-in through a provider takes these steps:
 ## Sign-in codes (keeper-release KR-13)
 
 - **A code works for 10 minutes, once**, and takes five wrong tries.
-- **An address has a limit on wrong tries too**, over all its codes
-  (`LOGIN_TRIES_PER_HOUR` and `_PER_DAY`). Past it, its codes pause until the
+- **An address has a limit on wrong tries too**, over all its codes: 50 in an
+  hour and 120 in a day (`LOGIN_TRIES_PER_HOUR` and `_PER_DAY`), which is
+  every try of as many codes as it is sent (below). Past it, its codes pause until the
   tries age out. A pause touches codes only: open sessions stay, and Google, GitHub and a workspace's own provider still work.
 - **All of it is one statement** (`consumeLoginChallenge` in
   `packages/db/src/identity/repository.ts`): it uses the code up or counts the

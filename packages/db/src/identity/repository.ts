@@ -65,12 +65,13 @@ function mapLoginChallenge(row: Record<string, unknown>): LoginChallenge {
 /** Wrong tries a sign-in code takes before it stops working. */
 export const LOGIN_TRIES_PER_CODE = 5;
 /**
- * Wrong tries an address takes over all its codes before they pause. Far more
- * than a person mistypes. They age out by themselves, and a pause touches
+ * Wrong tries an address takes over all its codes before they pause: every try
+ * of as many codes as it is sent (CODES_PER_ADDRESS). Far more than a person
+ * mistypes. They age out by themselves, and a pause touches
  * email codes only: open sessions and the other ways in stay.
  */
-export const LOGIN_TRIES_PER_HOUR = 20;
-export const LOGIN_TRIES_PER_DAY = 50;
+export const LOGIN_TRIES_PER_HOUR = 50;
+export const LOGIN_TRIES_PER_DAY = 120;
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
