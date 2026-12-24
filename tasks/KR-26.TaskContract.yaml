@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-26
+spec:
+  goal: CI's runs on main go one at a time, in the order of their merges, so the newest commit's Workers are the ones that stay.
+  affects:
+    - .github/workflows/ci.yml
+    - docs/keeper/STATE.md
+    - docs/keeper/baseline-map.md
+    - docs/keeper/antigravity-prompt.md
+    - ai/context/operations.md
+    - tasks/KR-26.TaskContract.yaml
+  doneWhen:
+    - no run on main is cancelled or replaced while it waits, so no commit's components are skipped
+    - a failed run does not hold back the next, and a hung one ends by itself
+    - a pull request still cancels its own older run
+    - after the merge, two merges' runs are seen one after the other
+  gates: []
