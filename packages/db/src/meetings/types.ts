@@ -527,10 +527,17 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
     patch: { text?: string; dueDay?: string; done?: boolean },
     at: Date,
   ): Promise<MeetingsResult<Todo>>;
-  /** KE-5: all that are still on the plain list, whatever their day, oldest first. */
-  listUnmovedTodos(orgId: Uuid, userId: string, limit: number): Promise<MeetingsResult<Todo[]>>;
-  /** KE-5: these are in Tasks. One changed since it was read (`updatedAt`) stays, to be moved as it is now. */
-  markTodosMoved(orgId: Uuid, userId: string, todos: ReadonlyArray<Pick<Todo, "id" | "updatedAt">>, at: Date): Promise<MeetingsResult<number>>;
+  /** KE-5: whether any is still on the plain list, whatever its day, and whether one left it since `recent`. */
+  todosMoveState(orgId: Uuid, userId: string, recent: Date): Promise<MeetingsResult<{ unmoved: boolean; justMoved: boolean }>>;
+  /** KE-5: the oldest that are still on the plain list and that nobody is copying (since `stopped`), for the caller to copy. */
+  claimTodosToMove(orgId: Uuid, userId: string, limit: number, at: Date, stopped: Date): Promise<MeetingsResult<Todo[]>>;
+  /**
+   * KE-5: of these claimed ones, `there` are in Tasks. One changed since it was
+   * read (`updatedAt`) stays, to be copied as it is now, and so does one that is
+   * not there; both are free to be claimed again. `deleted` were removed from
+   * the plain list meanwhile: their copies are not wanted.
+   */
+  finishTodosMove(orgId: Uuid, userId: string, claimed: ReadonlyArray<Pick<Todo, "id" | "updatedAt">>, there: ReadonlySet<string>, at: Date): Promise<MeetingsResult<{ moved: number; deleted: string[] }>>;
   /** Remove one of the member's to-dos; false when there was none. */
   deleteTodo(orgId: Uuid, userId: string, id: Uuid): Promise<MeetingsResult<boolean>>;
 

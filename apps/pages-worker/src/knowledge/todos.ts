@@ -97,7 +97,7 @@ WHERE r.id = $4 AND $3 = $3`;
 
 async function present({ ctx, bindings }: At, rows: ReadonlyArray<Record<string, unknown>>): Promise<TaskTodo[]> {
   const sources = rows.flatMap((r) => (r.source_title == null ? [] : [String(r.source_id)]));
-  // Only rows the member may open, and only the names of meetings they may.
+  // Only rows the member may open, and the names of only those meetings.
   const open = new Set(await filterReadable(bindings, ctx.actor, ctx.orgId, [...new Set([...rows.map((r) => String(r.id)), ...sources])], (id) => id, ctx.requestId));
   return rows.flatMap((r) => {
     if (!open.has(String(r.id))) return [];
@@ -117,8 +117,9 @@ async function present({ ctx, bindings }: At, rows: ReadonlyArray<Record<string,
         databaseTitle: String(r.database_title ?? ""),
         own: Number(r.own) === 1,
         source:
-          r.source_title != null && open.has(String(r.source_id))
-            ? { pageId: pagePublicId(String(r.source_id)), title: String(r.source_title), ms: moment ? (Number(moment[1]) * 60 + Number(moment[2])) * 1000 : null }
+          // Closed to them since, it is still where it came from, without its name.
+          r.source_title != null
+            ? { pageId: pagePublicId(String(r.source_id)), title: open.has(String(r.source_id)) ? String(r.source_title) : "", ms: moment ? (Number(moment[1]) * 60 + Number(moment[2])) * 1000 : null }
             : null,
       },
     ];
@@ -169,6 +170,9 @@ async function placeOf({ ctx, bindings, executor }: At): Promise<Place | null> {
   return { now, open, done };
 }
 
+/** Checked in the write itself: shared a moment ago, it gets nothing. */
+const guard = ({ ctx }: At, { now }: Place) => (now.row.sharedOk ? [] : [fills.onlyTheirsStatement(ctx.orgId, now.row.pageId, ctx.actor.subjectId)]);
+
 function valuesOf(at: At, { now, open, done }: Place, todo: { dueDay: string; done: boolean; from: string | null }): Map<DbProperty, PropertyValue> {
   const out = new Map<DbProperty, PropertyValue>();
   const set = (key: string, value: PropertyValue) => {
@@ -183,13 +187,13 @@ function valuesOf(at: At, { now, open, done }: Place, todo: { dueDay: string; do
 }
 
 async function addTask(at: At, text: string, dueDay: string): Promise<string | null> {
-  const place = await placeOf(at);
-  if (!place) return null;
-  const values = Object.fromEntries([...valuesOf(at, place, { dueDay, done: false, from: null })].map(([p, v]) => [propertyPublicId(p.id), v]));
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const made = await handleCreateRow(inProcess(at.ctx, "POST", { title: text, values }), place.now.row.pageId as Uuid);
+    const place = await placeOf(at);
+    if (!place) return null;
+    const values = Object.fromEntries([...valuesOf(at, place, { dueDay, done: false, from: null })].map(([p, v]) => [propertyPublicId(p.id), v]));
+    const made = await handleCreateRow(inProcess(at.ctx, "POST", { title: text, values }, guard(at, place)), place.now.row.pageId as Uuid);
     if (made.ok) return parsePagePublicId(((await made.json()) as { data: { page: { id: string } } }).data.page.id)!;
-    // Another row took its place in the order.
+    // Another row took its place in the order, or it was shared this moment: then there is no place the next time.
     if (made.status !== 409) break;
   }
   throw new FillLater();
@@ -276,7 +280,7 @@ async function moveTodos(at: At, wanted: readonly TodoToMove[]): Promise<string[
   let last: string | null | undefined;
   for (const todo of wanted) {
     if (before.has(todo.id)) {
-      // Copied by a try that stopped, and changed on the plain list since.
+      // Copied by a try that stopped. The plain list has the say until it is marked, and only one at a time copies it.
       if (before.get(todo.id) === "live") await changeTask(at, { id: todo.id, text: todo.text, dueDay: todo.dueDay, done: todo.doneAt !== null });
       continue;
     }
@@ -312,6 +316,7 @@ async function moveTodos(at: At, wanted: readonly TodoToMove[]): Promise<string[
         actor: actor.subjectId,
         createdAt: new Date(todo.createdAt),
         with: [
+          ...guard(at, place),
           ...databases.valueStatements(orgId, databaseId, todo.id, writes),
           fills.fillStatement(orgId, todo.id, fills.ROW_MADE, "", now),
           ...(todo.sourcePageId ? [fills.linkRowStatement(orgId, todo.id, todo.sourcePageId, TASK_KIND, "todo", todo.createdAt)] : []),

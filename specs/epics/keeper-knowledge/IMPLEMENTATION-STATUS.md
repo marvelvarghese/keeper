@@ -202,6 +202,14 @@ column for its tasks.
 - There is no switch per member. Each to-do is marked when its copy has been
   counted (`moved_at`), and the list is Tasks with whatever is not marked yet.
   What cannot be moved now stays on the plain list and is tried again.
+- The list is answered first and the copying runs after it, at most 100 to-dos
+  for one look; the rest follow the next. Two looks at once do not copy the same
+  one (`moving_at`). One changed while being copied is copied again; the copy of
+  one deleted meanwhile is taken out.
+- Whether others can open the database is checked again in the write itself, for
+  the move and for quick add.
+- The source of a to-do whose meeting the member can no longer open is a link
+  without the meeting's name.
 - The row's id is the to-do's own, so it is copied once and keeps its id.
 - To-dos are private: nothing goes to a Tasks database others can open unless the
   member agreed to it being shared. Settings now asks that for Tasks too, and
@@ -215,7 +223,8 @@ column for its tasks.
 - "Done today" is a finished task the member changed last, today. A finished one
   they edit is on the list again that day.
 - Enhance through an agent still writes the plain list; the member's next look
-  at Home moves it, unless that meeting made the same task already.
+  at Home moves it, unless that meeting made the same task already
+  (that first look then shows both).
 - Until pages-worker is on the new version too, the plain list answers alone.
 
 ## KE-4 — as built

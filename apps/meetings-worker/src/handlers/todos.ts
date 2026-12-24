@@ -1,6 +1,7 @@
 import type { CreateTodoRequest, ListTodosResponse, PublicTodo, TodoResponse, UpdateTodoRequest } from "@saas/contracts/meetings";
 import type { TaskTodo, TodosRequest } from "@saas/contracts/knowledge";
-import type { MeetingsRepository, Todo } from "@saas/db/meetings";
+import { createSqlExecutor } from "@saas/db/d1";
+import { createMeetingsRepository, type Todo } from "@saas/db/meetings";
 import { asUuid, type Uuid } from "@saas/db/ids";
 import { isAllowed, notFoundResponse, requireBindings } from "../authz.js";
 import { errorResponse, successResponse, validationError } from "../http.js";
@@ -12,10 +13,12 @@ import { readJsonObject, unavailable, withRepository, type RouteContext } from "
 // an agent connection gets 404 (the router checks).
 //
 // KE-5: a member with a Tasks database has them there, as rows. What is still
-// on the plain list (kg_todos) is copied when the list is asked for, and marked
-// once pages-worker has counted it in the database. The list is the two
-// together, so a copy that stopped half way hides nothing; a row has its
-// to-do's own id, so nothing shows twice either. Whether there is a database to
+// on the plain list (kg_todos) is copied after the list was asked for, without
+// holding it up, and marked once pages-worker has counted it in the database.
+// The list is the two together, so a copy that stopped half way hides nothing;
+// a row has its to-do's own id, so nothing shows twice either. Until it is
+// marked the plain list has the say: what changes there meanwhile is copied
+// again, and what is deleted there is taken out again. Whether there is a database to
 // use is pages-worker's to say; without one everything stays on the plain list.
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -61,31 +64,36 @@ function log(level: "info" | "warn", msg: string, fields: Record<string, unknown
   console[level](JSON.stringify({ level, msg, ...fields }));
 }
 
-/** Copied in one request to pages-worker, and requests made while the member waits. The rest is moved the next time. */
+/** Copied in one request to pages-worker, and requests after one look at the list. The rest is copied after the next. */
 const MOVE_AT_ONCE = 25;
 const MOVE_ROUNDS = 4;
+/** One whose copying began longer ago was stopped: longer than what runs after an answer may take. */
+const MOVE_STOPPED_MS = 60_000;
+/** Longer than a look at the list takes. */
+const JUST_MOVED_MS = 10_000;
 
-/** Copies what is on the plain list to the member's Tasks, and marks what was counted there. True when something moved. */
-async function moveTodos(ctx: RouteContext, pages: Fetcher, repo: MeetingsRepository, first: readonly Todo[]): Promise<boolean> {
-  let moved = 0;
-  let batch = first;
-  for (let round = 0; round < MOVE_ROUNDS && batch.length > 0; round += 1) {
-    const answer = await taskTodos(pages, ctx.orgPublicId, ctx.actor, ctx.requestId, {
+/** Copies what is on the plain list to the member's Tasks, and marks what was counted there. Never throws. */
+async function moveTodos(ctx: RouteContext, db: D1Database, pages: Fetcher): Promise<void> {
+  const repo = createMeetingsRepository(createSqlExecutor(db));
+  const { orgId, actor, requestId, orgPublicId } = ctx;
+  for (let round = 0; round < MOVE_ROUNDS; round += 1) {
+    const now = new Date();
+    const claimed = await repo.claimTodosToMove(orgId, actor.subjectId, MOVE_AT_ONCE, now, new Date(now.getTime() - MOVE_STOPPED_MS));
+    if (!claimed.ok || claimed.value.length === 0) return;
+    const batch = claimed.value;
+    const answer = await taskTodos(pages, orgPublicId, actor, requestId, {
       do: "move",
       todos: batch.map((t) => ({ id: t.id, text: t.text, dueDay: t.dueDay, doneAt: t.doneAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString(), sourcePageId: t.sourcePageId, sourceMs: t.sourceMs })),
     });
-    if (!answer.ok || !answer.value.there) break;
-    const there = new Set(answer.value.there);
-    const marked = await repo.markTodosMoved(ctx.orgId, ctx.actor.subjectId, batch.filter((t) => there.has(t.id)), new Date());
-    moved += marked.ok ? marked.value : 0;
-    const whole = marked.ok && marked.value === batch.length;
-    log(whole ? "info" : "warn", "meetings.todos.moved", { asked: batch.length, there: there.size, marked: marked.ok ? marked.value : -1 });
-    // Counted short: what is not there stays on the plain list.
-    if (!whole || batch.length < MOVE_AT_ONCE) break;
-    const next = await repo.listUnmovedTodos(ctx.orgId, ctx.actor.subjectId, MOVE_AT_ONCE);
-    batch = next.ok ? next.value : [];
+    const there = new Set((answer.ok && answer.value.there) || []);
+    const finished = await repo.finishTodosMove(orgId, actor.subjectId, batch, there, new Date());
+    // Deleted on the plain list while it was being copied.
+    for (const id of finished.ok ? finished.value.deleted : []) if (there.has(id)) await taskTodos(pages, orgPublicId, actor, requestId, { do: "remove", id });
+    const moved = finished.ok ? finished.value.moved : 0;
+    log(moved === batch.length ? "info" : "warn", "meetings.todos.moved", { asked: batch.length, there: there.size, moved });
+    // Counted short: what is not there stays on the plain list until the next time.
+    if (!finished.ok || there.size < batch.length) return;
   }
-  return moved > 0;
 }
 
 function isDay(value: unknown): value is string {
@@ -113,11 +121,15 @@ export async function handleListTodos(ctx: RouteContext): Promise<Response> {
   if (!(await isAllowed(bindings, actor, orgId, ["meeting.read"], requestId))) return notFoundResponse(requestId);
   const all = url.searchParams.get("all") === "1";
   return withRepository(bindings.db, requestId, async (repo) => {
-    const read = () =>
-      Promise.all([repo.listTodos(orgId, actor.subjectId, day, since), taskTodos(bindings.pages, ctx.orgPublicId, actor, requestId, { do: "list", day, doneSince: since.toISOString(), all })]);
-    const [first, unmoved] = await Promise.all([read(), repo.listUnmovedTodos(orgId, actor.subjectId, MOVE_AT_ONCE)]);
-    let [listed, tasks] = first;
-    if (tasks.ok && tasks.value.on && unmoved.ok && unmoved.value.length > 0 && (await moveTodos(ctx, bindings.pages, repo, unmoved.value))) [listed, tasks] = await read();
+    const readTasks = () => taskTodos(bindings.pages, ctx.orgPublicId, actor, requestId, { do: "list", day, doneSince: since.toISOString(), all });
+    const [listed, state, first] = await Promise.all([
+      repo.listTodos(orgId, actor.subjectId, day, since),
+      repo.todosMoveState(orgId, actor.subjectId, new Date(Date.now() - JUST_MOVED_MS)),
+      readTasks(),
+    ]);
+    // One that moved between the two reads is in neither: the tasks are read again, after it.
+    const tasks = state.ok && state.value.justMoved ? await readTasks() : first;
+    if (tasks.ok && tasks.value.on && state.ok && state.value.unmoved) ctx.waitUntil?.(moveTodos(ctx, bindings.db, bindings.pages));
     // A list without some of what is on it would look whole.
     if (!listed.ok || !tasks.ok) return unavailable(requestId);
     const plain = new Set(listed.value.map((t) => t.id));
@@ -206,11 +218,10 @@ export async function handleDeleteTodo(ctx: RouteContext, id: Uuid): Promise<Res
   return withRepository(bindings.db, requestId, async (repo) => {
     const deleted = await repo.deleteTodo(orgId, actor.subjectId, id);
     if (!deleted.ok) return unavailable(requestId);
-    if (!deleted.value) {
-      const task = await taskTodos(bindings.pages, ctx.orgPublicId, actor, requestId, { do: "remove", id });
-      if (!task.ok) return unavailable(requestId);
-      if (!task.value.removed) return notFoundResponse(requestId);
-    }
+    // Its task, or the copy that a move which stopped has left.
+    const task = await taskTodos(bindings.pages, ctx.orgPublicId, actor, requestId, { do: "remove", id });
+    if (!task.ok) return unavailable(requestId);
+    if (!deleted.value && !task.value.removed) return notFoundResponse(requestId);
     return successResponse({ deleted: true }, requestId);
   });
 }

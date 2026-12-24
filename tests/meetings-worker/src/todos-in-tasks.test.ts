@@ -64,6 +64,14 @@ interface Tasks {
   databaseId: string;
   columns: Record<string, string>;
 }
+const pagesTodos = async (body: object) => {
+  const response = await world.env.PAGES_WORKER!.fetch(`https://pages.internal/v1/organizations/${ORG_A_PUBLIC}/knowledge/todos`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-internal-caller": "meetings-worker", "x-actor-subject-id": OWNER.subjectId, "x-actor-subject-type": "user" },
+    body: JSON.stringify(body),
+  });
+  return ((await response.json()) as { data: unknown }).data;
+};
 const setUp = async (actor?: Actor): Promise<Tasks> => (await ok("POST", "/knowledge", {}, actor)).roles.tasks;
 const rows = async (databaseId: string, actor?: Actor) => (await ok("POST", `/databases/${databaseId}/query`, { limit: 100 }, actor)).rows as Array<{ id: string; title: string; values: Record<string, any> }>;
 const propsOf = async (databaseId: string) => (await ok("GET", `/databases/${databaseId}`)).database.properties as Array<{ id: string; type: string; config: { options: Array<{ id: string; name: string }> } }>;
@@ -77,6 +85,8 @@ const patch = (id: string, body: object, actor?: Actor) => world.call("PATCH", `
 async function list(query = "", actor?: Actor) {
   const res = await world.call("GET", `/todos?day=${DAY}${query}`, actor ? { actor } : {});
   expect([res.status, res.body.error]).toEqual([200, undefined]);
+  // What is copied is copied after the answer.
+  await world.settle();
   return res.body.data.todos as PublicTodo[];
 }
 const texts = (todos: PublicTodo[]) => todos.map((t) => t.text).sort();
@@ -117,6 +127,8 @@ describe("the move", () => {
     const tasks = await setUp();
     const events = n("SELECT count(*) n FROM events_event_log");
 
+    // The answer does not wait for the copying.
+    expect(await list()).toHaveLength(58);
     const today = await list();
     expect(today).toHaveLength(58);
     expect(await list("&all=1")).toHaveLength(59);
@@ -138,7 +150,7 @@ describe("the move", () => {
     // Again: nothing is copied twice, nor asked.
     asked = [];
     expect(await list()).toHaveLength(58);
-    expect(asked.map((a) => a.do)).toEqual(["list"]);
+    expect(asked.map((a) => a.do)).not.toContain("move");
     expect(n("SELECT count(*) n FROM kp_pages WHERE database_id = ? AND kind = 'row'", uuidOf(tasks.databaseId))).toBe(before);
   });
 
@@ -158,7 +170,7 @@ describe("the move", () => {
     expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(0);
   });
 
-  it("one changed between being copied and being marked is not marked as it was", async () => {
+  it("one changed between being copied and being marked is not marked as it was, but copied again", async () => {
     const id = plain("Old words");
     const tasks = await setUp();
     after = async (body, response) => {
@@ -166,7 +178,8 @@ describe("the move", () => {
       return response;
     };
     expect(await list()).toHaveLength(1);
-    expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(1);
+    expect(asked.filter((a) => a.do === "move")).toHaveLength(2);
+    expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(0);
     after = null;
     expect(texts(await list())).toEqual(["New words"]);
     expect((await rows(tasks.databaseId)).map((r) => r.title)).toEqual(["New words"]);
@@ -200,6 +213,8 @@ describe("the move", () => {
     // An agent's Enhance writes to the plain list.
     plain("Send the survey to everyone", { meeting_id: uuidOf(call.id), source_page_id: uuidOf(call.pageId), source_title: "Weekly sync", source_ms: 41_000 });
     plain("Something else said there", { meeting_id: uuidOf(call.id), source_page_id: uuidOf(call.pageId), source_title: "Weekly sync", source_ms: 90_000 });
+    // On both until the copying has looked at it.
+    expect(await list("&all=1")).toHaveLength(3);
     expect(texts(await list("&all=1"))).toEqual(["Send the survey to everyone", "Something else said there"]);
     expect(await rows(tasks.databaseId)).toHaveLength(2);
   });
@@ -210,6 +225,139 @@ describe("the move", () => {
     expect(await list("&all=1", BUILDER)).toEqual([]);
     expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(1);
   });
+});
+
+describe("while it is being copied", () => {
+  /** Runs once, after the rows are made and before they are marked. */
+  const meanwhile = (act: () => Promise<unknown>) => {
+    after = async (body, response) => {
+      if (body.do === "move") {
+        after = null;
+        await act();
+      }
+      return response;
+    };
+  };
+  const idOf = (id: string) => `todo_${id.replaceAll("-", "")}`;
+
+  it("ticked, renamed or put off on the plain list: that is what is in Tasks", async () => {
+    const [a, b, c] = [plain("Tick me"), plain("Rename me"), plain("Put me off")];
+    const tasks = await setUp();
+    meanwhile(async () => {
+      expect((await patch(idOf(a), { done: true })).status).toBe(200);
+      await patch(idOf(b), { text: "Renamed" });
+      await patch(idOf(c), { dueDay: "2026-12-30" });
+    });
+    await list();
+    expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(0);
+    const all = await rows(tasks.databaseId);
+    const options = (await propsOf(tasks.databaseId)).find((p) => p.id === tasks.columns.status)!.config.options;
+    const row = (id: string) => all.find((r) => uuidOf(r.id) === id)!;
+    expect([all.length, row(a).values[tasks.columns.status!], row(b).title, row(c).values[tasks.columns.due!]]).toEqual([3, options.at(-1)!.id, "Renamed", { start: "2026-12-30" }]);
+  });
+
+  it("deleted on the plain list: it does not come back", async () => {
+    const id = plain("Forget it");
+    plain("Keep it");
+    await setUp();
+    meanwhile(async () => expect((await world.call("DELETE", `/todos/${idOf(id)}`)).status).toBe(200));
+    await list();
+    expect(texts(await list("&all=1"))).toEqual(["Keep it"]);
+  });
+
+  it("deleted after a copy that stopped before it was marked: neither does it", async () => {
+    const id = plain("Forget it");
+    await setUp();
+    after = async (body, response) => (body.do === "move" ? Response.json({ error: { code: "internal_error" } }, { status: 503 }) : response);
+    await list();
+    after = null;
+    expect((await world.call("DELETE", `/todos/${idOf(id)}`)).status).toBe(200);
+    expect(await list("&all=1")).toEqual([]);
+  });
+
+  it("two looks at once: copied by one, and a task ticked in Tasks stays ticked", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => plain(`Many ${i}`));
+    const tasks = await setUp();
+    const [x, y] = await Promise.all([list(), list()]);
+    expect([x.length, y.length]).toEqual([30, 30]);
+    const all = await rows(tasks.databaseId);
+    expect([all.length, new Set(all.map((r) => r.id)).size]).toEqual([30, 30]);
+    const copied = asked.filter((a) => a.do === "move").flatMap((a) => (a.todos as Array<{ id: string }>).map((t) => t.id));
+    expect(copied.sort()).toEqual([...ids].sort());
+    await patch(idOf(ids[0]!), { done: true });
+    await Promise.all([list(), list()]);
+    expect((await list()).filter((t) => t.id === idOf(ids[0]!) && !t.doneAt)).toEqual([]);
+  });
+
+  it("one that left the plain list between the two reads is on the list", async () => {
+    plain("Here all along");
+    await setUp();
+    // The tasks are read first, then everything is moved, then the plain list is read.
+    const before = await pagesTodos({ do: "list", day: DAY, doneSince: `${DAY}T00:00:00.000Z`, all: false });
+    await list();
+    let served = false;
+    after = async (body, response) => {
+      if (body.do !== "list" || served) return response;
+      served = true;
+      return Response.json({ data: before });
+    };
+    expect(texts(await list())).toEqual(["Here all along"]);
+  });
+
+  it("many: at most 100 after one look, the rest after the next", async () => {
+    for (let i = 0; i < 130; i += 1) plain(`Many ${i}`);
+    await setUp();
+    expect(await list()).toHaveLength(130);
+    expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(30);
+    expect(await list()).toHaveLength(130);
+    expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(0);
+    expect(await list()).toHaveLength(130);
+  });
+});
+
+describe("once it is a task", () => {
+  it("it is a page like any other: opened, found and linked to by its id", async () => {
+    const id = plain("Findable words");
+    await setUp();
+    await list();
+    const page = `pg_${id.replaceAll("-", "")}`;
+    expect((await ok("GET", `/pages/${page}`)).page).toMatchObject({ id: page, title: "Findable words", kind: "row" });
+    expect(Array.isArray((await ok("GET", `/pages/${page}/content`)).blocks)).toBe(true);
+    expect(JSON.stringify(await ok("GET", "/search?q=Findable"))).toContain(page);
+    await ok("POST", `/pages/${page}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "text", text: "Notes on it", styles: {} }] }] });
+    const other = (await ok("POST", "/pages", { title: "Links" })).page.id;
+    await ok("POST", `/pages/${other}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "pageLink", props: { pageId: page } }] }] });
+    expect(JSON.stringify(await ok("GET", `/pages/${page}/backlinks`))).toContain(other);
+  });
+
+  it("trashed or deleted for good, it is not copied again", async () => {
+    const [a, b] = [plain("Trashed"), plain("Purged")];
+    await setUp();
+    await list();
+    for (const id of [a, b]) await ok("DELETE", `/pages/pg_${id.replaceAll("-", "")}`);
+    await ok("DELETE", `/pages/pg_${b.replaceAll("-", "")}?permanent=1`);
+    expect(await list("&all=1")).toEqual([]);
+    expect(await list("&all=1")).toEqual([]);
+  });
+
+  it("from a meeting closed to the member since: still a link, without its name", async () => {
+    const call = await meeting("Secret merger");
+    plain("Send the survey", { meeting_id: uuidOf(call.id), source_page_id: uuidOf(call.pageId), source_title: "Secret merger", source_ms: 41_000 });
+    await setUp();
+    await list();
+    db().prepare(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES (?, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ?, '2026-12-24')`).run(uuidOf(call.pageId), BUILDER.subjectId);
+    expect((await list())[0]!.source).toEqual({ meetingId: null, pageId: call.pageId, title: "", ms: 41_000 });
+  });
+});
+
+test("only the member in person sets off a move", async () => {
+  plain("Mine");
+  await setUp();
+  const connection = await world.call("GET", `/todos?day=${DAY}`, { headers: { "x-agent-connection-id": "agc_0123456789abcdef0123456789abcdef" } });
+  const key = await world.call("GET", `/todos?day=${DAY}`, { actor: { subjectId: "sp_0123456789abcdef0123456789abcdef", subjectType: "service_principal" } as Actor });
+  await world.settle();
+  expect([connection.status, key.status >= 400 || key.body.data.todos.length === 0]).toEqual([404, true]);
+  expect(n("SELECT count(*) n FROM kg_todos WHERE moved_at IS NULL")).toBe(1);
 });
 
 describe("a list in Tasks", () => {
@@ -290,6 +438,22 @@ describe("what is private stays private", () => {
     await ok("PUT", "/knowledge/tasks", { databaseId: tasks.databaseId, columns: tasks.columns, allowShared: true });
     await list();
     expect((await rows(tasks.databaseId)).map((r) => r.title).sort()).toEqual(["A present for Bo", "Another secret", "Before it was shared"]);
+  });
+
+  it("shared in the very moment of the copy, or of a quick add: nothing of it is there", async () => {
+    const tasks = await setUp();
+    plain("A present for Bo");
+    // Between the check and the write: the write is the first to touch the rows' order.
+    const share = `INSERT OR IGNORE INTO kp_page_grants (id, org_id, page_id, principal, role, created_by, created_at, updated_at) SELECT 'g', org_id, id, '${BUILDER.subjectId}', 'view', 'u', '2026-12-24', '2026-12-24' FROM kp_pages WHERE id = '${uuidOf(tasks.databaseId)}'`;
+    db().exec(`CREATE TRIGGER moment AFTER INSERT ON kp_pages WHEN NEW.database_id = '${uuidOf(tasks.databaseId)}' BEGIN ${share}; END`);
+    await list();
+    expect(await rows(tasks.databaseId)).toEqual([]);
+    const quick = await world.call("POST", "/todos", { body: { text: "Another secret", dueDay: DAY } });
+    expect(quick.status).toBeGreaterThanOrEqual(500);
+    db().exec("DROP TRIGGER moment");
+    await open(tasks);
+    expect((await add("Another secret")).task).toBeUndefined();
+    expect([await rows(tasks.databaseId), texts(await list())]).toEqual([[], ["A present for Bo", "Another secret"]]);
   });
 
   it("nor does one without a status or a day", async () => {

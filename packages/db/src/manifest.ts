@@ -791,7 +791,7 @@ export const manifest: MigrationManifest = {
       context: "meetings",
       path: "880_meetings_todos_moved/up.sql",
       checksum:
-        "339094302a61d62d3d89a1fec961bfba40f625560832c9ed705579fe4ef4dc39",
+        "91e9a0a6e744a283c3529480644570a9b5cc77df3bebbeb0d9ef8f0d1ebc2e42",
       description:
         "When a to-do was copied to its member's Tasks database (kg_todos.moved_at) (keeper-knowledge KE-5)",
     },

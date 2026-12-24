@@ -324,12 +324,15 @@ due day only when the words state one, in English.
 **To-dos (KG-27, KE-5).** `GET`/`POST …/todos` and `PATCH`/`DELETE …/todos/{id}`
 answer from two places: the plain list (`kg_todos`, those without `moved_at`) and
 the member's tasks, which pages-worker reads and writes at `…/knowledge/todos`.
-When the member has a Tasks database they can use, a `GET` first copies what is
-still on the plain list, at most 100 at a time. pages-worker answers which of
-them are rows, counted after the copying, and only those are marked. A row has
-its to-do's own id, so a copy that stopped half way shows nothing twice, a second
-one makes nothing twice, and a to-do keeps its id. With `all=1` the list is every
-open task that names the member. Nothing deletes from `kg_todos` when it moves.
+When the member has a Tasks database they can use, a `GET` copies what is still on
+the plain list after it has answered, at most 100 at a time. Each is claimed first
+(`moving_at`, for a minute), so two looks at the list never copy at once.
+pages-worker answers which of them are rows, counted after the copying, and only
+those are marked. One changed meanwhile is not, and is copied again; the copy of
+one deleted meanwhile goes to the trash. A row has its to-do's own id, so a copy
+that stopped half way shows nothing twice, a second one makes nothing twice, and a
+to-do keeps its id. With `all=1` the list is every open task that names the
+member. Nothing deletes from `kg_todos` when it moves.
 
 **The brief before a meeting (KE-6).** `POST …/meeting-briefs` takes the invite
 as the app has it. pages-worker's `…/knowledge/brief` says who is from outside,
