@@ -175,4 +175,17 @@ describe("the review's findings (KC-9)", () => {
     const after = await inbox(BUILDER);
     expect(after).toMatchObject({ unreadCount: 0, items: [] });
   });
+
+  test("so do items on a page the member can't open any more (KR-28)", async () => {
+    const [closed, open] = [await createPage(), await createPage()];
+    await write(closed, [mentionBlock("b1", BUILDER.subjectId)]);
+    await write(open, [mentionBlock("b2", BUILDER.subjectId)]);
+    expect((await inbox(BUILDER)).unreadCount).toBe(2);
+    await world.call("PUT", `/pages/${closed}/restriction`);
+    const after = await inbox(BUILDER);
+    expect([after.unreadCount, after.items.map((i) => i.pageId)]).toEqual([1, [open]]);
+    const id = after.items[0]!.id;
+    const patch = async (read: boolean) => (await world.call("PATCH", `/inbox/${id}`, { actor: BUILDER, body: { read } })).body.data.unreadCount;
+    expect([await patch(true), await patch(false)]).toEqual([0, 1]);
+  });
 });

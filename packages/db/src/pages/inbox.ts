@@ -44,7 +44,8 @@ export interface InboxRepository {
     limit: number,
     before?: { createdAt: string; id: string },
   ): Promise<PagesResult<InboxItem[]>>;
-  unreadCount(orgId: string, userId: string): Promise<PagesResult<number>>;
+  /** The unread items by page: whether the member may open each is the caller's to ask (KR-28). */
+  unreadByPage(orgId: string, userId: string): Promise<PagesResult<Array<{ pageId: string; count: number }>>>;
   /** Only the reader's own item; not_found otherwise. */
   update(
     orgId: string,
@@ -136,15 +137,16 @@ export function createInboxRepository(executor: SqlExecutor): InboxRepository {
       }
     },
 
-    async unreadCount(orgId, userId) {
+    async unreadByPage(orgId, userId) {
       try {
         const result = await executor.execute<Row>(
-          `SELECT COUNT(*) AS n FROM kp_inbox_items i
+          `SELECT i.page_id, COUNT(*) AS n FROM kp_inbox_items i
            JOIN kp_pages p ON p.id = i.page_id AND p.org_id = i.org_id AND p.trashed_at IS NULL
-           WHERE i.org_id = $1 AND i.user_id = $2 AND i.read_at IS NULL AND i.archived_at IS NULL`,
+           WHERE i.org_id = $1 AND i.user_id = $2 AND i.read_at IS NULL AND i.archived_at IS NULL
+           GROUP BY i.page_id`,
           [orgId, userId],
         );
-        return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
+        return { ok: true, value: result.rows.map((r) => ({ pageId: String(r.page_id), count: Number(r.n) })) };
       } catch {
         return internal("Failed to count the inbox");
       }

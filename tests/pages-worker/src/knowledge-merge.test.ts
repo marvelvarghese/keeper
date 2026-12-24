@@ -47,22 +47,6 @@ const preview = (id: string) => ok("GET", `/pages/${id}/share?teamspace=${sales}
 const share = (id: string, fields: string[], choices = {}) => ok("POST", `/pages/${id}/share`, { teamspaceId: sales, fields, choices });
 const about = async (id: string, actor: Actor = BUILDER) => (await ok("GET", `/pages/${id}/linked`, undefined, actor)).about;
 
-/** Ada of Acme, with everything about them that is the member's own. */
-async function ada() {
-  const acme = await row(mine.companies, "Acme", { domain: "acme.example" });
-  const id = await row(mine.people, "Ada Lind", { email: "ada@acme.example", company: [acme], role: "Secretrole", lastMet: { start: "2026-12-01" } });
-  await write(id, "Secretnote about the budget");
-  const own = await ok("POST", `/databases/${mine.people.databaseId}/properties`, { name: "Secretcolumn", type: "text" });
-  await ok("PATCH", `/pages/${id}/values`, { [own.property.id]: "Secretvalue" });
-  await row(mine.tasks, "Secrettask", { person: [id], company: [acme] });
-  const call = (await ok("POST", "/pages", { title: "Secretcall", parentId: (await ok("GET", "/knowledge")).pageId })).page.id as string;
-  world.database.db.prepare(`INSERT INTO kp_row_page_links (org_id, row_id, page_id, kind, source, at) SELECT org_id, ?, id, 'meeting', 'fill', '2026-12-01T00:00:00.000Z' FROM kp_pages WHERE id = ?`).run(pageUuid(id), pageUuid(call));
-  await write(call, "Secretwords");
-  await ok("POST", `/pages/${call}/blocks`, { blocks: [{ type: "paragraph", content: [{ type: "pageLink", props: { pageId: id } }] }] });
-  return { id, acme, call };
-}
-
-
 const C = () => mine.people.columns;
 const count = async (p: string, re: RegExp, a: Actor = BUILDER) => ((await textOf(p, a)).match(re) ?? []).length;
 const para = (t: string, children?: any[]) => ({ type: "paragraph", content: [{ type: "text", text: t, styles: {} }], ...(children ? { children } : {}) });
@@ -110,7 +94,7 @@ test("links the member cannot open are not dropped: the merge is refused", async
   await ok("POST", `/knowledge?teamspace=${led}`, { roles: ["people", "companies"] }, OWNER);
   const there = (await ok("GET", `/knowledge?teamspace=${led}`, undefined, OWNER)).roles;
   const deals = (await ok("POST", "/pages", { kind: "database", title: "Deals", teamspaceId: led }, OWNER)).page.id;
-  const open = (await ok("POST", "/pages", { kind: "database", title: "Open", teamspaceId: led }, OWNER)).page.id;
+  await ok("POST", "/pages", { kind: "database", title: "Open", teamspaceId: led }, OWNER);
   const prop = (await ok("POST", `/databases/${there.people.databaseId}/properties`, { name: "Deals", type: "relation", config: { targetDatabaseId: deals } }, OWNER)).property.id;
   const one = (await ok("POST", `/databases/${there.people.databaseId}/properties`, { name: "Main", type: "relation", config: { targetDatabaseId: deals, limit: "one" } }, OWNER)).property.id;
   const into = (await ok("POST", `/databases/${deals}/properties`, { name: "Contact", type: "relation", config: { targetDatabaseId: there.people.databaseId } }, OWNER)).property.id;
@@ -550,7 +534,7 @@ test("stopped before anything was copied, a line both have is still copied", asy
 });
 test("asked for twice, and once the other way round", async () => {
   const [k, o] = await T2(); await write(o, "Only once");
-  const r = await Promise.all([G(k, o), G(k, o), G(o, k)]);
+  await Promise.all([G(k, o), G(k, o), G(o, k)]);
   expect([await count(k, /Only once/g), (await rows(mine.people)).length]).toEqual([1, 1]);
 });
 test("a share is found through the merge, also when the row it was made from is purged", async () => {

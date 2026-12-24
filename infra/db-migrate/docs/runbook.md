@@ -30,5 +30,8 @@ pnpm --filter @saas/db migrate:plan -- --env stage
   database than the one it migrated before — check `WIRING_CLOUDFLARE_D1`
   for that environment.
 - **A statement fails partway**: nothing rolls back (D1 has no REST
-  transaction), but every migration is idempotent, so fix the file and
-  re-run.
+  transaction). `CREATE … IF NOT EXISTS` and the like run again, so fix the
+  file and re-run. `ALTER TABLE … ADD COLUMN` does not: when it was applied
+  before the failure, every re-run stops at `duplicate column name`. Look at
+  which columns the table has by then, and finish that migration by hand, with
+  the owner's yes, before the re-run.

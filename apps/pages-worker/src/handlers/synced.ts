@@ -88,6 +88,8 @@ export async function handleCreateSyncedBlock(ctx: RouteContext): Promise<Respon
     } catch {
       return validationError(requestId, { blocks: ["The blocks could not be built"] });
     }
+    // kp_ tables keep the public id: `created_by` is text here, not a UUID.
+    // eslint-disable-next-line no-restricted-syntax
     const created = await createSyncedRepository(executor).create({ id, orgId, originPageId, createdBy: actor.subjectId, now: new Date() });
     if (!created.ok) return unavailable(requestId);
     // The first document is written before the answer: every reader starts from one root.

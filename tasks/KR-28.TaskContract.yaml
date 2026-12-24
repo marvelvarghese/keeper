@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-28
+spec:
+  goal: The app opens without a hydration error on a busy device, the inbox counts only pages the member can open, and pages-worker lints clean.
+  affects:
+    - default/keeper/web-console-next
+    - default/keeper/web-console-next-tests
+    - default/keeper/pages-worker
+    - default/keeper/pages-worker-tests
+    - default/keeper/db
+    - default/keeper/db-migrate
+    - pnpm-lock.yaml
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-28.TaskContract.yaml
+  doneWhen:
+    - the first render over the server's HTML shows nothing this device has kept, on every screen
+    - the inbox's count and its list leave out the same pages
+    - pages-worker and its tests have no lint error
+    - the status rows of KR-11, KR-12 and KR-24 to KR-28 say what is so
+    - stage shows no error 418 with the processor slowed, and the inbox count after a page is restricted
+  gates: []
