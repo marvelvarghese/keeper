@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-29
+spec:
+  goal: The public API's document describes the lists of meetings and of teamspaces, as they answer today.
+  affects:
+    - docs/api/openapi.yaml
+    - default/keeper/api-edge
+    - default/keeper/api-edge-tests
+    - default/keeper/meetings-worker-tests
+    - default/keeper/pages-worker-tests
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - tasks/KR-29.TaskContract.yaml
+  doneWhen:
+    - both lists are in the document and in GET /v1/openapi.json, with the fields that are promised
+    - a test asks each route and finds every field the document requires
+    - no route changes
+    - stage answers with the new document
+  gates: []

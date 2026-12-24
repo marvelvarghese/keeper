@@ -9,6 +9,7 @@ import { parse } from "yaml";
 import worker from "@api-edge/index";
 import { isAuthRoute } from "@api-edge/auth-facade";
 import type { Env } from "@api-edge/env";
+import { isMeetingsRoute } from "@api-edge/meetings-facade";
 import { isOrgRoute } from "@api-edge/org-facade";
 import { ROUTES } from "@api-edge/pages-facade";
 import { isWebhooksRoute } from "@api-edge/webhooks-facade";
@@ -97,7 +98,6 @@ const UNDOCUMENTED: Record<string, string> = {
   "DELETE knowledge/*": PERSON,
   "GET note-posts": PERSON,
   "PUT note-posts": PERSON,
-  "GET teamspaces": PERSON,
   "POST teamspaces": PERSON,
   "PATCH teamspaces/*": PERSON,
   "POST teamspaces/*/archive": PERSON,
@@ -120,7 +120,7 @@ describe("the OpenAPI document and the edge", () => {
     const missing = documented.filter(({ sample, method }) => {
       const page = ROUTES.find((r) => r.pattern.test(sample));
       if (page) return !page.methods.has(method);
-      return !(isOrgRoute(sample) || isWebhooksRoute(sample) || isAuthRoute(sample));
+      return !(isOrgRoute(sample) || isWebhooksRoute(sample) || isMeetingsRoute(sample) || isAuthRoute(sample));
     });
     expect(missing.map((m) => `${m.method} ${m.path}`)).toEqual([]);
   });
