@@ -511,6 +511,7 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   recordUsage(orgId: Uuid, usage: UsageRecordInput): Promise<MeetingsResult<void>>;
 
   // ── To-dos (KG-27) ──
+  // KE-5: one that was moved to the member's Tasks database is there, and no longer among these.
   /** The member's to-dos open and due by `day`, and those they finished on it, oldest due first. */
   listTodos(orgId: Uuid, userId: string, day: string, doneSince: Date): Promise<MeetingsResult<Todo[]>>;
   /**
@@ -526,6 +527,10 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
     patch: { text?: string; dueDay?: string; done?: boolean },
     at: Date,
   ): Promise<MeetingsResult<Todo>>;
+  /** KE-5: all that are still on the plain list, whatever their day, oldest first. */
+  listUnmovedTodos(orgId: Uuid, userId: string, limit: number): Promise<MeetingsResult<Todo[]>>;
+  /** KE-5: these are in Tasks. One changed since it was read (`updatedAt`) stays, to be moved as it is now. */
+  markTodosMoved(orgId: Uuid, userId: string, todos: ReadonlyArray<Pick<Todo, "id" | "updatedAt">>, at: Date): Promise<MeetingsResult<number>>;
   /** Remove one of the member's to-dos; false when there was none. */
   deleteTodo(orgId: Uuid, userId: string, id: Uuid): Promise<MeetingsResult<boolean>>;
 

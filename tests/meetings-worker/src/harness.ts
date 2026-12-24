@@ -338,6 +338,12 @@ export function pagesWorker(database: TestDatabase): PagesStub {
       return jsonResponse({ data: { deleted: 1, ...(stub.beforeKy2 ? {} : { outOfPage: true }) } });
     }
 
+    // KE-5: nobody here has a Tasks database; todos-in-tasks.test.ts asks the real pages-worker.
+    if (url.pathname.endsWith("/knowledge/todos")) {
+      const asked = JSON.parse(text) as { do: string };
+      return jsonResponse({ data: asked.do === "list" ? { todos: [], on: false } : asked.do === "remove" ? { removed: false } : asked.do === "move" ? { there: null } : { todo: null } });
+    }
+
     // KG-17: many pages at once, those the caller can open.
     if (url.pathname.endsWith("/readable-pages")) {
       const asked = JSON.parse(text) as { pageIds: string[]; content?: boolean };

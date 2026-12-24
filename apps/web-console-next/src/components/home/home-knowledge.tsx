@@ -49,8 +49,8 @@ export function HomeKnowledge() {
       <Offer
         question={
           people.data?.enabled
-            ? "Keep the people and companies you meet, and your tasks, in databases only you can open"
-            : "Keep the people, companies and tasks from your work in databases only you can open"
+            ? "Keep the people and companies you meet, and what you have to do, in databases only you can open"
+            : "Keep people, companies and what you have to do in databases only you can open"
         }
         yes="Make them"
         busy={busy}

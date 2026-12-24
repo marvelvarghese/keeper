@@ -8,7 +8,6 @@ import { HomeDay } from "./home-day";
 import { HomeTodos } from "./home-todos";
 import { HomeKnowledge } from "./home-knowledge";
 import { HomePages, useHomePages } from "./home-pages";
-import { HomeTasks } from "./home-tasks";
 import { HomeView } from "./home-view";
 
 /** The time now, refreshed when the tab comes back and once a minute. */
@@ -48,7 +47,7 @@ function WriteField() {
 
 /**
  * Home (KP-10), one column: the greeting by the reader's own clock, the
- * write field, today (the brief and the next meeting), to do today, and the
+ * write field, today (the brief and the next meeting), what is to do, and the
  * pages opened last. The week, the day's other meetings and the meetings
  * waiting for notes are on Meetings; favorites are in the sidebar.
  */
@@ -63,7 +62,6 @@ export function HomeScreen() {
       <HomeTodos now={now} />
       <HomeKnowledge />
       <HomePages state={pages} />
-      <HomeTasks now={now} />
     </HomeView>
   );
 }

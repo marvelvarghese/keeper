@@ -113,7 +113,7 @@ import {
 } from "./handlers/teamspaces.js";
 import { GITHUB_PULL_REQUESTS_CHANGED_PATH, handlePullRequestsChanged } from "./github/links.js";
 import { handleFindKnown } from "./handlers/find-known.js";
-import { handleAboutMe, handleAboutMeText, handleBriefSources, handleFillKnowledge, handleFillTasks, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
+import { handleAboutMe, handleAboutMeText, handleBriefSources, handleFillKnowledge, handleFillTasks, handleGetKnowledge, handleSetUpKnowledge, handleStopKnowledge, handleTodos, handleUseDatabase, knowledgeRole } from "./handlers/knowledge.js";
 import { handleListLinked, handleRemoveLink } from "./handlers/linked.js";
 import { handleMergePreview, handleMergeRows } from "./handlers/merge.js";
 import { handleSharePreview, handleShareRow } from "./handlers/share.js";
@@ -555,6 +555,7 @@ function match(resource: string, rest: string | undefined): Matched | null {
     if (first === "fill" && second === undefined) return { collection: { POST: handleFillKnowledge } };
     if (first === "about" && second === undefined) return { collection: { PUT: handleAboutMe } };
     if (first === "about-text" && second === undefined) return { collection: { POST: handleAboutMeText } };
+    if (first === "todos" && second === undefined) return { collection: { POST: handleTodos } };
     if (first === "find" && second === undefined) return { collection: { GET: handleFindKnown } };
     if (first === "brief" && second === undefined) return { collection: { POST: handleBriefSources } };
     const role = second === undefined ? knowledgeRole(first) : null;

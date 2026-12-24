@@ -113,6 +113,13 @@ links and files to the row and puts the other in the trash. `kp_row_merges`
 remembers it, so a mention of the other, or a meeting with its address, finds
 the row that stayed.
 
+`src/knowledge/todos.ts` (KE-5) is the to-do list as tasks, for meetings-worker at
+`…/knowledge/todos`; the edge has no such route. It reads the rows that name the
+member in any database, and those that name nobody in their own Tasks. A new
+to-do, or one moved from the plain list, goes to their own Tasks only when it is
+on, theirs to edit, has a status and a day, and is not open to others without
+their word. It never makes one. The move is quiet: no automation and no event.
+
 **About me, and finding someone (KE-8).** `PUT …/knowledge/about` makes a page
 the member writes about themselves, private and unread until they say
 otherwise. meetings-worker asks for its text at `…/knowledge/about-text`, which

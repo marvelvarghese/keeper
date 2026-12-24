@@ -321,6 +321,16 @@ pages-worker chooses. Without one, or when that call fails, they go to
 from the page as it is now and adds the ones named. `src/enhance/due.ts` sets a
 due day only when the words state one, in English.
 
+**To-dos (KG-27, KE-5).** `GET`/`POST …/todos` and `PATCH`/`DELETE …/todos/{id}`
+answer from two places: the plain list (`kg_todos`, those without `moved_at`) and
+the member's tasks, which pages-worker reads and writes at `…/knowledge/todos`.
+When the member has a Tasks database they can use, a `GET` first copies what is
+still on the plain list, at most 100 at a time. pages-worker answers which of
+them are rows, counted after the copying, and only those are marked. A row has
+its to-do's own id, so a copy that stopped half way shows nothing twice, a second
+one makes nothing twice, and a to-do keeps its id. With `all=1` the list is every
+open task that names the member. Nothing deletes from `kg_todos` when it moves.
+
 **The brief before a meeting (KE-6).** `POST …/meeting-briefs` takes the invite
 as the app has it. pages-worker's `…/knowledge/brief` says who is from outside,
 their rows, their meetings and their open tasks, read each time as the member.

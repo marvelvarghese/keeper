@@ -40,14 +40,14 @@ export function sameness(a: string, b: string): number {
   return both / (x.size + y.size - both);
 }
 
-const momentOf = (ms: number | null): string => {
+export const momentOf = (ms: number | null): string => {
   if (ms === null || ms < 0) return "";
   const s = Math.floor(ms / 1000);
   return `#t=${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 };
 
 /** The words nearly the same, or the same moment and much the same words. */
-function isSameTask(item: ActionItemInput, row: { title: string; url: string | null }): boolean {
+export function isSameTask(item: Pick<ActionItemInput, "task" | "ms">, row: { title: string; url: string | null }): boolean {
   const alike = sameness(item.task, row.title);
   const moment = momentOf(item.ms);
   return alike >= 0.8 || (moment !== "" && (row.url ?? "").endsWith(moment) && alike >= 0.3);

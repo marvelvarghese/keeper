@@ -435,3 +435,54 @@ export interface FindKnownResponse {
     linked: Array<{ pageId: string; title: string; kind: LinkedKind; at: string }>;
   }>;
 }
+
+// ── The to-do list as tasks (KE-5) ───────────────────────────
+
+/** A to-do still on the plain list, to be copied to the member's Tasks. */
+export interface TodoToMove {
+  /** Its UUID, which the row gets too: so it is copied once. */
+  id: string;
+  text: string;
+  dueDay: string;
+  doneAt: string | null;
+  createdAt: string;
+  sourcePageId: string | null;
+  sourceMs: number | null;
+}
+
+/** `POST …/knowledge/todos`, from meetings-worker only, as the member. */
+export type TodosRequest =
+  | { do: "list"; day: string; doneSince: string; all: boolean }
+  | { do: "add"; text: string; dueDay: string }
+  | { do: "change"; id: string; text?: string; dueDay?: string; done?: boolean }
+  | { do: "remove"; id: string }
+  | { do: "move"; todos: TodoToMove[] };
+
+/** A task as the to-do list has it. */
+export interface TaskTodo {
+  /** The row's UUID. */
+  id: string;
+  text: string;
+  dueDay: string | null;
+  doneAt: string | null;
+  createdAt: string;
+  databaseId: string;
+  databaseTitle: string;
+  own: boolean;
+  source: { pageId: string; title: string; ms: number | null } | null;
+}
+
+export interface TodosResponse {
+  /** `list`. */
+  todos?: TaskTodo[];
+  /** `list`: the member has a Tasks database that is on, so what is on the plain list may be moved. */
+  on?: boolean;
+  /** `add` and `change`; null when there is nowhere to add it, or it cannot be changed. */
+  todo?: TaskTodo | null;
+  /** `change`: it is there, and has nothing to tick. */
+  noStatus?: boolean;
+  /** `remove`. */
+  removed?: boolean;
+  /** `move`: which of them are rows now, counted after the copying; null when there is nowhere to move them. */
+  there?: string[] | null;
+}

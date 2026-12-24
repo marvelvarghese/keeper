@@ -654,7 +654,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       try {
         const result = await executor.execute<Row>(
           `SELECT * FROM kg_todos
-           WHERE org_id = $1 AND user_id = $2
+           WHERE org_id = $1 AND user_id = $2 AND moved_at IS NULL
              AND ((done_at IS NULL AND due_day <= $3) OR (done_at IS NOT NULL AND done_at >= $4))
            ORDER BY due_day ASC, created_at ASC
            LIMIT 200`,
@@ -720,7 +720,7 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           sets.push(`done_at = $${values.length}`);
         }
         const result = await executor.execute<Row>(
-          `UPDATE kg_todos SET ${sets.join(", ")} WHERE org_id = $1 AND user_id = $2 AND id = $3 RETURNING *`,
+          `UPDATE kg_todos SET ${sets.join(", ")} WHERE org_id = $1 AND user_id = $2 AND id = $3 AND moved_at IS NULL RETURNING *`,
           values,
         );
         const row = result.rows[0];
@@ -731,10 +731,34 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       }
     },
 
+    async listUnmovedTodos(orgId, userId, limit): Promise<MeetingsResult<Todo[]>> {
+      try {
+        const result = await executor.execute<Row>(`SELECT * FROM kg_todos WHERE org_id = $1 AND user_id = $2 AND moved_at IS NULL ORDER BY created_at ASC, id ASC LIMIT $3`, [orgId, userId, limit]);
+        return { ok: true, value: result.rows.map(mapTodo) };
+      } catch {
+        return internal("Failed to list to-dos");
+      }
+    },
+
+    async markTodosMoved(orgId, userId, todos, at): Promise<MeetingsResult<number>> {
+      try {
+        const result = await executor.execute<Row>(
+          `UPDATE kg_todos SET moved_at = $4
+            WHERE org_id = $1 AND user_id = $2 AND moved_at IS NULL
+              AND EXISTS (SELECT 1 FROM json_each($3) j WHERE json_extract(j.value, '$.id') = kg_todos.id AND json_extract(j.value, '$.at') = kg_todos.updated_at)
+            RETURNING id`,
+          [orgId, userId, JSON.stringify(todos.map((t) => ({ id: t.id, at: t.updatedAt.toISOString() }))), at.toISOString()],
+        );
+        return { ok: true, value: result.rows.length };
+      } catch {
+        return internal("Failed to mark to-dos as moved");
+      }
+    },
+
     async deleteTodo(orgId, userId, id): Promise<MeetingsResult<boolean>> {
       try {
         const result = await executor.execute<Row>(
-          `DELETE FROM kg_todos WHERE org_id = $1 AND user_id = $2 AND id = $3 RETURNING id`,
+          `DELETE FROM kg_todos WHERE org_id = $1 AND user_id = $2 AND id = $3 AND moved_at IS NULL RETURNING id`,
           [orgId, userId, id],
         );
         return { ok: true, value: result.rows.length > 0 };

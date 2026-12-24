@@ -73,6 +73,9 @@ async function notesOf(ctx: RouteContext, pages: Fetcher, meeting: Meeting): Pro
   return readNotes(renderSafeMarkdown(content.value.blocks, { includeBlockIds: false }));
 }
 
+/** `pg_<32 hex>` as the UUID it stands for. */
+const rowId = (id: string) => id.slice(3).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+
 function sameTitle(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
@@ -151,6 +154,7 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
       next = { key: event.key, title: event.title, startsAt: event.startsAt, lastTime };
     }
 
+    const plain = new Set(todos.value.map((t) => pagePublicId(t.id)));
     const inputs: DayInputs = {
       day,
       events,
@@ -164,7 +168,8 @@ export async function handleDay(ctx: RouteContext): Promise<Response> {
           sourcePageId: t.sourcePageId ? pagePublicId(t.sourcePageId) : null,
         }))
         .concat(
-          (tasks ?? []).flatMap((t) => (t.due && t.due.start.slice(0, 10) <= day ? [{ id: t.id, text: t.title || "Untitled", late: (t.due.end ?? t.due.start).slice(0, 10) < day, sourceTitle: t.title || null, sourcePageId: t.id }] : [])),
+          // KE-5: one copied there and not yet marked is among the to-dos still. A to-do keeps its id when it moves.
+          (tasks ?? []).flatMap((t) => (t.due && t.due.start.slice(0, 10) <= day && !plain.has(t.id) ? [{ id: rowId(t.id), text: t.title || "Untitled", late: (t.due.end ?? t.due.start).slice(0, 10) < day, sourceTitle: t.title || null, sourcePageId: t.id }] : [])),
         ),
       yesterday,
       next,
