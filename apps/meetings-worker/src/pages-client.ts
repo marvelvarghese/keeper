@@ -24,7 +24,7 @@ import type {
   UpdatePageRequest,
 } from "@saas/contracts/pages";
 import type { MyTask, MyTasksResponse, PublicDatabase, QueryDatabaseRequest, QueryDatabaseResponse } from "@saas/contracts/databases";
-import type { AboutMeTextResponse, BriefSourcesRequest, BriefSourcesResponse, FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse, KnowledgeResponse } from "@saas/contracts/knowledge";
+import type { AboutMeTextResponse, BriefSourcesRequest, BriefSourcesResponse, FillKnowledgeRequest, FillKnowledgeResponse, FillTasksRequest, FillTasksResponse, KnowledgeResponse, TodosRequest, TodosResponse } from "@saas/contracts/knowledge";
 import type { ActorContext } from "./authz.js";
 
 // pages-worker over the PAGES_WORKER service binding. Its internal paths are
@@ -514,6 +514,13 @@ export function fillTasks(pages: Fetcher, orgPublicId: string, actor: ActorConte
   return postKnowledge(pages, orgPublicId, "tasks", actor, requestId, body);
 }
 
+/** The member's to-dos that are tasks: read, added, changed, or moved there from the plain list (KE-5). */
+export async function taskTodos(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string, body: TodosRequest): Promise<PagesCallResult<TodosResponse>> {
+  const answer = await postKnowledge<TodosResponse>(pages, orgPublicId, "todos", actor, requestId, body);
+  // Nothing of theirs is there: a guest, or a pages-worker from before KE-5, for the minutes of a deploy.
+  return !answer.ok && answer.status === 404 ? { ok: true, value: {} } : answer;
+}
+
 /** What the member's own databases hold on the people of an invite (KE-6). */
 export function briefSources(pages: Fetcher, orgPublicId: string, actor: ActorContext, requestId: string, body: BriefSourcesRequest): Promise<PagesCallResult<BriefSourcesResponse>> {
   return postKnowledge(pages, orgPublicId, "brief", actor, requestId, body);
@@ -592,7 +599,7 @@ export async function aboutMePage(pages: Fetcher, orgPublicId: string, actor: Ac
   }
 }
 
-async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks" | "brief" | "about-text", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {
+async function postKnowledge<T>(pages: Fetcher, orgPublicId: string, what: "fill" | "tasks" | "brief" | "about-text" | "todos", actor: ActorContext, requestId: string, body: unknown): Promise<PagesCallResult<T>> {
   try {
     const headers = actorHeaders(actor, requestId, true);
     headers.set("x-internal-caller", INTERNAL_CALLER);

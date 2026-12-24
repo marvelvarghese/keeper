@@ -786,5 +786,23 @@ export const manifest: MigrationManifest = {
       description:
         "Pictures of what a shared tab or window showed while a meeting was recorded (kg_snapshots) (keeper-capture KY-1)",
     },
+    {
+      id: "880_meetings_todos_moved",
+      context: "meetings",
+      path: "880_meetings_todos_moved/up.sql",
+      checksum:
+        "91e9a0a6e744a283c3529480644570a9b5cc77df3bebbeb0d9ef8f0d1ebc2e42",
+      description:
+        "When a to-do was copied to its member's Tasks database (kg_todos.moved_at) (keeper-knowledge KE-5)",
+    },
+    {
+      id: "881_pages_tasks_sharing_asked_again",
+      context: "pages",
+      path: "881_pages_tasks_sharing_asked_again/up.sql",
+      checksum:
+        "f4d92c6256eb166183e0d3d737b771421500bb7d298822105ec60ab0591b7d0e",
+      description:
+        "Asks again before a shared Tasks database is filled, now that to-dos go there too (kp_role_databases.shared_ok) (keeper-knowledge KE-5)",
+    },
   ],
 };

@@ -24,6 +24,8 @@ export function useKnowledgeChange(orgId: string) {
         const data = await change();
         qc.setQueryData(qk.knowledge(orgId), data);
         void qc.invalidateQueries({ queryKey: qk.pages(orgId) });
+        // KE-5: to-dos move into Tasks once there is one.
+        void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "todos"] });
         return data;
       } finally {
         setBusy(false);

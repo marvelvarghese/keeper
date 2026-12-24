@@ -83,11 +83,11 @@ are listed under the notes with a tick each. *From* links to the moment. The
 once-per-meeting rule of `kg_todos` (meeting, normalised text) becomes the
 derived row id.
 
-**The move (KE-5).** For each member: make the Tasks database, copy every
-to-do with an id derived from the to-do's, compare counts, then mark the member
-moved. The to-do routes then read and write Tasks. A member not yet moved keeps
-the old list. Re-running copies nothing twice. `kg_todos` is dropped later, in
-its own migration.
+**The move (KE-5).** For each member who has a Tasks database (none is made
+unasked, KE-E): copy every to-do as a row with the to-do's own id, count them
+there, then mark those as moved. The to-do routes read and write both. What is
+not yet moved stays on the old list. Re-running copies nothing twice.
+`kg_todos` is dropped later, in its own migration.
 
 Home's list keeps its speed: it reads *My tasks*, and quick add writes one row.
 

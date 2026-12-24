@@ -34,6 +34,8 @@ import {
   type FillTasksRequest,
   type KnowledgeColumn,
   type KnowledgeRole,
+  type TodosRequest,
+  type TodoToMove,
 } from "@saas/contracts/knowledge";
 import { MEETING_CALENDAR_ATTENDEES_MAX } from "@saas/contracts/calendar";
 import type { PropertyConfig, PropertyType, ViewConfig, ViewType } from "@saas/contracts/databases";
@@ -62,12 +64,13 @@ import { newOptionId, pagePublicId, parsePagePublicId, parsePropertyPublicId, pa
 import { briefSources } from "../knowledge/brief.js";
 import { fillMeeting } from "../knowledge/fill.js";
 import { fillTasks } from "../knowledge/tasks.js";
+import { MOVE_MAX, todos } from "../knowledge/todos.js";
 import { ABOUT, asMatchable, HOME, isShared, liveDatabases, presentKnowledge, readKnowledge, type Knowledge, type RoleNow } from "../knowledge/roles.js";
 import { keyAfter } from "../positions.js";
 import { appendToPage } from "./doc.js";
 import { otherDatabase, relationOf } from "./relations.js";
 import { handleGetContent } from "./doc.js";
-import { appendPageEvent, POSITION_ATTEMPTS, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
+import { appendPageEvent, POSITION_ATTEMPTS, readJsonBody, readSmallJsonObject, unavailable, withDatabase, type RouteContext } from "./shared.js";
 import { notAPerson } from "./sharing.js";
 
 const TITLES: Readonly<Record<KnowledgeRole, { title: string; icon: string }>> = {
@@ -436,7 +439,7 @@ export async function handleUseDatabase(ctx: RouteContext, role: KnowledgeRole):
     for (const name of missingRequired(role, columns)) wrong.push(`${name} is needed, or Keeper cannot tell two rows apart`);
     if (wrong.length > 0) return validationError(requestId, { columns: wrong });
     if (!teamspaceId && body.allowShared !== true && (await isShared(executor, orgId, databaseId, actor.subjectId))) {
-      return errorResponse(KNOWLEDGE_ERROR_CODES.SHARED, "Other people can open this database, and would see what Keeper adds from your meetings", 409, requestId);
+      return errorResponse(KNOWLEDGE_ERROR_CODES.SHARED, `Other people can open this database, and would see what Keeper adds from your meetings${role === "tasks" ? ", and every to-do you have or add on Home" : ""}`, 409, requestId);
     }
 
     // What links it to the member's other databases, where it has nothing yet.
@@ -541,6 +544,56 @@ export async function handleFillTasks(ctx: RouteContext): Promise<Response> {
     const filled = await fillTasks(ctx, bindings, repo, executor, meetingId, tasks);
     return filled ? successResponse(filled, requestId) : denied(requestId);
   });
+}
+
+// ── POST /knowledge/todos (KE-5) ─────────────────────────────
+
+const TODO_BODY_MAX = 128 * 1024;
+const TODO_TEXT_MAX = 500;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function readTodos(body: Record<string, unknown>): TodosRequest | null {
+  const isId = (v: unknown): v is string => typeof v === "string" && UUID_RE.test(v);
+  const isDay = (v: unknown): v is string => typeof v === "string" && DAY_RE.test(v) && !Number.isNaN(Date.parse(v));
+  const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
+  const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= TODO_TEXT_MAX;
+  switch (body.do) {
+    case "list":
+      return isDay(body.day) && isTime(body.doneSince) ? { do: "list", day: body.day, doneSince: new Date(body.doneSince).toISOString(), all: body.all === true } : null;
+    case "add":
+      return isText(body.text) && isDay(body.dueDay) ? { do: "add", text: body.text, dueDay: body.dueDay } : null;
+    case "change": {
+      const { id, text, dueDay, done } = body;
+      if (!isId(id) || (text !== undefined && !isText(text)) || (dueDay !== undefined && !isDay(dueDay)) || (done !== undefined && typeof done !== "boolean")) return null;
+      return { do: "change", id, ...(text !== undefined ? { text } : {}), ...(dueDay !== undefined ? { dueDay } : {}), ...(done !== undefined ? { done } : {}) };
+    }
+    case "remove":
+      return isId(body.id) ? { do: "remove", id: body.id } : null;
+    case "move": {
+      if (!Array.isArray(body.todos) || body.todos.length === 0 || body.todos.length > MOVE_MAX) return null;
+      const read: TodoToMove[] = [];
+      for (const t of body.todos as Array<Record<string, unknown> | null>) {
+        // One that cannot be a task stays where it is, and does not hold up the others.
+        if (t && isId(t.id) && !isText(t.text)) continue;
+        if (!t || !isId(t.id) || !isText(t.text) || !isDay(t.dueDay) || !isTime(t.createdAt) || !isTime(t.updatedAt)) return null;
+        if (!(t.doneAt === null || isTime(t.doneAt)) || !(t.sourcePageId === null || isId(t.sourcePageId))) return null;
+        read.push({ id: t.id, text: t.text, dueDay: t.dueDay, doneAt: t.doneAt, createdAt: t.createdAt, updatedAt: t.updatedAt, sourcePageId: t.sourcePageId, sourceMs: typeof t.sourceMs === "number" && Number.isFinite(t.sourceMs) ? t.sourceMs : null });
+      }
+      return { do: "move", todos: read };
+    }
+    default:
+      return null;
+  }
+}
+
+/** The member's to-dos that are tasks; from meetings-worker only. */
+export async function handleTodos(ctx: RouteContext): Promise<Response> {
+  const { requestId } = ctx;
+  if (!fromMeetings(ctx)) return denied(requestId);
+  const body = await readJsonBody(ctx.request, TODO_BODY_MAX);
+  const request = body.ok ? readTodos(body.value) : null;
+  if (!request) return validationError(requestId, { body: ["Is not something to do with to-dos"] });
+  return asMember(ctx, async ({ bindings, repo, executor }) => successResponse(await todos({ ctx, bindings, repo, executor }, request), requestId));
 }
 
 const BRIEF_PAGES_MAX = 3;

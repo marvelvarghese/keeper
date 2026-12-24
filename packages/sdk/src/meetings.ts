@@ -650,10 +650,10 @@ export class MeetingPrefsClient {
 export class TodosClient {
   constructor(private readonly transport: Transport) {}
 
-  /** GET …/todos — open and due by `day`, and those done that day. */
-  list(orgId: string, day: string, tzOffsetMinutes = 0, opts: RequestOptions = {}): Promise<ListTodosResponse> {
+  /** GET …/todos — open and due by `day`, and those done that day; with `all`, every open task too (KE-5). */
+  list(orgId: string, day: string, tzOffsetMinutes = 0, opts: RequestOptions & { all?: boolean } = {}): Promise<ListTodosResponse> {
     return this.transport.request<ListTodosResponse>(
-      { method: "GET", path: `${orgPath(orgId)}/todos`, query: { day, tz: tzOffsetMinutes } },
+      { method: "GET", path: `${orgPath(orgId)}/todos`, query: { day, tz: tzOffsetMinutes, ...(opts.all ? { all: 1 } : {}) } },
       opts,
     );
   }

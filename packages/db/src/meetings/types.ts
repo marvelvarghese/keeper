@@ -511,6 +511,7 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   recordUsage(orgId: Uuid, usage: UsageRecordInput): Promise<MeetingsResult<void>>;
 
   // ── To-dos (KG-27) ──
+  // KE-5: one that was moved to the member's Tasks database is there, and no longer among these.
   /** The member's to-dos open and due by `day`, and those they finished on it, oldest due first. */
   listTodos(orgId: Uuid, userId: string, day: string, doneSince: Date): Promise<MeetingsResult<Todo[]>>;
   /**
@@ -526,6 +527,18 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
     patch: { text?: string; dueDay?: string; done?: boolean },
     at: Date,
   ): Promise<MeetingsResult<Todo>>;
+  /** KE-5: whether any is still on the plain list, whatever its day, and whether one left it since `recent`. */
+  todosMoveState(orgId: Uuid, userId: string, recent: Date): Promise<MeetingsResult<{ unmoved: boolean; justMoved: boolean }>>;
+  /** KE-5: the oldest that are still on the plain list and that nobody is copying (since `stopped`), for the caller to copy. */
+  claimTodosToMove(orgId: Uuid, userId: string, limit: number, at: Date, stopped: Date): Promise<MeetingsResult<Todo[]>>;
+  /**
+   * KE-5: of these claimed ones, `there` are in Tasks. One changed since it was
+   * read (`updatedAt`) stays, free to be claimed again as it is now. When the
+   * copying was `answered`, one that is not there stays claimed, so that the
+   * others go first; without an answer all are free again. `deleted` were removed
+   * from the plain list meanwhile: their copies are not wanted.
+   */
+  finishTodosMove(orgId: Uuid, userId: string, claimed: ReadonlyArray<Pick<Todo, "id" | "updatedAt">>, there: ReadonlySet<string>, answered: boolean, at: Date): Promise<MeetingsResult<{ moved: number; deleted: string[] }>>;
   /** Remove one of the member's to-dos; false when there was none. */
   deleteTodo(orgId: Uuid, userId: string, id: Uuid): Promise<MeetingsResult<boolean>>;
 

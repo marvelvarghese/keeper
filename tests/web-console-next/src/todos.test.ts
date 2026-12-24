@@ -1,4 +1,4 @@
-import { isLate, leftLabel, localDay, momentHash, nextDay, orderTodos } from "@web-console-next/lib/todos";
+import { isLate, leftLabel, localDay, momentHash, nextDay, orderTodos, splitTodos, withAdded } from "@web-console-next/lib/todos";
 
 const todo = (id: string, dueDay: string, doneAt: string | null = null, createdAt = "2026-12-16T08:00:00.000Z") => ({ id, dueDay, doneAt, createdAt });
 
@@ -16,6 +16,20 @@ describe("KG-27: to-dos on Home", () => {
     expect(isLate(list[1]!, "2026-12-16")).toBe(false);
     expect(leftLabel(list)).toBe("2 left");
     expect(leftLabel([todo("d", "2026-12-16", "x")])).toBe("All done");
+  });
+
+  it("KE-5: today's and those finished, then the open ones for later, the undated last", () => {
+    const at = (id: string, dueDay: string | null, doneAt: string | null = null) => ({ id, dueDay, doneAt, createdAt: "2026-12-16T08:00:00.000Z" });
+    const { today, later } = splitTodos([at("undated", null), at("next", "2026-12-20"), at("today", "2026-12-16"), at("done", null, "2026-12-16T09:00:00Z"), at("late", "2026-12-01"), at("soon", "2026-12-17")], "2026-12-16");
+    expect([today.map((t) => t.id), later.map((t) => t.id)]).toEqual([["late", "today", "done"], ["soon", "next", "undated"]]);
+    expect(isLate(later[2]!, "2026-12-16")).toBe(false);
+  });
+
+  it("KE-5: one just saved is on the list once, whether or not the list was read again while it was", () => {
+    const [a, saved] = [{ id: "a" }, { id: "saved" }];
+    expect(withAdded([a, { id: "new" }], "new", saved)).toEqual([a, saved]);
+    expect(withAdded([a], "new", saved)).toEqual([a, saved]);
+    expect(withAdded([saved, a, { id: "new" }], "new", saved)).toEqual([a, saved]);
   });
 
   it("links a moment in the meeting the way Enhance's notes do", () => {

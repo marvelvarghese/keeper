@@ -24,7 +24,7 @@ export function tzOffsetMinutes(date: Date): number {
 
 export interface TodoLike {
   id: string;
-  dueDay: string;
+  dueDay: string | null;
   doneAt: string | null;
   createdAt: string;
 }
@@ -33,14 +33,28 @@ export interface TodoLike {
 export function orderTodos<T extends TodoLike>(todos: readonly T[]): T[] {
   return [...todos].sort((a, b) => {
     if (!a.doneAt !== !b.doneAt) return a.doneAt ? 1 : -1;
-    if (a.dueDay !== b.dueDay) return a.dueDay < b.dueDay ? -1 : 1;
+    // Without a day, last.
+    if (a.dueDay !== b.dueDay) return !b.dueDay || (a.dueDay && a.dueDay < b.dueDay) ? -1 : 1;
     return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
   });
 }
 
 /** Overdue: due before today and still open. */
 export function isLate(todo: TodoLike, today: string): boolean {
-  return !todo.doneAt && todo.dueDay < today;
+  return !todo.doneAt && todo.dueDay !== null && todo.dueDay < today;
+}
+
+/** KE-5: today's (due by today, or done), and the open ones for later or without a day. Both in order. */
+export function splitTodos<T extends TodoLike>(todos: readonly T[], today: string): { today: T[]; later: T[] } {
+  const ordered = orderTodos(todos);
+  const isToday = (t: T) => t.doneAt !== null || (t.dueDay !== null && t.dueDay <= today);
+  return { today: ordered.filter(isToday), later: ordered.filter((t) => !isToday(t)) };
+}
+
+/** The list with one that was just saved: in the place it was shown in, or at the end when the list was read again meanwhile. */
+export function withAdded<T extends { id: string }>(todos: readonly T[], shownAs: string, saved: T): T[] {
+  const others = todos.filter((t) => t.id !== saved.id);
+  return others.some((t) => t.id === shownAs) ? others.map((t) => (t.id === shownAs ? saved : t)) : [...others, saved];
 }
 
 /** "3 left", or "All done" once nothing is open. */

@@ -79,7 +79,7 @@ export function KnowledgeSection() {
                   <Button size="sm" variant="quiet" disabled={busy} onClick={() => setChoosing(role)} aria-label={`Use another database for ${ROLE_LABELS[role].toLowerCase()}`}>
                     Use another
                   </Button>
-                  {now.waiting && role !== "tasks" ? (
+                  {now.waiting ? (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -253,7 +253,11 @@ function UseDatabase({
         open={asking}
         onOpenChange={setAsking}
         title="Other people can open this database"
-        description="They would see what Keeper adds from your meetings, such as who you met and their addresses."
+        description={
+          role === "tasks"
+            ? "They would see the tasks Keeper adds from your meetings, and every to-do you have or add on Home."
+            : "They would see what Keeper adds from your meetings, such as who you met and their addresses."
+        }
         confirmLabel="Use it anyway"
         onConfirm={() => save(true)}
       />

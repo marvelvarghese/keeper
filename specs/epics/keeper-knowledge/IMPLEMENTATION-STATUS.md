@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KE1 — people and companies fill themselves | KE-1, KE-2 and KE-3 merged and checked on stage; KE-2's filling is off in prod | #189, #211, #214, #251 |
-| KE2 — tasks in one place | KE-4 merged and checked on stage; KE-5 not started: it waits for the owner's word | #215 |
+| KE2 — tasks in one place | KE-4 merged and checked on stage; KE-5, which the owner agreed to on 2026-12-24 | #215 |
 | KE3 — used and shared | KE-6, KE-7 and KE-8 merged and checked on stage | #216, #225, #230 |
 
 No milestone is closed: that needs prod, where nobody can sign in yet.
@@ -21,7 +21,7 @@ Stage, 2026-12-23, throwaway accounts and made-up people.
 | The next meeting adds nothing new, and a typed job title stays | Yes | |
 | Another member, the owner included, cannot find the rows by search, link or chat | Search and link | Chat: it needs a model key on stage |
 | An action item becomes a row with owner, due date and a link to where it was said | From notes written by hand | Enhance adding them by itself: it needs a model key |
-| Every open to-do is in Tasks, and Home shows one list | | KE-5, not started |
+| Every open to-do is in Tasks, and Home shows one list | | KE-5: to be checked once it is live |
 | A brief shows who is coming, the last meeting and what is open | Yes | Points written by a model |
 | Two members share one person to a teamspace: one row, no private notes | Yes | |
 
@@ -192,6 +192,47 @@ column for its tasks.
 - In a workspace of over 2,000 people nobody counts as from outside, so a brief
   is shown only when asked for (as in KE-2).
 - At most ten people, five tasks and thirty written briefs a member a day.
+
+## KE-5 — as built
+
+- **No Tasks database is made for a member who has none.** Design §4 makes one;
+  KE-E says they come from an offer. Without one Home's list stays the plain
+  list, and the offer to make them says what is to do goes there. So `kg_todos`
+  can only be dropped once it is decided what becomes of those lists.
+- There is no switch per member. Each to-do is marked when its copy has been
+  counted (`moved_at`), and the list is Tasks with whatever is not marked yet.
+  What cannot be moved now stays on the plain list and is tried again.
+- The list is answered first and the copying runs after it, at most 100 to-dos
+  for one look; the rest follow the next. Two looks at once do not copy the same
+  one (`moving_at`). One changed while being copied is copied again; the copy of
+  one deleted meanwhile is taken out.
+- Whether others can open the database is checked again in the write itself, for
+  the move and for quick add. A yes given before KE-5 was about what meetings
+  add, so migration 881 takes it back for Tasks and Settings asks again.
+- A to-do stands for a task its meeting made already only when the words are the
+  same, that task is not in the trash, and both are done or both are open. One
+  too many can be seen; one too few cannot.
+- When a copy was made and not marked, what was changed last holds.
+- In the member's own Tasks the due day and status are the columns Keeper writes;
+  in other databases the first of their type.
+- The source of a to-do whose meeting the member can no longer open is a link
+  without the meeting's name.
+- The row's id is the to-do's own, so it is copied once and keeps its id.
+- To-dos are private: nothing goes to a Tasks database others can open unless the
+  member agreed to it being shared. Settings now asks that for Tasks too, and
+  says it covers what they add on Home.
+- Turned off or deleted, it is not made again. New to-dos go to the plain list,
+  and move when it is on again. What was in a deleted one went with it.
+- The move sets off no automation and is in no history: it is not news.
+- Home's *My tasks* is gone as a second list. Its tasks are in the one list and
+  can be ticked there: the first status property's first *Complete* option, or
+  the first checkbox. Ticking off again sets the first *To-do* option.
+- "Done today" is a finished task the member changed last, today. A finished one
+  they edit is on the list again that day.
+- Enhance through an agent still writes the plain list; the member's next look
+  at Home moves it, unless that meeting made the same task already
+  (that first look then shows both).
+- Until pages-worker is on the new version too, the plain list answers alone.
 
 ## KE-4 — as built
 

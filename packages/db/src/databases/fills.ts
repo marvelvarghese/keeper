@@ -450,6 +450,26 @@ export async function roleDatabases(executor: SqlExecutor, orgId: string, role: 
 }
 
 /**
+ * Stops the batch it is in when anyone but the member can open the database:
+ * restricted by itself or a page above it, granted to nobody else up to there,
+ * and not published. Shared after that, what is in it is shared by the member.
+ */
+export function onlyTheirsStatement(orgId: string, databaseId: string, member: string): SqlStatement {
+  return {
+    text: `WITH RECURSIVE chain(page_id, parent_id, depth) AS (
+             SELECT id, parent_id, 0 FROM kp_pages WHERE org_id = $1 AND id = $2
+             UNION ALL
+             SELECT p.id, p.parent_id, c.depth + 1 FROM chain c JOIN kp_pages p ON p.org_id = $1 AND p.id = c.parent_id
+              WHERE c.depth < 100 AND NOT EXISTS (SELECT 1 FROM kp_page_restrictions r WHERE r.org_id = $1 AND r.page_id = c.page_id))
+           SELECT json(CASE WHEN EXISTS (SELECT 1 FROM chain c JOIN kp_page_restrictions r ON r.org_id = $1 AND r.page_id = c.page_id)
+                             AND NOT EXISTS (SELECT 1 FROM chain c JOIN kp_page_grants g ON g.org_id = $1 AND g.page_id = c.page_id AND g.principal <> $3)
+                             AND NOT EXISTS (SELECT 1 FROM kp_public_links l WHERE l.org_id = $1 AND l.page_id = $2)
+                        THEN '1' ELSE 'others can open it' END)`,
+    params: [orgId, databaseId, member],
+  };
+}
+
+/**
  * Live rows whose name, address or domain has these words, the closest first.
  * Not LIKE: D1 refuses a pattern over 50 bytes. SQLite folds only ASCII, so the
  * words are also looked for as typed, in capitals and with capitals first.

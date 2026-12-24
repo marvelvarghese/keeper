@@ -931,14 +931,20 @@ export interface PublicTodo {
   /** `enhance`: an action item from a meeting that named the member; `member`: added by them. */
   origin: "enhance" | "member";
   /** Where it came from: the meeting's page, its title, and the moment cited. */
-  source: { meetingId: string; pageId: string; title: string; ms: number | null } | null;
-  /** YYYY-MM-DD, the member's own calendar day. */
-  dueDay: string;
+  source: { meetingId: string | null; pageId: string; title: string; ms: number | null } | null;
+  /** YYYY-MM-DD, the member's own calendar day. Null only with `all=1`: a task without a date. */
+  dueDay: string | null;
   doneAt: string | null;
   createdAt: string;
+  /** KE-5: the row it is, and the database it is in. Left out for one that is still on the plain list. */
+  task?: { pageId: string; databaseId: string; databaseTitle: string; /** In the member's own Tasks. */ own: boolean };
 }
 
-/** `GET …/todos?day=YYYY-MM-DD&tz=<minutes>`: open and due by the day, and those done that day. */
+/**
+ * `GET …/todos?day=YYYY-MM-DD&tz=<minutes>`: open and due by the day, and those
+ * done that day. With `all=1` also the open tasks due later or without a date:
+ * then it is every open task that names the member, from every database (KE-5).
+ */
 export interface ListTodosResponse {
   todos: PublicTodo[];
 }

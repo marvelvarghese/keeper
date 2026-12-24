@@ -1,14 +1,7 @@
-// KD-11: how Home's My tasks words a due date. Plain functions, no React.
+// KD-11: how a task's due date is worded. Plain functions, no React.
 
 import type { DateValue } from "@saas/contracts/databases";
 import { formatDate, isoDay } from "./database-values";
-
-/** True when the task was due before today (its end date, when it has one). */
-export function isOverdue(due: DateValue | null, now: Date): boolean {
-  if (!due) return false;
-  const last = (due.end ?? due.start).slice(0, 10);
-  return last < isoDay(now);
-}
 
 /** "Today", "Tomorrow", "Yesterday", else the date ("Jan 5" this year, "Jan 5, 2028" another). */
 export function dueLabel(due: DateValue | null, now: Date): string {

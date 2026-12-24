@@ -5,15 +5,21 @@ import type { ListTodosResponse, PublicTodo, UpdateTodoRequest } from "@saas/con
 import { useToast } from "@/components/ui/toast";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
-import { tzOffsetMinutes } from "@/lib/todos";
+import { tzOffsetMinutes, withAdded } from "@/lib/todos";
 
-/** KG-27: the member's to-dos for `day` (theirs), refreshed when the tab comes back. */
+/** One being added, until the server has it. */
+const NEW = "todo_new_";
+export const isBeingAdded = (todo: PublicTodo) => todo.id.startsWith(NEW);
+
+/** KG-27: the member's to-dos for `day` (theirs) and, since KE-5, every open task of theirs; refreshed when Home or the tab comes back. */
 export function useTodos(orgId: string, day: string) {
   const { client } = useSession();
   return useQuery<ListTodosResponse>({
     queryKey: qk.todos(orgId, day),
-    queryFn: () => client.meetings.todos.list(orgId, day, tzOffsetMinutes(new Date())),
+    queryFn: () => client.meetings.todos.list(orgId, day, tzOffsetMinutes(new Date()), { all: true }),
     staleTime: 30_000,
+    // Its tasks are changed in their databases too.
+    refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
 }
@@ -52,19 +58,42 @@ export function useTodoActions(orgId: string, day: string) {
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "todos"] });
+      void qc.invalidateQueries({ queryKey: ["databases", orgId] });
       // KG-28: the brief is written from the to-dos.
       void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "day"] });
     },
   });
 
+  const adding = [...key, "adding"];
   const create = useMutation({
-    mutationFn: (text: string) => client.meetings.todos.create(orgId, { text, dueDay: day }),
-    onSuccess: (res) => {
-      setList((todos) => [...todos, res.todo]);
+    mutationKey: adding,
+    mutationFn: ({ text }: { text: string; id: string }) => client.meetings.todos.create(orgId, { text, dueDay: day }),
+    // Shown as it is added; it can be ticked once the server has it.
+    onMutate: async ({ text, id }) => {
+      // The first look at the list goes on: there is nothing to show this one on yet.
+      if (!qc.getQueryData(key)) return;
+      await qc.cancelQueries({ queryKey: key });
+      setList((todos) => [...todos, { id, text, origin: "member", source: null, dueDay: day, doneAt: null, createdAt: new Date().toISOString() }]);
+    },
+    onSuccess: (res, { id }) => {
+      setList((todos) => withAdded(todos, id, res.todo));
+      void qc.invalidateQueries({ queryKey: ["databases", orgId] });
       void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "day"] });
     },
-    onError: () => toast("Couldn't add that"),
+    onError: (_err, { id }) => {
+      setList((todos) => todos.filter((t) => t.id !== id));
+      toast("Couldn't add that");
+    },
+    // Read again once none is being added: a list that came meanwhile may be without it.
+    onSettled: async () => {
+      if (qc.isMutating({ mutationKey: adding }) > 1) return;
+      // A first look still under way may have been before it.
+      await qc.cancelQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "todos"] });
+    },
   });
 
-  return { update, create };
+  const add = (text: string) => create.mutate({ text, id: `${NEW}${crypto.randomUUID()}` });
+
+  return { update, add };
 }

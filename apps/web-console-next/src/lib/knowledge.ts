@@ -18,10 +18,10 @@ export function offersKnowledge(data: KnowledgeResponse | undefined, dismissed: 
 
 /** What one row of Settings says under a role's name. */
 export function roleLine(role: KnowledgeRole, now: PublicKnowledgeRole): string {
-  if (now.state === "none") return "Not made yet";
+  if (now.state === "none") return role === "tasks" ? "Not made yet. Your to-dos on Home move there when it is" : "Not made yet";
   if (!now.databaseId) return "The database is gone, or you can't edit it any more";
   if (now.state === "off") return "Off";
-  if (now.waiting && role !== "tasks") return "Other people can open it now, so Keeper adds nothing";
+  if (now.waiting) return role === "tasks" ? "Other people can open it now, so Keeper adds nothing, and new to-dos stay on Home" : "Other people can open it now, so Keeper adds nothing";
   const names = KNOWLEDGE_COLUMNS[role].filter((c) => now.columns[c.key]).map((c) => c.name);
   return names.length > 0 ? `Uses ${names.join(", ")}` : "None of its columns are used";
 }
