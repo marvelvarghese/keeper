@@ -1,0 +1,28 @@
+apiVersion: sourceplane.io/v1
+kind: Component
+metadata:
+  name: zapier
+  description: What a Zapier app does with Keeper's public API: two triggers and two actions, as plain functions; typechecked here, deployed nowhere
+spec:
+  type: turbo-package
+  lifecycle: production
+  owner: platform
+  docs:
+    overview: docs/overview.md
+    pages:
+      - { path: docs/architecture.md, role: architecture, title: Architecture }
+      - { path: docs/runbook.md, role: runbook, title: Runbook }
+  domain: starter-contracts
+  subscribe:
+    environments:
+      - name: dev
+        profile: verify
+  parameters:
+    nodeVersion: "22"
+    pnpmVersion: "10.12.1"
+    buildCommand: pnpm exec turbo run build --filter=./
+    typecheckCommand: pnpm exec turbo run typecheck --filter=./
+  labels:
+    team: platform
+    layer: client
+    surface: zapier

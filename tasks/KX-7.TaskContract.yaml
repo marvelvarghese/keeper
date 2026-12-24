@@ -5,14 +5,17 @@ metadata:
 spec:
   goal: "A Zapier app triggers on Keeper's events and creates pages and rows."
   affects:
-    - "default/keeper/api-edge"
-    - "default/keeper/api-edge-tests"
-    - "default/keeper/webhooks-worker"
-    - "default/keeper/contracts"
+    - "default/keeper/zapier"
+    - "apps/zapier/**"
+    - "default/keeper/zapier-tests"
+    - "tests/zapier/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/keeper-followup/design.md"
     - "specs/epics/keeper-followup/IMPLEMENTATION-STATUS.md"
     - "tasks/KX-7.TaskContract.yaml"
   doneWhen:
-    - "triggers for notes ready and row added; actions for create page and add row, on the public API"
-    - "signs in with an API key; subscribing and unsubscribing manage a webhook endpoint"
-    - "passes Zapier's own checks; publishing is the owner's step"
+    - "triggers for notes ready, in a chosen teamspace, and row added; actions for create page and add row, on the public API"
+    - "signs in with an ordinary API key, and its triggers ask the API: no webhook, no admin key (design, section 6)"
+    - "a trigger tells of each new thing once, and of nothing its key may not open"
+    - "passes Zapier's own checks, once the owner has agreed to Zapier's terms; publishing is the owner's step"
   gates: []
