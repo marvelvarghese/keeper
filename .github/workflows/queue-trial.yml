@@ -19,3 +19,4 @@ jobs:
         run: |
           sleep 25
           case "$MESSAGE" in *"first"*) echo "fails on purpose"; exit 1 ;; esac
+# second
