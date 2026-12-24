@@ -229,7 +229,7 @@ export function MembersSection({ focusInvite }: { focusInvite: boolean }) {
         open={removing !== null}
         onOpenChange={(open) => (open ? undefined : setRemoving(null))}
         title={`Remove ${removing?.name ?? "this member"}?`}
-        description="They lose access to this workspace, and API keys they made stop working."
+        description="They lose access to this workspace, including pages shared with their email. API keys they made stop working."
         confirmLabel="Remove"
         onConfirm={() => (removing ? remove(removing) : undefined)}
       />

@@ -140,7 +140,8 @@ from above, but nothing subtracts a grant.
   member** of the workspace. A member who is removed loses every member
   grant at once, without a cleanup job.
 - `email:<address>` matches the caller's `x-actor-email`, lowercased, member
-  or not. This is a guest grant.
+  or not. This is a guest grant. A member's removal from the workspace ends
+  those with their address (keeper-release KR-25); one made afterwards works.
 - `workspace` matches any member, at the grant's role capped by their
   workspace level. It is how a restricted page is opened back up to
   everyone ("Everyone at Acme: can view").
