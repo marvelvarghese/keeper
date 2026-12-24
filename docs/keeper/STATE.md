@@ -247,7 +247,8 @@ One task, one branch, one pull request. Everything below is done with `git`,
 7. **Watch the deploy** (`gh run list --branch main`, `gh run watch`). It may
    wait for the runs before it; one that hangs ends after 90 minutes. If a
    lane fails on something transient (a D1 `401 Authentication error` has
-   happened once), `gh run rerun <id> --failed` once, then investigate.
+   happened once) and no newer run of `main` exists (section 7),
+   `gh run rerun <id> --failed` once, then investigate.
 8. **Verify on stage** in a browser with a throwaway account, and record
    what you saw in the PR or the epic's `IMPLEMENTATION-STATUS.md`. A parity
    row is only ticked after it was done on a deployed environment.
@@ -275,9 +276,12 @@ One task, one branch, one pull request. Everything below is done with `git`,
   redeploy the Workers that bundle it. Bump the last-line
   `# orun: redeploy <task> <stamp>` marker in each affected Worker's
   `component.yaml`.
-- **Never rerun an old run of `main`, or deploy an old commit by hand**, once a
-  newer one has deployed: it joins the queue like any other and puts its older
-  Workers back. Bump the redeploy marker on `main` instead.
+- **Never rerun a run of `main`, or deploy its commit by hand, once a newer run
+  of `main` exists**, waiting, running or done: it would deploy after the newer
+  one and put its older Workers back. Merge a bump of the redeploy marker of
+  each component that failed instead: the newer run does not plan them by
+  itself. (A rerun uses its own commit's `ci.yml`: one from before KR-26 does
+  not wait in the queue either.)
 - **D1 limits:** at most 100 bound parameters per statement (use
   `selectWhereIn` from `@saas/db/d1` for `IN` lists); about 2 MB per row;
   `executor.transaction()` is not atomic, `executeBatch` is. The SQL

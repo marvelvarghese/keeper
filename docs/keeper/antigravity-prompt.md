@@ -139,7 +139,8 @@ Never print, paste, commit or log a token or secret.
 4. Watch the deploy on `main` (`gh run list --branch main --limit 1`, `gh
    run watch <id>`). A lane that fails on something transient (it has
    happened once with a D1 `401 Authentication error`) gets one
-   `gh run rerun <id> --failed`; a second failure is a real problem to fix.
+   `gh run rerun <id> --failed`, unless a newer run of `main` exists (STATE.md,
+   section 7); a second failure is a real problem to fix.
 
 ## 6. Verify on stage, then record
 
