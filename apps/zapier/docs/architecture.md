@@ -52,7 +52,5 @@ the old one keeps its answer.
 
 ## What it stands on
 
-`GET /v1/auth/resolve`, pages, databases, rows and content are in the public
-API's document. The lists of meetings and of teamspaces are not yet: they would
-have to be added to `docs/api/openapi.yaml` before the app is published, since
-only what is there is promised not to change.
+Only what `docs/api/openapi.yaml` describes, the lists of meetings and of
+teamspaces included (KR-29): nothing else is promised not to change.

@@ -15,6 +15,4 @@ workspace.
 2. The app on Zapier's platform: a thin layer that turns these functions into
    its triggers and actions, `KeeperProblem` into its errors, and asks for
    `meetingNotes` only when a Zap runs.
-3. The two lists named in [architecture](architecture.md) in the public API's
-   document.
-4. A Zapier account, Zapier's checks and its review: the owner's steps.
+3. A Zapier account, Zapier's checks and its review: the owner's steps.
