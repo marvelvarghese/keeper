@@ -1,6 +1,7 @@
 // The two triggers. Zapier asks every few minutes and starts a Zap once for
-// each `id` it has not seen, so a trigger answers with what is new enough,
-// newest first, and the `id` says what counts as the same thing.
+// each `id` it has not seen, so a trigger answers with what is new enough and
+// nothing older, newest first: an old thing that came into a list because a
+// newer one was deleted would start a Zap. The `id` says what is the same thing.
 
 import { call, inWorkspace, pageLink, type Keeper, type Workspace } from "./client.js";
 import { getDatabase, readable } from "./fields.js";
@@ -9,11 +10,13 @@ const PAGE_SIZE = 100;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
-/**
- * How far back a poll reads. The first page always comes whole, as examples
- * for whoever sets the Zap up; further pages only while they hold rows from
- * the last days, for a Zap that was held up.
- */
+/** `examples`: for whoever sets a Zap up, the latest there are, whatever their age. Never for a poll that starts Zaps. */
+export interface PollOptions {
+  examples?: boolean;
+  now?: Date;
+}
+
+/** How far back a poll reads: long enough for a Zap that was held up. */
 const ROWS_BACK_MS = 3 * DAY;
 const ROWS_PAGES_MAX = 10;
 /** A row made in the app starts empty: it is told of once somebody has had time to write its name. */
@@ -56,10 +59,10 @@ export interface NewRow {
   [property: string]: unknown;
 }
 
-export async function newRows(keeper: Keeper, workspace: Workspace, databaseId: string, now: Date = new Date()): Promise<NewRow[]> {
+export async function newRows(keeper: Keeper, workspace: Workspace, databaseId: string, { examples = false, now = new Date() }: PollOptions = {}): Promise<NewRow[]> {
   const database = await getDatabase(keeper, workspace, databaseId);
   const rows = await pages<Row>(
-    ROWS_PAGES_MAX,
+    examples ? 1 : ROWS_PAGES_MAX,
     async (cursor) => {
       const got = await call<{ rows: Row[]; nextCursor: string | null }>(keeper, "POST", inWorkspace(workspace, `/databases/${encodeURIComponent(databaseId)}/query`), {
         body: { sorts: [{ property: "created_time", direction: "desc" }], limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
@@ -69,7 +72,10 @@ export async function newRows(keeper: Keeper, workspace: Workspace, databaseId: 
     (last) => now.getTime() - Date.parse(last.createdAt) > ROWS_BACK_MS,
   );
   return rows
-    .filter((row) => now.getTime() - Date.parse(row.createdAt) >= ROW_SETTLES_MS)
+    .filter((row) => {
+      const age = now.getTime() - Date.parse(row.createdAt);
+      return examples || (age >= ROW_SETTLES_MS && age <= ROWS_BACK_MS);
+    })
     .map((row) => ({ ...readable(database, row.values), id: row.id, title: row.title, link: pageLink(keeper, workspace, row.id), created_at: row.createdAt }));
 }
 
@@ -100,7 +106,7 @@ export interface NotesReady {
  * Meetings of the last 30 days that have notes and whose page the key may open,
  * those of one teamspace when it is given. The notes themselves: `meetingNotes`.
  */
-export async function notesReady(keeper: Keeper, workspace: Workspace, teamspaceId: string | null = null, now: Date = new Date()): Promise<NotesReady[]> {
+export async function notesReady(keeper: Keeper, workspace: Workspace, teamspaceId: string | null = null, { examples = false, now = new Date() }: PollOptions = {}): Promise<NotesReady[]> {
   const meetings = await pages<Meeting>(
     MEETINGS_PAGES_MAX,
     async (cursor) => {
@@ -111,9 +117,10 @@ export async function notesReady(keeper: Keeper, workspace: Workspace, teamspace
       );
       return { items: got.meetings, next: got.nextCursor };
     },
-    (last) => now.getTime() - Date.parse(last.createdAt) > MEETINGS_BACK_MS,
+    (last) => !examples && now.getTime() - Date.parse(last.createdAt) > MEETINGS_BACK_MS,
   );
   return meetings
+    .filter((m) => examples || now.getTime() - Date.parse(m.createdAt) <= MEETINGS_BACK_MS)
     .filter((m) => teamspaceId === null || m.page?.teamspaceId === teamspaceId)
     .flatMap((m) => (m.notesAt ? [{ id: m.id, title: m.title, link: pageLink(keeper, workspace, m.pageId), date: m.startedAt ?? m.createdAt, notes_at: m.notesAt, page_id: m.pageId }] : []))
     .sort((a, b) => Date.parse(b.notes_at) - Date.parse(a.notes_at));

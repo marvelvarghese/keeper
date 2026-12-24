@@ -14,17 +14,21 @@ takes an admin's key, and a key that can change members should not be given to
 another service. A narrower right for webhooks can come later as its own
 change; what a Zap sees would stay the same.
 
-- **New row** reads the database newest first (`created_time`), 100 at a time.
-  The first page always comes, as examples. Further pages are read while their
-  rows are at most 3 days old, 10 pages at the most: more than about 1,000 new
-  rows between two polls are not all told of.
+- **New row** reads the database newest first (`created_time`), 100 at a time,
+  and answers with rows at most 3 days old, 10 pages at the most: more than
+  1,000 new rows between two polls are not all told of.
+- **Nothing older is ever in a poll.** An old row comes up the list when a newer
+  one is deleted, and Zapier has not seen its `id`. Whoever sets a Zap up needs
+  examples of any age: that is `examples`, which must never be on for a poll.
 - **Rows made in the same instant** each have their own `id`, so each is told
   of. One that moves between two pages while they are read comes once.
 - **A row taken out of the trash** keeps its `id` and its time, so it is not
   new again.
+- **A row made in the minute before a Zap was turned on** starts it, since the
+  first poll did not have it yet.
 - **A row is told of from its second minute on**: one made in the app starts
   empty, and somebody is writing its name.
-- **Notes ready** reads the meetings of the last 30 days, 500 at the most, and
+- **Notes ready** reads the meetings made in the last 30 days, 500 at the most, and
   its `id` is the meeting's: notes written again start no second Zap. The notes
   are asked for when a Zap runs, not at every poll. The transcript is never
   read.
@@ -37,12 +41,14 @@ value that does not fit, and a field whose column is gone, are refused with the
 reason, never dropped. People, files and relations are left out: they are ids of
 things a Zap cannot open.
 
-## Actions are done once
+## Sending an action again
 
 A page is sent with an id of its own and a row with an `Idempotency-Key`, so
-sending again after no answer makes no second one. Two rows added at the same
-moment can clash (409 without a reason): that one is sent again with a new key,
-since the old one keeps its answer.
+sending again after no answer makes no second page, and hardly ever a second
+row: only when the row was saved and the edge failed before it could keep the
+answer. A clash (409 without a reason: two rows added at the same moment, or a
+page whose text could not be written) is sent again with a new key or id, since
+the old one keeps its answer.
 
 ## What it stands on
 

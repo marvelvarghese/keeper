@@ -85,14 +85,27 @@ export function outputFields(database: Database): Field[] {
 const YES = new Set(["true", "yes", "y", "on", "1"]);
 const NO = new Set(["false", "no", "n", "off", "0"]);
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** With its offset: without one, whose clock is meant would be a guess. */
+const INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /** An option by its id or, since a Zap often brings a word from elsewhere, its name. */
-function optionOf(property: Property, value: string): string {
+function findOption(property: Property, value: string): string | undefined {
   const options = property.config?.options ?? [];
   const wanted = value.trim().toLowerCase();
-  const found = options.find((o) => o.id === value) ?? options.find((o) => o.name.trim().toLowerCase() === wanted);
+  return (options.find((o) => o.id === value.trim()) ?? options.find((o) => o.name.trim().toLowerCase() === wanted))?.id;
+}
+
+function optionOf(property: Property, value: string): string {
+  const options = property.config?.options ?? [];
+  const found = findOption(property, value);
   if (!found) throw new KeeperProblem("refused", `"${property.name}" has no option "${value}". It has: ${options.map((o) => o.name).join(", ") || "none"}.`);
-  return found.id;
+  return found;
+}
+
+/** One value that is an option as it stands, commas and all, or several with commas between them. */
+function optionsOf(property: Property, value: string): string[] {
+  const whole = findOption(property, value);
+  return whole ? [whole] : value.split(",").filter((v) => v.trim() !== "").map((v) => optionOf(property, v));
 }
 
 function toValue(property: Property, raw: unknown): unknown {
@@ -111,17 +124,19 @@ function toValue(property: Property, raw: unknown): unknown {
       throw new KeeperProblem("refused", `"${property.name}" must be true or false, not "${text}".`);
     }
     case "date": {
-      const day = text.trim();
-      if (DAY_RE.test(day)) return { start: day };
-      const at = new Date(day);
-      if (Number.isNaN(at.getTime())) throw new KeeperProblem("refused", `"${property.name}" must be a date, not "${text}".`);
-      return { start: at.toISOString(), time: true };
+      const said = text.trim();
+      const at = new Date(said.replace(/([+-]\d{2})(\d{2})$/, (whole, h: string, m: string) => (INSTANT_RE.test(said) ? `${h}:${m}` : whole)));
+      const real = !Number.isNaN(at.getTime());
+      // 31 February rolls over to March in some engines.
+      if (DAY_RE.test(said) && real && at.toISOString().startsWith(said)) return { start: said };
+      if (INSTANT_RE.test(said) && real) return { start: at.toISOString(), time: true };
+      throw new KeeperProblem("refused", `"${property.name}" must be a date such as 2026-12-24, or a time such as 2026-12-24T09:00:00Z, not "${text}".`);
     }
     case "select":
     case "status":
       return optionOf(property, text);
     case "multi_select":
-      return [...new Set((Array.isArray(raw) ? raw.map(String) : text.split(",")).filter((v) => v.trim() !== "").map((v) => optionOf(property, v)))];
+      return [...new Set((Array.isArray(raw) ? raw.map(String) : [text]).flatMap((v) => optionsOf(property, v)))];
     default:
       return text;
   }
@@ -136,6 +151,8 @@ export function rowOf(database: Database, input: Readonly<Record<string, unknown
     if (!property || !(property.type in WRITABLE)) {
       throw new KeeperProblem("refused", `The database "${database.title}" has no column for one of this step's fields. Open the step and refresh its fields.`);
     }
+    // Blank is nothing to a column that is not text.
+    if (typeof raw === "string" && raw.trim() === "" && property.type !== "text") continue;
     values[key] = toValue(property, raw);
   }
   return { title: input[TITLE] === undefined || input[TITLE] === null ? "" : String(input[TITLE]), values };
@@ -156,8 +173,12 @@ export function readable(database: Database, values: Readonly<Record<string, unk
       out[property.id] = typeof value === "string" ? (names.get(value) ?? null) : null;
     } else if (property.type === "multi_select") {
       out[property.id] = Array.isArray(value) ? value.flatMap((id) => names.get(String(id)) ?? []) : [];
+    } else if (property.type === "checkbox") {
+      out[property.id] = value === true;
     } else {
-      out[property.id] = value;
+      // A formula or a rollup may give a date.
+      const date = value as { start?: unknown } | null;
+      out[property.id] = typeof date === "object" && typeof date?.start === "string" ? date.start : value;
     }
   }
   return out;

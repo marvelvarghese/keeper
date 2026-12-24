@@ -1,5 +1,5 @@
 // The two actions, and the lists a step picks from. An action that got no
-// answer is sent once more under the same id or key, so it is done once.
+// answer is sent again under the same id or key, so that it is not done twice.
 
 import { KeeperProblem, ask, call, dataOf, inWorkspace, pageLink, problemOf, type CallOptions, type HttpResponse, type Keeper, type Workspace } from "./client.js";
 import { getDatabase, readable, rowOf } from "./fields.js";
@@ -8,8 +8,8 @@ const TRIES = 4;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const wait = (keeper: Keeper, attempt: number) => (keeper.wait ?? pause)(250 * 2 ** attempt);
 
-/** Two rows added at the same moment: the API says "Try again", with no reason that would last. */
-function isBusy(response: HttpResponse): boolean {
+/** A clash with no reason that would last: two rows added at the same moment, or a page whose text could not be written, which leaves its id taken. */
+function isClash(response: HttpResponse): boolean {
   if (response.status !== 409) return false;
   try {
     return !(JSON.parse(response.text) as { error?: { details?: { reason?: unknown } } }).error?.details?.reason;
@@ -18,16 +18,16 @@ function isBusy(response: HttpResponse): boolean {
   }
 }
 
-/** Sends a write until it is answered. `options` makes the request of each go: after "Try again" a new key, since the old one keeps that answer. */
-async function write(keeper: Keeper, path: string, options: (busyBefore: number) => CallOptions): Promise<HttpResponse> {
-  let busy = 0;
+/** Sends a write until it is answered. `options` makes the request of each go: after a clash a new key or id, since the old one keeps that answer. */
+async function write(keeper: Keeper, path: string, options: (clashesBefore: number) => CallOptions): Promise<HttpResponse> {
+  let clashes = 0;
   for (let attempt = 0; ; attempt++) {
     const last = attempt === TRIES - 1;
     try {
-      const response = await ask(keeper, "POST", path, options(busy));
+      const response = await ask(keeper, "POST", path, options(clashes));
       if (response.status >= 500) throw problemOf(response);
-      if (!isBusy(response) || last) return response;
-      busy++;
+      if (!isClash(response) || last) return response;
+      clashes++;
     } catch (err) {
       if (last || !(err instanceof KeeperProblem)) throw err;
     }
@@ -50,9 +50,9 @@ interface PublicPage {
 
 /** "Create page". Without a parent it is a page of the workspace's own. */
 export async function createPage(keeper: Keeper, workspace: Workspace, input: { title: string; markdown?: string; parentId?: string }): Promise<MadePage> {
-  const id = `pg_${crypto.randomUUID().replace(/-/g, "")}`;
-  const body = { id, title: input.title, parentId: input.parentId || null, ...(input.markdown?.trim() ? { content: { markdown: input.markdown } } : {}) };
-  const { page } = dataOf<{ page: PublicPage }>(await write(keeper, inWorkspace(workspace, "/pages"), () => ({ body })));
+  const ids = Array.from({ length: TRIES }, () => `pg_${crypto.randomUUID().replace(/-/g, "")}`);
+  const body = { title: input.title, parentId: input.parentId || null, ...(input.markdown?.trim() ? { content: { markdown: input.markdown } } : {}) };
+  const { page } = dataOf<{ page: PublicPage }>(await write(keeper, inWorkspace(workspace, "/pages"), (clashes) => ({ body: { ...body, id: ids[clashes] } })));
   return { id: page.id, title: page.title, link: pageLink(keeper, workspace, page.id), created_at: page.createdAt };
 }
 
@@ -62,7 +62,7 @@ export async function addRow(keeper: Keeper, workspace: Workspace, databaseId: s
   const body = rowOf(database, fields);
   const key = crypto.randomUUID();
   const path = inWorkspace(workspace, `/databases/${encodeURIComponent(databaseId)}/rows`);
-  const { page } = dataOf<{ page: PublicPage }>(await write(keeper, path, (busy) => ({ body, idempotencyKey: `${key}-${busy}` })));
+  const { page } = dataOf<{ page: PublicPage }>(await write(keeper, path, (clashes) => ({ body, idempotencyKey: `${key}-${clashes}` })));
   return { ...readable(database, body.values), id: page.id, title: page.title, link: pageLink(keeper, workspace, page.id), created_at: page.createdAt };
 }
 

@@ -49,7 +49,8 @@ const problem = async (work: Promise<unknown>): Promise<KeeperProblem> => {
   expect(caught).toBeInstanceOf(KeeperProblem);
   return caught as KeeperProblem;
 };
-const later = (ms = 2 * ROW_SETTLES_MS) => new Date(Date.now() + ms);
+const later = (ms = 2 * ROW_SETTLES_MS) => ({ now: new Date(Date.now() + ms) });
+const DAY = 86_400_000;
 
 /** A database with a column of every kind a Zap can write, and one it cannot. */
 async function leads(): Promise<{ id: string; prop: Record<string, string> }> {
@@ -57,7 +58,7 @@ async function leads(): Promise<{ id: string; prop: Record<string, string> }> {
   const prop: Record<string, string> = {};
   for (const [name, type, config] of [
     ["Note", "text"], ["Amount", "number"], ["Source", "select", { options: [{ name: "Web" }, { name: "Fair" }] }],
-    ["Tags", "multi_select", { options: [{ name: "Hot" }, { name: "New" }] }], ["Due", "date"], ["Paid", "checkbox"], ["Site", "url"], ["Mail", "email"], ["Phone", "phone"], ["Owner", "person"],
+    ["Tags", "multi_select", { options: [{ name: "Hot" }, { name: "New" }, { name: "Sales, EU" }] }], ["Due", "date"], ["Paid", "checkbox"], ["Site", "url"], ["Mail", "email"], ["Phone", "phone"], ["Owner", "person"],
   ] as const) {
     prop[name] = (await ok("POST", `/databases/${id}/properties`, { name, type, ...(config ? { config } : {}) })).property.id;
   }
@@ -107,7 +108,7 @@ describe("New row in a database", () => {
   it("waits a minute for a row somebody is still writing", async () => {
     const { id } = await leads();
     await addAs(id, "");
-    expect(await newRows(reads(), HERE, id, new Date(Date.now() + ROW_SETTLES_MS / 2))).toEqual([]);
+    expect(await newRows(reads(), HERE, id, later(ROW_SETTLES_MS / 2))).toEqual([]);
     expect(await newRows(reads(), HERE, id, later())).toHaveLength(1);
   });
 
@@ -129,6 +130,18 @@ describe("New row in a database", () => {
     expect((await newRows(reads(), HERE, id, later())).map((r) => [r.id, r.created_at])).toEqual(before.map((r) => [r.id, r.created_at]));
   });
 
+  it("never tells of an old row that a deletion brought into the list, and shows old ones as examples", async () => {
+    const { id } = await leads();
+    const old = await addAs(id, "old");
+    const recent = await addAs(id, "recent");
+    age(old, 5 * DAY);
+    age(recent, DAY);
+    expect((await newRows(reads(), HERE, id)).map((r) => r.id)).toEqual([recent]);
+    await ok("DELETE", `/pages/${recent}`);
+    expect(await newRows(reads(), HERE, id)).toEqual([]);
+    expect((await newRows(reads(), HERE, id, { examples: true })).map((r) => r.id)).toEqual([old]);
+  });
+
   it("reads on past one page while the rows are recent, newest first, and stops at older ones", async () => {
     const page = (from: number, daysAgo: number, next: string | null) =>
       answer(200, { data: { rows: Array.from({ length: 100 }, (_, i) => ({ id: `pg_${from + i}`, title: "r", createdAt: new Date(Date.now() - daysAgo * 86_400_000 - 120_000).toISOString(), values: {} })), nextCursor: next } });
@@ -138,7 +151,8 @@ describe("New row in a database", () => {
     let read = 0;
     first = (r) => (r.url.endsWith("/query") ? list[read++]! : null);
     const got = await newRows(reads(), HERE, id);
-    expect([read, got.length, new Set(got.map((r) => r.id)).size]).toEqual([3, 299, 299]);
+    // The third page is read, and its rows are too old.
+    expect([read, got.length, new Set(got.map((r) => r.id)).size]).toEqual([3, 199, 199]);
     expect(got[0]!.id).toBe("pg_0");
   });
 
@@ -171,12 +185,27 @@ describe("Add row", () => {
   });
 
   it.each([
-    ["Amount", "a lot", "must be a number"], ["Source", "Radio", "It has: Web, Fair"], ["Due", "soon", "must be a date"], ["Paid", "maybe", "must be true or false"],
+    ["Amount", "a lot", "must be a number"], ["Source", "Radio", "It has: Web, Fair"], ["Due", "soon", "must be a date"], ["Due", "5", "must be a date"], ["Due", "03/04/2026", "must be a date"],
+    ["Due", "2026-12-24T09:00:00", "must be a date"], ["Due", "2026-02-31", "must be a date"], ["Paid", "maybe", "must be true or false"],
   ])("says what is wrong with %s, and adds nothing", async (name, value, says) => {
     const { id, prop } = await leads();
     const caught = await problem(addRow(writes(), HERE, id, { title: "x", [prop[name]!]: value }));
     expect([caught.kind, caught.message.includes(name), caught.message.includes(says)]).toEqual(["refused", true, true]);
     expect(await newRows(reads(), HERE, id, later())).toEqual([]);
+  });
+
+  it("takes a time with its offset, blank for nothing, no and 0 as they are, and an option with a comma in it", async () => {
+    const { id, prop } = await leads();
+    const add = async (values: Record<string, unknown>) => {
+      const { id: made } = await addRow(writes(), HERE, id, values);
+      return (await newRows(reads(), HERE, id, later())).find((r) => r.id === made)!;
+    };
+    expect(await add({ [prop.Due!]: "2026-12-24T09:00:00+0530", [prop.Amount!]: 0, [prop.Paid!]: false, [prop.Tags!]: "sales, eu" })).toMatchObject({
+      [prop.Due!]: "2026-12-24T03:30:00.000Z", [prop.Amount!]: 0, [prop.Paid!]: false, [prop.Tags!]: ["Sales, EU"],
+    });
+    expect(await add({ [prop.Due!]: " ", [prop.Amount!]: " ", [prop.Tags!]: ["Hot, New", "Sales, EU"] })).toMatchObject({
+      [prop.Due!]: null, [prop.Amount!]: null, [prop.Paid!]: false, [prop.Tags!]: ["Hot", "New", "Sales, EU"],
+    });
   });
 
   it("refuses a field whose column is gone, rather than drop it", async () => {
@@ -240,6 +269,18 @@ describe("Create page", () => {
   });
 });
 
+describe("Create page, when its text could not be written the first time", () => {
+  it("makes it under another id, since the first is taken", async () => {
+    const ids = () => sent.map((r) => (JSON.parse(r.body!) as { id: string }).id);
+    const taken = answer(409, { error: { code: "conflict", message: "This page id is already in use", details: {} } });
+    const answers = [answer(503, "x"), taken];
+    first = () => answers.shift() ?? null;
+    const made = await createPage(writes(), HERE, { title: "Once more", markdown: "- a" });
+    expect([ids()[0] === ids()[1], ids()[1] === ids()[2], ids()[2] === made.id]).toEqual([true, false, true]);
+    expect((await ok("GET", "/pages?q=Once")).pages).toHaveLength(1);
+  });
+});
+
 describe("choosing a place", () => {
   it("lists databases and pages apart, only those the key may open", async () => {
     const { id } = await leads();
@@ -259,6 +300,12 @@ describe("choosing a place", () => {
 });
 
 describe("Meeting notes ready", () => {
+  it("leaves out meetings older than 30 days, but for examples", async () => {
+    first = list(meeting("a", "2026-12-24T10:00:00.000Z", new Date(Date.now() - 31 * DAY).toISOString()));
+    expect(await notesReady(reads(), HERE)).toEqual([]);
+    expect(await notesReady(reads(), HERE, null, { examples: true })).toHaveLength(1);
+  });
+
   const meeting = (id: string, notesAt: string | null, createdAt = new Date().toISOString()) => ({ id, pageId: `pg_${id}`, title: `M ${id}`, startedAt: null, createdAt, notesAt });
   const list = (...meetings: unknown[]) => () => answer(200, { data: { meetings, nextCursor: null } });
 
