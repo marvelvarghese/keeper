@@ -63,7 +63,8 @@ cloud link → `orun workspace use` selection.
    state, no cloud-vendor state buckets.
 4. **The convergence run is the deployment.** A green run means every
    planned lane applied. Failed lanes are retried with
-   `gh run rerun --failed` (the bootstrap flows automate 3 resumes).
+   `gh run rerun --failed` (the bootstrap flows automate 3 resumes), unless a
+   newer run of `main` exists: then bump the failed components' redeploy marker.
 
 Caveats that matter:
 
@@ -111,7 +112,7 @@ orun integrations list --org <ws> --json && orun cloud check --org <ws>
 
 | task | how |
 |---|---|
-| deploy a change | merge to `main`; watch the run; failed lanes → `gh run rerun --failed` |
+| deploy a change | merge to `main`; watch the run; failed lanes → `gh run rerun --failed`, while it is `main`'s newest run |
 | deploy by hand | Orunbase's Deploy button, or `gh workflow run ci.yml --ref main -f environment=<env> [-f component=<a,b>]` — the named components (blank: every one) run in that environment as a merge runs them; started off `main` it is refused |
 | redeploy a component / redo a failed phase | a convergence that failed AFTER its PR merged leaves every file in place, so a plain re-run has nothing to land. Re-run the phase (`--phase <name>`, or `--redo <name>` under `--resume`, or the console's Retry): its `retouch` hook rewrites `# orun: redeploy <phase> <stamp>` as the last line of each affected `component.yaml`, the landing has a diff, and `plan --changed` redeploys exactly those components. The line is a deploy trigger, not state — nothing reads it back, and editing it by hand redeploys one component |
 | re-verify live state + refresh docs | run the docs flow (below); idempotent |

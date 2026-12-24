@@ -37,13 +37,19 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Deploy {0} →
 
 # PR runs share a group per ref and superseded runs are cancelled (each
 # push re-plans anyway), which stops stale fan-outs from starving the
-# runner pool. Main pushes get a unique group each: convergence runs plan
-# --changed per commit, and GitHub replaces *pending* runs in a shared
-# group even with cancel-in-progress false — a superseded main run's
-# components would silently never converge.
+# runner pool.
+#
+# MAIN'S RUNS GO ONE AT A TIME, in the order they came, manual ones included
+# (KR-26): a run deploys what its own commit changed, so two at once could
+# leave the older commit's Worker live. `queue: max` keeps up to 100 waiting.
+# The default keeps one and cancels the rest, whose components would silently
+# never converge. None is cancelled once it runs, and one that fails does not
+# hold back the next. GitHub refuses `queue: max` with cancel-in-progress true,
+# so both hang on the same condition.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
 
 permissions:
   contents: read
@@ -56,6 +62,8 @@ permissions:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    # It deploys nothing, and takes a minute.
+    timeout-minutes: 20
     outputs:
       lane-matrix: ${{ steps.matrix.outputs.lane-matrix }}
     steps:
@@ -155,6 +163,10 @@ jobs:
   run:
     needs: plan
     runs-on: ubuntu-latest
+    # A lane that hangs would hold every deploy behind it. The slowest so far
+    # took 31 minutes, waiting for other lanes included, and a migration takes
+    # a few, so this ends only what is stuck.
+    timeout-minutes: 90
     # A BOOTSTRAP LANDING IS CHECKED BY `plan` ALONE. Every phase of the
     # baseline bootstrap lands on a branch named for its task — the provenance
     # pen's `orun/<KEY>-<slug>`, and the bootstrap's tasks are all `BASE-n` —

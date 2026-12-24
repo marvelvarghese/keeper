@@ -9,7 +9,7 @@ import { route } from "@pages-worker/router";
 import { purgeExpiredTrash } from "@pages-worker/trash/purge";
 import { isUnnamed } from "@pages-worker/unnamed-events";
 import { createSqlExecutor } from "@saas/db/d1";
-import { AGENT, BUILDER, ORG_A, ORG_A_PUBLIC, OUTSIDER, OWNER, OWNER_KEY, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
+import { AGENT, BUILDER, ORG_A, ORG_A_PUBLIC, ORG_B, OUTSIDER, OWNER, OWNER_KEY, VIEWER, createWorld, pageUuid, type Actor, type World } from "./harness.js";
 
 let world: World;
 let rechecks: string[];
@@ -518,6 +518,15 @@ describe("the rooms of a teamspace's pages check again", () => {
     expect(rechecks).toEqual([]);
     expect((await tell("membership-worker", { orgId: ORG_A, projectIds: [], left: `usr_${"9".repeat(32)}` })).status).toBe(200);
     expect(rechecks.sort()).toEqual([a, loose].sort());
+
+    // KR-25: pages that were shared with their email, and what is under them.
+    const child = await page("Child", { parentId: loose });
+    rechecks = [];
+    expect((await tell("membership-worker", { orgId: ORG_A, projectIds: [], pageIds: [loose] })).status).toBe(422);
+    expect((await tell("membership-worker", { orgId: ORG_B, projectIds: [], pageIds: [pageUuid(loose)] })).status).toBe(200);
+    expect(rechecks).toEqual([]);
+    expect((await tell("membership-worker", { orgId: ORG_A, projectIds: [], pageIds: [pageUuid(loose)] })).status).toBe(200);
+    expect(rechecks.sort()).toEqual([loose, child].sort());
   });
 });
 
