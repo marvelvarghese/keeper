@@ -3,6 +3,9 @@
 // for an agent acting for them, in every form of the list. Nothing in an
 // answer, its cursor included, says that a hidden meeting exists.
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ListMeetingsResponse, PublicMeeting } from "@saas/contracts/meetings";
 import { route as pagesRoute } from "@pages-worker/router";
 import { BUILDER, createWorld, ORG_A, OWNER, uuidOf, type Actor, type World } from "./harness.js";
@@ -341,4 +344,30 @@ it("loses no open meeting when the rounds run out: the cursor is still the last 
     requests += 1;
   } while (cursor);
   expect([ids.length, new Set(ids).size, requests]).toEqual([101, 101, 2]);
+});
+
+/** KR-29: the fields the public API's document says every meeting has, and those of an object in it. */
+function promised(name: string): string[] {
+  const file = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", "apps/api-edge/src/generated/openapi.json");
+  type Schema = { required?: string[]; properties?: Record<string, Schema> };
+  const schema = (JSON.parse(readFileSync(file, "utf8")) as { components: { schemas: Record<string, Schema> } }).components.schemas[name]!;
+  return schema.required!.flatMap((key) => [key, ...(schema.properties![key]!.required ?? []).map((inner) => `${key}.${inner}`)]);
+}
+const has = (item: unknown, path: string): boolean => {
+  let at = item;
+  for (const key of path.split(".")) {
+    if (!at || typeof at !== "object" || !(key in at)) return false;
+    at = (at as Record<string, unknown>)[key];
+  }
+  return true;
+};
+
+test("a member gets every field the public API's document promises (KR-29)", async () => {
+  await meeting("Weekly");
+  const res = await world.call("GET", "/meetings", { actor: BUILDER });
+  expect(res.status).toBe(200);
+  expect(res.body.data).toHaveProperty("nextCursor", null);
+  expect(res.body.data.meetings).toHaveLength(1);
+  expect(promised("Meeting")).toContain("page.teamspaceId");
+  expect(promised("Meeting").filter((path) => !has(res.body.data.meetings[0], path))).toEqual([]);
 });

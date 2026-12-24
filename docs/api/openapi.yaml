@@ -29,6 +29,8 @@ tags:
   - name: Comments
   - name: Files
   - name: Search
+  - name: Meetings
+  - name: Teamspaces
   - name: Members
   - name: Webhooks
 paths:
@@ -964,6 +966,65 @@ paths:
                       nextCursor: { type: [string, "null"] }
         "422": { $ref: "#/components/responses/Invalid" }
 
+  /v1/organizations/{org}/meetings:
+    parameters: [{ $ref: "#/components/parameters/org" }]
+    get:
+      tags: [Meetings]
+      operationId: listMeetings
+      summary: List meetings
+      description: |
+        The meetings whose page the caller can open, last made first. A page of the
+        list may hold fewer than `limit`, or none, with more to come: read on while
+        `nextCursor` is not null. A meeting's notes are its page's content.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: "With `to`: only meetings that happened from then on. At most 31 days before `to`." }
+        - { name: to, in: query, schema: { type: string, format: date-time }, description: "With `from`: only meetings that happened before then." }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/cursor" }
+      responses:
+        "200":
+          description: The meetings. `nextCursor` is in `data`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [meetings, nextCursor]
+                    properties:
+                      meetings: { type: array, items: { $ref: "#/components/schemas/Meeting" } }
+                      nextCursor: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /v1/organizations/{org}/teamspaces:
+    parameters: [{ $ref: "#/components/parameters/org" }]
+    get:
+      tags: [Teamspaces]
+      operationId: listTeamspaces
+      summary: List teamspaces
+      description: |
+        Those that are open or closed, and the private ones the caller is in. An
+        archived one only with `archived=1`, for its people and who manages them all.
+      parameters:
+        - { name: archived, in: query, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: The teamspaces, all of them at once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [teamspaces]
+                    properties: { teamspaces: { type: array, items: { $ref: "#/components/schemas/Teamspace" } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/organizations/{org}/members:
     parameters: [{ $ref: "#/components/parameters/org" }]
     get:
@@ -1188,6 +1249,38 @@ components:
         updatedAt: { type: string, format: date-time }
         trashedAt: { type: [string, "null"], format: date-time }
         hasChildren: { type: boolean }
+    Meeting:
+      type: object
+      required: [id, pageId, title, state, startedAt, endedAt, notesAt, createdAt, updatedAt, page]
+      properties:
+        id: { type: string }
+        pageId: { type: string, description: The page that holds its notes. }
+        title: { type: string }
+        state: { type: string, enum: [idle, recording, transcribing, ready, failed] }
+        startedAt: { type: [string, "null"], format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        notesAt: { type: [string, "null"], format: date-time, description: When its notes were last written from the transcript; null while it has none. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        page:
+          type: object
+          description: Where the page is.
+          required: [parentId, teamspaceId]
+          properties:
+            parentId: { type: [string, "null"] }
+            teamspaceId: { type: [string, "null"] }
+    Teamspace:
+      type: object
+      required: [id, name, icon, access, createdAt, archivedAt, joined, level]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        icon: { type: [string, "null"] }
+        access: { type: string, enum: [open, closed, private] }
+        createdAt: { type: string, format: date-time }
+        archivedAt: { type: [string, "null"], format: date-time }
+        joined: { type: boolean, description: The caller is one of its people. }
+        level: { type: string, enum: [none, view, edit, full], description: The caller's access to its pages before anything is shared with them. }
     PropertyType:
       type: string
       enum: [text, number, select, multi_select, status, date, person, checkbox, url, email, phone, files, created_time, created_by, last_edited_time, relation, rollup, formula]

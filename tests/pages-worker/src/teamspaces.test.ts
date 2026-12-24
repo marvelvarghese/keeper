@@ -3,6 +3,9 @@
 // tree, search, moves between sections, and the ways a private teamspace
 // could leak to someone who is not in it.
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { keyBetween } from "@pages-worker/positions";
 import { decideAccess, sectionBase, type Level, type WorkspaceAccess } from "@pages-worker/access";
 import { route } from "@pages-worker/router";
@@ -759,4 +762,27 @@ describe("the order of teamspaces (KR-20)", () => {
     await world.call("POST", `/teamspaces/${old}/archive`);
     expect((await listed()).map((t) => t.position)).toEqual(["a0", "a1"]);
   });
+});
+
+/** KR-29: the fields the public API's document says every teamspace has, and those of an object in it. */
+function promised(name: string): string[] {
+  const file = resolve(dirname(fileURLToPath(import.meta.url)), "../../..", "apps/api-edge/src/generated/openapi.json");
+  type Schema = { required?: string[]; properties?: Record<string, Schema> };
+  const schema = (JSON.parse(readFileSync(file, "utf8")) as { components: { schemas: Record<string, Schema> } }).components.schemas[name]!;
+  return schema.required!.flatMap((key) => [key, ...(schema.properties![key]!.required ?? []).map((inner) => `${key}.${inner}`)]);
+}
+const has = (item: unknown, path: string): boolean => {
+  let at = item;
+  for (const key of path.split(".")) {
+    if (!at || typeof at !== "object" || !(key in at)) return false;
+    at = (at as Record<string, unknown>)[key];
+  }
+  return true;
+};
+
+test("a key gets every field the public API's document promises (KR-29)", async () => {
+  await teamspace("Sales", "open");
+  const res = await world.call("GET", "/teamspaces", { actor: AGENT });
+  expect([res.status, res.body.data.teamspaces.length]).toEqual([200, 1]);
+  expect(promised("Teamspace").filter((path) => !has(res.body.data.teamspaces[0], path))).toEqual([]);
 });
