@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KX1 — the follow-up | KX-1, KX-2 and KX-4 live; KX-3 live and switched off | #237, #243, #261, #267 |
 | KX2 — it files and posts itself | KX-5 and KX-6 live | #263, #266, #268 |
-| KX3 — other tools | KX-7: the triggers and actions are built, without the app on Zapier's platform; KX-8 not started | |
+| KX3 — other tools | KX-7: the triggers and actions are built, without the app on Zapier's platform; KX-8 not started | #278 |
 
 Parity row 51 is not ticked: attendees can be shared with, but nothing can be sent
 from Keeper until KX-3 is switched on.
