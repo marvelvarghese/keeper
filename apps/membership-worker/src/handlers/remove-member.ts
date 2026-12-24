@@ -289,8 +289,8 @@ export async function removeFromOrganization(
   if (!left.ok) return { error: "internal" };
   if (left.value.kind === "last_owner") return { error: "last_owner" };
   if (left.value.kind === "not_a_member") return { error: "removed", since: left.value.since };
-  const { was, since } = left.value;
+  const { was, since, closedPages } = left.value;
   const projects = [...was.roles.flatMap((r) => (r.scopeKind === "project" && r.scopeRef ? [r.scopeRef] : [])), ...was.projectRoles.map((r) => r.projectId)];
-  await recheckTeamspaces(env, requestId, orgUuid, [...new Set(projects)], was.groups.map((g) => g.id), subjectId.startsWith("usr_") ? subjectId : undefined);
+  await recheckTeamspaces(env, requestId, orgUuid, [...new Set(projects)], was.groups.map((g) => g.id), subjectId.startsWith("usr_") ? subjectId : undefined, closedPages);
   return { was, since, teamspacesWithoutOwner: was.ownerless.map(projectPublicId) };
 }

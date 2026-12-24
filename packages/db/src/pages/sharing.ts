@@ -92,7 +92,7 @@ export interface SharingRepository {
   /** Live pages holding a grant whose principal is one of `principals`, in this org or (orgId null) any. */
   grantedPages(orgId: string | null, principals: string[], limit: number): Promise<PagesResult<SharedPage[]>>;
   /** KT-4: the live pages shared with any of these principals and the ones under them, last edited first. */
-  pagesUnderGrants(orgId: string, principals: readonly string[], limit: number): Promise<PagesResult<string[]>>;
+  pagesUnderGrants(orgId: string, principals: readonly string[], limit: number, pageIds?: readonly string[]): Promise<PagesResult<string[]>>;
   /** The workspace's guests: each `email:` principal with how many pages it holds. */
   guests(orgId: string): Promise<PagesResult<GuestSummary[]>>;
   /** Deletes every grant of one guest email in the workspace; answers how many. */
@@ -323,18 +323,20 @@ export function createSharingRepository(executor: SqlExecutor): SharingRepositor
       }
     },
 
-    async pagesUnderGrants(orgId, principals, limit) {
-      if (principals.length === 0) return { ok: true, value: [] };
+    async pagesUnderGrants(orgId, principals, limit, pageIds = []) {
+      if (principals.length === 0 && pageIds.length === 0) return { ok: true, value: [] };
       try {
         const result = await executor.execute<Row>(
           `WITH RECURSIVE sub(id) AS (
              SELECT page_id FROM kp_page_grants WHERE org_id = $1 AND principal IN (SELECT value FROM json_each($2))
              UNION
+             SELECT value FROM json_each($4)
+             UNION
              SELECT p.id FROM kp_pages p JOIN sub ON p.parent_id = sub.id WHERE p.org_id = $1
            )
            SELECT p.id FROM kp_pages p JOIN sub ON sub.id = p.id WHERE p.org_id = $1 AND p.trashed_at IS NULL
             ORDER BY p.updated_at DESC, p.id LIMIT $3`,
-          [orgId, JSON.stringify(principals), limit],
+          [orgId, JSON.stringify(principals), limit, JSON.stringify(pageIds)],
         );
         return { ok: true, value: result.rows.map((r) => String(r.id)) };
       } catch {

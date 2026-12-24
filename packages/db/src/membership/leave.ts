@@ -39,8 +39,8 @@ export interface LeavingKey {
   projectId: string | null;
 }
 
-/** `since` marks the removal: it stays the same until they are let in again. */
-export type LeaveOutcome = { kind: "left"; was: Leaving; since: string } | { kind: "last_owner" } | { kind: "not_a_member"; since: string };
+/** `since` marks the removal: it stays the same until they are let in again. `closedPages` were shared with their email. */
+export type LeaveOutcome = { kind: "left"; was: Leaving; since: string; closedPages: string[] } | { kind: "last_owner" } | { kind: "not_a_member"; since: string };
 
 export interface LeaveInput {
   orgId: Uuid;
@@ -222,7 +222,8 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
         ? [
             {
               text: `DELETE FROM kp_page_grants WHERE org_id = $1 AND principal = ${byEmail(2)}
-                      AND EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $1 AND subject_id = $3 AND status = 'removed' AND updated_at = $4)`,
+                      AND EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $1 AND subject_id = $3 AND status = 'removed' AND updated_at = $4)
+                      RETURNING page_id`,
               params: [...maker, subjectId, at],
             },
           ]
@@ -246,7 +247,7 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
     }
     if (beaten) return "changed";
     if (!active) return { ok: true, value: { kind: "not_a_member", since } };
-    return { ok: true, value: { kind: "left", was, since } };
+    return { ok: true, value: { kind: "left", was, since, closedPages: ((results.at(-2)?.rows ?? []) as Row[]).map((r) => String(r.page_id)) } };
   } catch (err) {
     console.error("[membership] Failed to remove a member", { name: typeof (err as { name?: unknown })?.name === "string" ? (err as Error).name : undefined });
     return { ok: false, error: { kind: "internal", message: "Failed to remove the member" } };

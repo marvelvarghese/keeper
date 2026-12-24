@@ -60,6 +60,30 @@ it.each([
   expect(shares(OTHER_ORG)).toEqual([`email:${EMAIL}`]);
 });
 
+it("asks the open rooms of those pages to check again", async () => {
+  const asked: Array<Record<string, unknown>> = [];
+  world.env.PAGES_WORKER = {
+    fetch: async (_url: string, init: RequestInit) => {
+      asked.push(JSON.parse(String(init.body)));
+      return Response.json({ data: { ok: true } });
+    },
+  } as unknown as Fetcher;
+  for (let i = 0; i < 120; i++) share(`email:${EMAIL}`);
+  expect((await remove(ADMIN, BUILDER)).status).toBe(200);
+  expect(asked.map((body) => (body.pageIds as string[]).length)).toEqual([100, 20]);
+  expect(asked.map((body) => body.left)).toEqual([BUILDER, undefined]);
+});
+
+it("changes nothing about a page's public link or restriction", async () => {
+  share(`email:${EMAIL}`);
+  world.rows(`INSERT INTO kp_public_links (page_id, org_id, slug, created_by, created_at) VALUES ('page-1', ?, 'aaaaaaaaaaaaaaaaaaaaaa', ?, '2026-01-01')`, ORG, BUILDER);
+  world.rows(`INSERT INTO kp_page_restrictions (page_id, org_id, created_by, created_at) VALUES ('page-1', ?, ?, '2026-01-01')`, ORG, BUILDER);
+  const before = ["kp_public_links", "kp_page_restrictions"].map((table) => world.rows(`SELECT * FROM ${table}`));
+  expect((await remove(ADMIN, BUILDER)).status).toBe(200);
+  expect(shares()).toEqual([]);
+  expect(["kp_public_links", "kp_page_restrictions"].map((table) => world.rows(`SELECT * FROM ${table}`))).toEqual(before);
+});
+
 it("closes them when an owner leaves", async () => {
   account(OWNER, "owner@example.com");
   share("email:owner@example.com");
@@ -75,8 +99,10 @@ it("says in the audit log how many, and nothing of them when there are none", as
   const [first, second] = audit();
   expect(first).toMatch(/; 2 pages shared with their email closed to them$/);
   expect(second).toMatch(/removed from organization$/);
-  // The entry names no address.
-  expect(JSON.stringify(world.rows(`SELECT * FROM events_event_log`))).not.toContain(EMAIL);
+  const removals = world.rows(`SELECT payload FROM events_event_log WHERE type = 'membership.removed'`).map((r) => JSON.parse(String(r.payload)).emailSharesEnded);
+  expect(removals.sort()).toEqual([0, 2]);
+  // The entries name no address.
+  for (const table of ["events_event_log", "events_audit_entries"]) expect(JSON.stringify(world.rows(`SELECT * FROM ${table}`)).toLowerCase()).not.toContain(EMAIL);
 });
 
 it("leaves a share made after the removal, also when the directory says it again", async () => {
@@ -104,7 +130,7 @@ it("leaves the share to the removal that came first, when two come together", as
   share(`email:${EMAIL}`);
   const batch = world.env.PLATFORM_DB!.batch.bind(world.env.PLATFORM_DB);
   let calls = 0;
-  // Between this removal's read and its write, another one takes them out and somebody shares a page anew.
+  // Another removal takes them out between this one's read and its write, and the page is shared anew by then.
   world.env.PLATFORM_DB!.batch = (async (statements: never) => {
     const done = await batch(statements);
     if (++calls === 1) {
