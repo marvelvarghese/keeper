@@ -124,6 +124,8 @@ export const qk = {
   landedMeetings: (orgId: string) => ["meetings", orgId, "landed"] as const,
   /** KG-24: the member's events of one week (`from` as ISO). */
   calendarWeek: (orgId: string, from: string) => ["calendar", orgId, "week", from] as const,
+  /** KX-3: the member's own mail, to send with. */
+  mailAccounts: (orgId: string) => ["mail", orgId, "accounts"] as const,
   /** KG-15: the member's own calendar connections. */
   calendarAccounts: (orgId: string) => ["calendar", orgId, "accounts"] as const,
   /** KG-15: the member's events of one day (`YYYY-MM-DD`, local). */

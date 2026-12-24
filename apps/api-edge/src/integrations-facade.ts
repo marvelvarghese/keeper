@@ -1,4 +1,5 @@
 import { CALENDAR_PROVIDERS, calendarCallbackPath } from "@saas/contracts/calendar";
+import { MAIL_PROVIDERS, mailCallbackPath } from "@saas/contracts/mail";
 import type { Env } from "./env.js";
 import { errorResponse } from "./http.js";
 import { replayOrExecute } from "./idempotency.js";
@@ -32,6 +33,8 @@ const GITHUB_WEBHOOK_PATH = "/ingress/github/webhook";
 // single-use state integrations-worker made. Same posture as the GitHub
 // setup callback: GET only, rate-limited, no bearer, verified downstream.
 const CALENDAR_CALLBACK_PATHS: readonly string[] = CALENDAR_PROVIDERS.map(calendarCallbackPath);
+// The same for the member's mail (keeper-followup KX-3).
+const MAIL_CALLBACK_PATHS: readonly string[] = MAIL_PROVIDERS.map(mailCallbackPath);
 
 const FORWARDED_WEBHOOK_HEADERS = [
   "content-type",
@@ -55,7 +58,8 @@ export function isIntegrationsIngressRoute(pathname: string): boolean {
   return (
     pathname === GITHUB_SETUP_PATH ||
     pathname === GITHUB_WEBHOOK_PATH ||
-    CALENDAR_CALLBACK_PATHS.includes(pathname)
+    CALENDAR_CALLBACK_PATHS.includes(pathname) ||
+    MAIL_CALLBACK_PATHS.includes(pathname)
   );
 }
 

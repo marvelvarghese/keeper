@@ -28,6 +28,7 @@ spec:
     # nothing, so nothing on one waits.
     - component: pages-worker
     - component: membership-worker
+    - component: integrations-worker
     # Its tables come from migration 230_meetings_core, which db-migrate
     # applies on the same merge. Enforced, as for pages-worker: #203's code was
     # live on prod before its migration had run (KE-7).

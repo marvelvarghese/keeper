@@ -52,6 +52,7 @@ describe("query cache keys (qk)", () => {
       "knowledge",
       "landedMeetings",
       "library",
+      "mailAccounts",
       "mayMakeTeamspaces",
       "meetingBrief",
       "meetingByCalendarEvent",

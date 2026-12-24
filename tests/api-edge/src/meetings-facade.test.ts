@@ -204,6 +204,9 @@ describe("isMeetingsRoute", () => {
     // KX-2
     `${BASE}/follow-ups`,
     `${BASE}/follow-ups/${FOLLOW_UP}`,
+    // KX-3
+    `${BASE}/follow-ups/${FOLLOW_UP}/send`,
+    `${BASE}/follow-ups/${FOLLOW_UP}/settle`,
   ])("matches %s", (path) => {
     expect(isMeetingsRoute(path)).toBe(true);
   });
@@ -236,7 +239,8 @@ describe("isMeetingsRoute", () => {
     `${BASE}/todos/x/y`,
     `${BASE}/day/x`,
     `${BASE}/meeting-questions/x`,
-    `${BASE}/follow-ups/${FOLLOW_UP}/send`,
+    `${BASE}/follow-ups/${FOLLOW_UP}/send/x`,
+    `${BASE}/follow-ups/${FOLLOW_UP}/sent`,
     `${BASE}/meeting-templatesx`,
     `/v1/meeting-templates`,
     `/v1/meetings`,
@@ -310,6 +314,9 @@ const ROUTE_CASES = [
   { name: "write a follow-up", method: "POST", path: `${BASE}/follow-ups`, body: JSON.stringify({ pageId: "pg_1" }) },
   { name: "change a follow-up", method: "PATCH", path: `${BASE}/follow-ups/${FOLLOW_UP}`, body: JSON.stringify({ subject: "Hi" }) },
   { name: "delete a follow-up", method: "DELETE", path: `${BASE}/follow-ups/${FOLLOW_UP}` },
+  // KX-3.
+  { name: "send a follow-up", method: "POST", path: `${BASE}/follow-ups/${FOLLOW_UP}/send`, body: JSON.stringify({ provider: "google" }) },
+  { name: "settle a follow-up", method: "POST", path: `${BASE}/follow-ups/${FOLLOW_UP}/settle`, body: JSON.stringify({ sent: true }) },
 ] as const;
 
 describe("handleMeetingsRoute forwarding", () => {

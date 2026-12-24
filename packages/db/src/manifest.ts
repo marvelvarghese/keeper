@@ -760,6 +760,24 @@ export const manifest: MigrationManifest = {
         "Which Slack channel the meeting notes of a teamspace or of a member's recurring meeting are posted to (kx_note_rules), and each post (kx_note_posts) (keeper-followup KX-6)",
     },
     {
+      id: "850_meetings_follow_up_sending",
+      context: "meetings",
+      path: "850_meetings_follow_up_sending/up.sql",
+      checksum:
+        "f435b10662abc413411a4d39d7c4a69adbbe170463f74a585a1db989b4bd5566",
+      description:
+        "A follow-up's sending: when, from which of the member's addresses, and what became of it (kx_drafts) (keeper-followup KX-3)",
+    },
+    {
+      id: "860_integrations_mail_accounts",
+      context: "integrations",
+      path: "860_integrations_mail_accounts/up.sql",
+      checksum:
+        "5d4cd18b5894190ff9840616e3191b685cec8b0d168faffbcbf442234afac20c",
+      description:
+        "A member's own Gmail or Outlook, to send with and not to read (integrations_mail_accounts) (keeper-followup KX-3)",
+    },
+    {
       id: "870_meetings_snapshots",
       context: "meetings",
       path: "870_meetings_snapshots/up.sql",

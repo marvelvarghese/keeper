@@ -125,7 +125,7 @@ describe("whose it is", () => {
     const m = await page({ title: "Launch", calendarEvent: EVENT }, BUILDER);
     const draft = (await write(m.pageId, { plain: true }, BUILDER)).body.data.draft as FollowUpDraft;
     for (const actor of [OWNER, ADMIN, VIEWER]) {
-      expect(await read(m.pageId, actor)).toEqual({ draft: null, suggestions: [] });
+      expect(await read(m.pageId, actor)).toEqual({ draft: null, suggestions: [], sent: [] });
       expect((await world.call("PATCH", `/follow-ups/${draft.id}`, { actor, body: { subject: "x" } })).status).toBe(404);
       expect((await world.call("DELETE", `/follow-ups/${draft.id}`, { actor })).status).toBe(404);
     }
@@ -154,7 +154,10 @@ describe("whose it is", () => {
     expect((await write(m.pageId, {}, { ...OWNER, subjectType: "service_principal" })).status).toBe(404);
     expect((await world.call("GET", `/follow-ups?pageId=${m.pageId}`, { actor: null })).status).toBe(401);
     expect((await world.call("PUT", "/follow-ups")).status).toBe(405);
-    expect((await world.call("POST", `/follow-ups/fup_${"0".repeat(32)}/send`)).status).toBe(404);
+    // KX-3's routes: one they never had, and no others.
+    const send = { provider: "google", from: "me@work.example", updatedAt: "2026-12-23T10:00:00.000Z" };
+    expect((await world.call("POST", `/follow-ups/fup_${"0".repeat(32)}/send`, { body: send })).status).toBe(404);
+    expect((await world.call("POST", `/follow-ups/fup_${"0".repeat(32)}/other`, { body: send })).status).toBe(404);
   });
 
   it("suggests who was invited, to the member whose event it is, and puts no one in", async () => {

@@ -37,4 +37,4 @@ export type {
   CalendarAccountsRepository,
 } from "./calendar.js";
 
-export { createCalendarAccountsRepository, mapCalendarAccount } from "./calendar.js";
+export { createCalendarAccountsRepository, createMailAccountsRepository, mapCalendarAccount } from "./calendar.js";

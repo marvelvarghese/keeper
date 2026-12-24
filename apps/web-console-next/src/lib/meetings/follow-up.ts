@@ -66,6 +66,11 @@ export function stillToSuggest(suggestions: readonly FollowUpSuggestion[], to: r
   return suggestions.filter((s) => !to.some((a) => same(a, s.email)));
 }
 
+/** An answer from a server older than KX-3 says nothing of sending: that is a draft. */
+export function withState(draft: FollowUpDraft): FollowUpDraft {
+  return { ...draft, state: (draft.state as FollowUpDraft["state"] | undefined) ?? "draft" };
+}
+
 /** What the draft is signed with. */
 export function signature(displayName: string | null | undefined): string | undefined {
   return displayName?.trim().split(/\s+/)[0]?.slice(0, 80) || undefined;

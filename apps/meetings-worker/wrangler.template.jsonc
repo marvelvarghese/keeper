@@ -82,6 +82,11 @@
         {
           "binding": "POLICY_WORKER",
           "service": "keeper-policy-worker-stage"
+        },
+        {
+          // KX-3: a follow-up sent from the member's own mail.
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "keeper-integrations-worker-stage"
         }
       ]
     },
@@ -148,6 +153,11 @@
         {
           "binding": "POLICY_WORKER",
           "service": "keeper-policy-worker-prod"
+        },
+        {
+          // KX-3: a follow-up sent from the member's own mail.
+          "binding": "INTEGRATIONS_WORKER",
+          "service": "keeper-integrations-worker-prod"
         }
       ]
     }

@@ -2,7 +2,8 @@
 //
 // The OAuth web-server flow with `access_type=offline` for a refresh token,
 // the token refresh, revocation, and `events.list` on the primary calendar.
-// The only scope ever asked for is `calendar.events.readonly`. Every network
+// The only scope ever asked for is `calendar.events.readonly` (KX-3's mail asks
+// for its own, for tokens of its own: src/mail/google.ts). Every network
 // call goes through an injected `fetch` so the tests run offline.
 
 import {
@@ -34,12 +35,13 @@ export function buildGoogleAuthorizeUrl(
   client: Pick<OAuthClient, "clientId" | "redirectUri">,
   state: string,
   codeChallenge: string,
+  scope: string = GOOGLE_CALENDAR_SCOPE,
 ): string {
   const url = new URL(GOOGLE_AUTHORIZE_URL);
   url.searchParams.set("client_id", client.clientId);
   url.searchParams.set("redirect_uri", client.redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", GOOGLE_CALENDAR_SCOPE);
+  url.searchParams.set("scope", scope);
   // A refresh token is only issued with offline access, and again on a
   // reconnect only when consent is shown.
   url.searchParams.set("access_type", "offline");

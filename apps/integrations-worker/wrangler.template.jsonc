@@ -39,6 +39,10 @@
         // secret MICROSOFT_CALENDAR_CLIENT_SECRET (docs/runbook.md). Empty,
         // Microsoft calendars stay hidden.
         "MICROSOFT_CALENDAR_CLIENT_ID": "",
+        // KX-3: Gmail and Outlook, to send with. Empty, sending is offered to
+        // nobody. Not before the client is verified for gmail.send (docs/runbook.md).
+        "GOOGLE_MAIL_CLIENT_ID": "",
+        "MICROSOFT_MAIL_CLIENT_ID": "",
         "CALENDAR_OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-stage.cookpool.workers.dev",
         // Where the callback may send the browser back to (identity-worker's
         // OAUTH_ALLOWED_CONSOLE_ORIGINS for the same environment).
@@ -89,6 +93,10 @@
         // KG-15: as stage.
         "GOOGLE_CALENDAR_CLIENT_ID": "441163126775-7fabhvpbl9tsga921rklpdlde7mduq34.apps.googleusercontent.com",
         "MICROSOFT_CALENDAR_CLIENT_ID": "",
+        // KX-3: Gmail and Outlook, to send with. Empty, sending is offered to
+        // nobody. Not before the client is verified for gmail.send (docs/runbook.md).
+        "GOOGLE_MAIL_CLIENT_ID": "",
+        "MICROSOFT_MAIL_CLIENT_ID": "",
         "CALENDAR_OAUTH_REDIRECT_BASE_URL": "https://keeper-api-edge-prod.cookpool.workers.dev",
         "CALENDAR_APP_ORIGINS": "https://keeper-web-console-next-prod.cookpool.workers.dev,https://memorize.work,https://www.memorize.work,https://app.memorize.work"
         // Secrets: same set as stage, via `wrangler secret put <NAME> --env prod`

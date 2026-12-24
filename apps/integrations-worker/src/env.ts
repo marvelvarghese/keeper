@@ -49,6 +49,15 @@ export interface Env {
   MICROSOFT_CALENDAR_CLIENT_SECRET?: string;
   /** The public API origin a provider redirects to: `{this}/ingress/calendar/{provider}/callback`. */
   CALENDAR_OAUTH_REDIRECT_BASE_URL?: string;
+  // ── Mail, to send with (keeper-followup KX-3) ──
+  // Off while a provider's client is unset: it is then not offered. The
+  // redirect is `{CALENDAR_OAUTH_REDIRECT_BASE_URL}/ingress/mail/{provider}/callback`.
+
+  GOOGLE_MAIL_CLIENT_ID?: string;
+  GOOGLE_MAIL_CLIENT_SECRET?: string;
+  MICROSOFT_MAIL_CLIENT_ID?: string;
+  MICROSOFT_MAIL_CLIENT_SECRET?: string;
+
   /** Comma-separated app origins the callback may send the browser back to (the GitHub connect uses the same list, KU-9). */
   CALENDAR_APP_ORIGINS?: string;
 }

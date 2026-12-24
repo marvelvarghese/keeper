@@ -81,6 +81,8 @@ export interface CalendarAccountsRepository {
   ): Promise<IntegrationsResult<CalendarAccount>>;
   /** How many other active connections use the same provider account (for revocation). */
   countOtherActiveForAccount(id: string, provider: CalendarProvider, accountEmail: string): Promise<IntegrationsResult<number>>;
+  /** KX-3: active connections of this member, or of this address, whoever's. */
+  countActiveOf(provider: CalendarProvider, subjectId: string, accountEmail: string | null): Promise<IntegrationsResult<number>>;
   activate(id: string, input: ActivateCalendarAccountInput): Promise<IntegrationsResult<CalendarAccount>>;
   /**
    * Keep what a refresh answered, only while the row still holds the refresh
@@ -130,19 +132,28 @@ function failure<T>(message: string): IntegrationsResult<T> {
   return { ok: false, error: { kind: "internal", message } };
 }
 
+/** KX-3: the member's mail, to send with: the same columns and the same flow, another consent and other tokens. */
+export function createMailAccountsRepository(executor: SqlExecutor): CalendarAccountsRepository {
+  return accountsRepository(executor, "integrations_mail_accounts");
+}
+
 export function createCalendarAccountsRepository(executor: SqlExecutor): CalendarAccountsRepository {
+  return accountsRepository(executor, "integrations_calendar_accounts");
+}
+
+function accountsRepository(executor: SqlExecutor, table: "integrations_calendar_accounts" | "integrations_mail_accounts"): CalendarAccountsRepository {
   return {
     async beginConnect(input) {
       try {
         // Pending rows of abandoned connect windows go once their state is a day stale.
         await executor.execute(
-          `DELETE FROM integrations_calendar_accounts
+          `DELETE FROM ${table}
             WHERE status = 'pending' AND state_expires_at < $1
             RETURNING id`,
           [new Date(input.stateExpiresAt.getTime() - 24 * 60 * 60 * 1000).toISOString()],
         );
         const result = await executor.execute<Row>(
-          `INSERT INTO integrations_calendar_accounts
+          `INSERT INTO ${table}
              (id, org_id, subject_id, provider, status, state_nonce_hash, state_expires_at, return_origin, created_at, updated_at)
            VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, ${NOW_SQL}, ${NOW_SQL})
            ON CONFLICT (org_id, subject_id, provider) DO UPDATE SET
@@ -172,7 +183,7 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
     async peekState(stateNonceHash, now) {
       try {
         const result = await executor.execute<Row>(
-          `SELECT * FROM integrations_calendar_accounts
+          `SELECT * FROM ${table}
             WHERE state_nonce_hash = $1 AND state_expires_at > $2`,
           [stateNonceHash, now.toISOString()],
         );
@@ -187,7 +198,7 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
     async consumeState(stateNonceHash, now, orgId, subjectId) {
       try {
         const result = await executor.execute<Row>(
-          `UPDATE integrations_calendar_accounts
+          `UPDATE ${table}
               SET state_nonce_hash = NULL, state_expires_at = NULL, updated_at = ${NOW_SQL}
             WHERE state_nonce_hash = $1 AND state_expires_at > $2 AND org_id = $3 AND subject_id = $4
             RETURNING *`,
@@ -204,7 +215,7 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
     async activate(id, input) {
       try {
         const result = await executor.execute<Row>(
-          `UPDATE integrations_calendar_accounts
+          `UPDATE ${table}
               SET status = 'active',
                   account_email = $2,
                   refresh_token_ciphertext = $3,
@@ -233,7 +244,7 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
     async countOtherActiveForAccount(id, provider, accountEmail) {
       try {
         const result = await executor.execute<Row>(
-          `SELECT COUNT(*) AS n FROM integrations_calendar_accounts
+          `SELECT COUNT(*) AS n FROM ${table}
             WHERE id <> $1 AND provider = $2 AND account_email = $3 AND status = 'active'`,
           [id, provider, accountEmail],
         );
@@ -243,10 +254,19 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
       }
     },
 
+    async countActiveOf(provider, subjectId, accountEmail) {
+      try {
+        const result = await executor.execute<Row>(`SELECT COUNT(*) AS n FROM ${table} WHERE provider = $1 AND status = 'active' AND (subject_id = $2 OR account_email = $3)`, [provider, subjectId, accountEmail]);
+        return { ok: true, value: Number(result.rows[0]?.n ?? 0) };
+      } catch {
+        return failure("Failed to count connections");
+      }
+    },
+
     async cacheTokens(id, input) {
       try {
         const result = await executor.execute(
-          `UPDATE integrations_calendar_accounts
+          `UPDATE ${table}
               SET access_token_ciphertext = $2,
                   access_expires_at = $3,
                   refresh_token_ciphertext = COALESCE($4, refresh_token_ciphertext),
@@ -270,7 +290,7 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
     async listForMember(orgId, subjectId) {
       try {
         const result = await executor.execute<Row>(
-          `SELECT * FROM integrations_calendar_accounts
+          `SELECT * FROM ${table}
             WHERE org_id = $1 AND subject_id = $2
             ORDER BY provider`,
           [orgId, subjectId],
@@ -284,7 +304,7 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
     async getForMember(orgId, subjectId, provider) {
       try {
         const result = await executor.execute<Row>(
-          `SELECT * FROM integrations_calendar_accounts
+          `SELECT * FROM ${table}
             WHERE org_id = $1 AND subject_id = $2 AND provider = $3`,
           [orgId, subjectId, provider],
         );
@@ -299,7 +319,7 @@ export function createCalendarAccountsRepository(executor: SqlExecutor): Calenda
     async remove(orgId, subjectId, provider) {
       try {
         const result = await executor.execute(
-          `DELETE FROM integrations_calendar_accounts
+          `DELETE FROM ${table}
             WHERE org_id = $1 AND subject_id = $2 AND provider = $3
             RETURNING id`,
           [orgId, subjectId, provider],
