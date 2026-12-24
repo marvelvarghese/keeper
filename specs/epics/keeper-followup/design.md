@@ -69,8 +69,11 @@ per-event template choice for instances of the series that have none.
 
 - Slack is a KU-6 destination and an action. If the owner later registers a
   Slack app (KU-E), these keep working.
-- Zapier is a client of the public API: triggers are webhook endpoints that it
-  makes and removes. It needs no code of ours at run time.
+- Zapier is a client of the public API, and needs no code of ours at run time.
+  Its triggers ask the API every few minutes instead of being told by a
+  webhook: managing endpoints takes an admin's key, and a key that can change
+  members should not be given to another service. Webhooks with a right of their
+  own may come later, as a change with its own review.
 - HubSpot is a `CrmProvider` in integrations-worker: `find(email, domain)`,
   `upsertNote`. `kx_crm_links (page_id, provider, record_id, content_hash)`
   makes an edit update the same record. If the record's text no longer hashes

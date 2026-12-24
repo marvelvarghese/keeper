@@ -7,13 +7,20 @@ the code departed from `design.md`.
 |---|---|---|
 | KX1 — the follow-up | KX-1, KX-2 and KX-4 live; KX-3 live and switched off | #237, #243, #261, #267 |
 | KX2 — it files and posts itself | KX-5 and KX-6 live | #263, #266, #268 |
-| KX3 — other tools | KX-7 and KX-8 not started | |
+| KX3 — other tools | KX-7: the triggers and actions are built, without the app on Zapier's platform; KX-8 not started | |
 
 Parity row 51 is not ticked: attendees can be shared with, but nothing can be sent
 from Keeper until KX-3 is switched on.
 
 ## Checked on a deployed environment
 
+- **KX-7**, stage, 2026-12-24, throwaway workspace: the triggers and actions of
+  `apps/zapier` with a Read and a Read and write key. A key finds its workspace;
+  four rows added at once all land and are each told of once, from their second
+  minute; a row restored from the trash is not new; a restricted database is
+  closed to the key. **Waits for the owner's yes to Zapier's terms**, then for a
+  Zapier account. **Not seen:** a meeting with notes (`MEETINGS_LLM_API_KEY`),
+  and anything of Zapier itself.
 - **KX-1**, stage, 2026-12-23: making a meeting, sending audio and pressing Stop
   twice still work. **Not seen:** any of its events arriving at a webhook. No
   endpoint can be made on stage while `SECRET_ENCRYPTION_KEY` is not set there

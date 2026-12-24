@@ -1,0 +1,24 @@
+{
+  "extends": "../../tooling/tsconfig/base.json",
+  "compilerOptions": {
+    "types": ["jest", "node", "@cloudflare/workers-types"],
+    "allowSyntheticDefaultImports": true,
+    "composite": false,
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "baseUrl": ".",
+    "paths": {
+      "@saas/blocks": ["../../packages/blocks/src/index.ts"],
+      "@saas/blocks/*": ["../../packages/blocks/src/*.ts"],
+      "@saas/contracts": ["../../packages/contracts/src/index.ts"],
+      "@saas/contracts/*": ["../../packages/contracts/src/*.ts"],
+      "@saas/db/*": ["../../packages/db/src/*/index.ts"],
+      "@saas/policy-engine": ["../../packages/policy-engine/src/index.ts"],
+      "@zapier-app/*": ["../../apps/zapier/src/*.ts"],
+      "@pages-worker/*": ["../../apps/pages-worker/src/*.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
