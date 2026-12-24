@@ -125,10 +125,10 @@ code as removing a member in the app, except that no owner goes).
 `leaveOrganization` (`packages/db/src/membership/leave.ts`) writes a removal in
 one D1 batch: the member's row, their roles, their groups, the API keys they
 made (identity's tables, in the same database), the shares of the workspace's
-pages with their account's email address (pages' table, KR-25) and the audit
-entries, all or none. Pages shared with them as a member open again if they come
-back; those shared with their email are shared anew. A share made to the address
-after the removal works, and a removal said twice leaves it. Whether they are the only owner is asked inside it, so of
+pages with their account's email address (pages' table, KR-25), the invitations
+waiting for that address (KR-27) and the audit entries, all or none. Pages shared with them as a member open again if they come
+back; those shared with their email are shared anew. A share or an invitation made to
+the address after the removal works, and a removal said twice leaves it. Whether they are the only owner is asked inside it, so of
 two owners removed at once one stays. When an admin removes somebody, whether
 that person is an owner is asked there too. pages-worker is then told who left, and
 the live rooms check again.

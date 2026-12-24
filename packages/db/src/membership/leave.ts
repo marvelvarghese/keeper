@@ -50,7 +50,7 @@ export interface LeaveInput {
   keepOwner?: boolean;
   /** Leave their rows in the groups SCIM manages: the directory still has them there. A row counts only for a member. */
   keepManagedGroups?: boolean;
-  /** Revokes the invitations waiting for this email. */
+  /** Revokes the invitations waiting for this email too, beside those for their account's own (KR-27). */
   email?: string | null;
   /** The `since` this answered before. While it still holds, an invitation is from after it: somebody's own decision, which stays. */
   done?: string | null;
@@ -139,7 +139,11 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
                 WHERE gm.org_id = $1 AND gm.user_id = $2`,
         params: who,
       },
-      { text: `SELECT id, role FROM membership_organization_invitations WHERE org_id = $1 AND email_lower = $2 AND ${PENDING}`, params: [orgId, email] },
+      {
+        text: `SELECT id, role, email_lower FROM membership_organization_invitations
+                WHERE org_id = $1 AND email_lower IN ($2, (SELECT email_lower FROM identity_users WHERE id = $3)) AND ${PENDING}`,
+        params: [orgId, email, maker[1]],
+      },
       {
         text: `${MADE} SELECT k.id, k.label, k.key_prefix, s.project_id FROM identity_api_keys k LEFT JOIN identity_service_principals s ON s.id = k.service_principal_id
                 WHERE k.org_id = $1 AND k.status = 'active' AND k.service_principal_id IN (SELECT sp FROM made)`,
@@ -169,7 +173,9 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
     const { recordInvitation, recordKey } = input;
     const keys = made.map(keyOf);
     const keyEntries = recordKey ? keys.map((key) => ({ key, record: recordKey(key) })) : [];
-    const invitations: SqlStatement[] = (again ? [] : waiting).flatMap((r) => {
+    // KR-27: for somebody who was out already, one to their account's own address is from after their removal.
+    const ending = again ? [] : active ? waiting : waiting.filter((r) => r.email_lower === email);
+    const invitations: SqlStatement[] = ending.flatMap((r) => {
       const id = String(r.id);
       const waits = (n: number) => `EXISTS (SELECT 1 FROM membership_organization_invitations WHERE id = $${n} AND ${PENDING}) AND ${holds(n + 1)}`;
       return [
