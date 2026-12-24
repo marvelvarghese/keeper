@@ -289,7 +289,7 @@ async function setUp(around: Around, wanted: readonly KnowledgeRole[]): Promise<
   for (const role of making) {
     const now = before.roles[role];
     // One deleted for good left its database behind: that id is used up, and it gets another.
-    const usedUp = now && !now.page && (await createDatabasesRepository(executor).getDatabase(orgId, now.row.pageId)).ok;
+    const usedUp = now && !now.page && (await table.isUsedUp(orgId, now.row.pageId));
     if (now && !now.page && !usedUp) {
       if (!now.row.on) await table.setOn(orgId, owner, role, true, at);
       continue;

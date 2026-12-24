@@ -211,6 +211,13 @@ describe("they are the member's to change", () => {
   });
 });
 
+test("many set-ups at once make one of each", async () => {
+  const all = await Promise.all(Array.from({ length: 12 }, () => setUp()));
+  const ids = (k: Knowledge) => [k.roles.people.databaseId, k.roles.companies.databaseId, k.roles.tasks.databaseId];
+  expect(new Set(all.map((k) => ids(k).join())).size).toBe(1);
+  expect(world.database.count("kp_databases")).toBe(3);
+});
+
 describe("deleted for good", () => {
   test("one database, or the page with all of them: set up again, they are new ones", async () => {
     const first = await setUp();

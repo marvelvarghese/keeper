@@ -27,6 +27,8 @@ export interface KnowledgeRepository {
    * holds, so read again for who won.
    */
   claim(orgId: string, owner: string, wanted: ReadonlyArray<{ role: string; pageId: string; columns: Record<string, string>; replaces?: string }>, at: Date): Promise<void>;
+  /** Whether the page of this database was deleted for good. Asked in one go, so one being made at this moment is not taken for it. */
+  isUsedUp(orgId: string, pageId: string): Promise<boolean>;
   setOn(orgId: string, owner: string, role: string, on: boolean, at: Date): Promise<boolean>;
 }
 
@@ -77,6 +79,14 @@ export function createKnowledgeRepository(executor: SqlExecutor): KnowledgeRepos
           params: [orgId, owner, role, pageId, JSON.stringify(columns), at.toISOString(), replaces ?? null],
         })),
       );
+    },
+
+    async isUsedUp(orgId, pageId) {
+      const { rows } = await executor.execute<Row>(
+        `SELECT 1 AS hit FROM kp_databases x WHERE x.org_id = $1 AND x.page_id = $2 AND NOT EXISTS (SELECT 1 FROM kp_pages p WHERE p.id = x.page_id)`,
+        [orgId, pageId],
+      );
+      return rows.length > 0;
     },
 
     async setOn(orgId, owner, role, on, at) {

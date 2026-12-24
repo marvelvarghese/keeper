@@ -52,7 +52,11 @@ export async function readKnowledge(executor: SqlExecutor, bindings: PageRouteEn
     const found = await pages.getPage(orgId, row.pageId as Uuid);
     if (!found.ok && found.error.kind !== "not_found") throw new KnowledgeUnavailable();
     const page = found.ok ? found.value : null;
-    return { row, page, live: page !== null && page.kind === kind && !page.trashedAt && atLeast(levels.get(row.pageId) ?? "none", "edit") };
+    if (!page || page.kind !== kind || page.trashedAt) return { row, page, live: false };
+    let level = levels.get(row.pageId) ?? "none";
+    // Made since the levels were asked, by another set-up: it is there, and not closed.
+    if (level === "none") level = (await resolveAccess(bindings, actor, orgId, [row.pageId], requestId)).get(row.pageId) ?? "none";
+    return { row, page, live: atLeast(level, "edit") };
   };
   const homeRow = rows.find((r) => r.role === HOME);
   const aboutRow = rows.find((r) => r.role === ABOUT);
