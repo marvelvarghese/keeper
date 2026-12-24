@@ -70,8 +70,9 @@ Set `SIGN_IN_CODE_LENGTH` to `"8"` or `"6"` for stage and prod in
 `wrangler.template.jsonc` and deploy this Worker. Going to 8, the app that asks
 the API for the length (KR-14) must be live first. Codes on their way keep
 working either way. A copy of the app from before that shows room for six
-digits only: it is told to open anew, and the new version is then there. Going
-back to 6 is safe at any time.
+digits only: it is told to open anew, and the new version is then there. To go
+back to 6, review the limits in `packages/db/src/identity/repository.ts` in the
+same change.
 
 ## Someone cannot sign in through their provider
 

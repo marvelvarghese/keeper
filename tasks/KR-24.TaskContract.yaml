@@ -8,6 +8,8 @@ spec:
     - default/keeper/db
     - default/keeper/identity-worker
     - default/keeper/identity-worker-tests
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
     - tasks/KR-24.TaskContract.yaml
   doneWhen:
     - an address's codes pause after 50 wrong tries in an hour, and after 120 in a day, and it ends by itself
