@@ -90,7 +90,7 @@ async function moveTodos(ctx: RouteContext, db: D1Database, pages: Fetcher): Pro
     const answered = answer.ok && Boolean(answer.value.there);
     const finished = await repo.finishTodosMove(orgId, actor.subjectId, batch, there, answered, new Date());
     // Deleted on the plain list while it was being copied.
-    for (const id of finished.ok ? finished.value.deleted : []) if (there.has(id)) await taskTodos(pages, orgPublicId, actor, requestId, { do: "remove", id });
+    for (const id of finished.ok ? finished.value.deleted : []) if (there.has(id) || !answered) await taskTodos(pages, orgPublicId, actor, requestId, { do: "remove", id });
     const moved = finished.ok ? finished.value.moved : 0;
     log(moved === batch.length ? "info" : "warn", "meetings.todos.moved", { asked: batch.length, there: there.size, moved });
     if (!finished.ok || !answered) return;

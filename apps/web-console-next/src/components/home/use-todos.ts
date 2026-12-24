@@ -85,8 +85,11 @@ export function useTodoActions(orgId: string, day: string) {
       toast("Couldn't add that");
     },
     // Read again once none is being added: a list that came meanwhile may be without it.
-    onSettled: () => {
-      if (qc.isMutating({ mutationKey: adding }) <= 1) void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "todos"] });
+    onSettled: async () => {
+      if (qc.isMutating({ mutationKey: adding }) > 1) return;
+      // A first look still under way may have been before it.
+      await qc.cancelQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: [...qk.meetings(orgId), "todos"] });
     },
   });
 

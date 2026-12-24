@@ -13,7 +13,7 @@
 
 import type { DateValue, PropertyValue, PublicProperty } from "@saas/contracts/databases";
 import type { TaskTodo, TodoToMove, TodosRequest, TodosResponse } from "@saas/contracts/knowledge";
-import { executeBatch, type SqlExecutor } from "@saas/db/d1";
+import type { SqlExecutor } from "@saas/db/d1";
 import { createDatabasesRepository, createKnowledgeRepository, fills, type DbProperty } from "@saas/db/databases";
 import type { Uuid } from "@saas/db/ids";
 import type { PagesRepository } from "@saas/db/pages";
@@ -276,7 +276,6 @@ async function moveTodos(at: At, wanted: readonly TodoToMove[]): Promise<string[
   const before = await rowsThere(executor, orgId, databaseId, wanted.map((t) => t.id));
   const same = new Set<string>();
   const taken = new Set<string>();
-  const made: string[] = [];
   let slug: string | null | undefined;
   let last: string | null | undefined;
   for (const todo of wanted) {
@@ -329,7 +328,9 @@ async function moveTodos(at: At, wanted: readonly TodoToMove[]): Promise<string[
       });
       if (created.ok) {
         last = position;
-        made.push(todo.id);
+        await seedDoc(executor, { orgId, pageId: todo.id as Uuid, actor: { subjectId: actor.subjectId, subjectType: actor.subjectType } }, { repo }).catch(() => null);
+        // Last changed when it was finished, or made: not now, when it was moved. At once, so that no change of the member's is dated back.
+        await executor.execute(`UPDATE kp_pages SET updated_at = $3 WHERE org_id = $1 AND id = $2`, [orgId, todo.id, todo.doneAt ?? todo.createdAt]);
         break;
       }
       if (created.error.kind !== "conflict") throw new FillLater();
@@ -338,15 +339,9 @@ async function moveTodos(at: At, wanted: readonly TodoToMove[]): Promise<string[
       if (created.error.entity !== "position") break;
     }
   }
-  if (made.length > 0) {
-    await recomputeAfter(executor, orgId, [{ databaseId, rowIds: made }]);
-    for (const pageId of made) await seedDoc(executor, { orgId, pageId: pageId as Uuid, actor: { subjectId: actor.subjectId, subjectType: actor.subjectType } }, { repo }).catch(() => null);
-    // Last changed when it was finished, or made: not now, when it was moved.
-    await executeBatch(
-      executor,
-      wanted.filter((t) => made.includes(t.id)).map((t) => ({ text: `UPDATE kp_pages SET updated_at = $3 WHERE org_id = $1 AND id = $2`, params: [orgId, t.id, t.doneAt ?? t.createdAt] })),
-    );
-  }
   const after = await rowsThere(executor, orgId, databaseId, wanted.map((t) => t.id));
+  // Also those of a try that stopped before this.
+  const live = [...after].filter(([, row]) => row.changedAt !== null).map(([id]) => id);
+  if (live.length > 0) await recomputeAfter(executor, orgId, [{ databaseId, rowIds: live }]);
   return wanted.map((t) => t.id).filter((id) => after.has(id) || same.has(id));
 }

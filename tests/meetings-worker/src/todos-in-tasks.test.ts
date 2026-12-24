@@ -332,6 +332,19 @@ describe("while it is being copied", () => {
     expect(texts(await list("&all=1"))).toEqual(["Keep it"]);
   });
 
+  it("deleted on the plain list while the answer is lost: neither does it", async () => {
+    const id = plain("Forget it");
+    await setUp();
+    after = async (body, response) => {
+      if (body.do !== "move") return response;
+      after = null;
+      db().prepare("DELETE FROM kg_todos WHERE id = ?").run(id);
+      return Response.json({ error: { code: "internal_error" } }, { status: 503 });
+    };
+    await list();
+    expect(await list("&all=1")).toEqual([]);
+  });
+
   it("deleted after a copy that stopped before it was marked: neither does it", async () => {
     const id = plain("Forget it");
     await setUp();
