@@ -12,9 +12,6 @@ edition = "2021"
 rust-version = "1.88"
 publish = false
 
-[dependencies]
-serde = { version = "1", features = ["derive"] }
-
 # Google's libwebp, built from its bundled source. Not on the phones.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 webp = { version = "0.3", default-features = false }
