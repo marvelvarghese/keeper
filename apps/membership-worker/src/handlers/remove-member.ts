@@ -217,7 +217,8 @@ export interface RemovalOptions {
 }
 
 /**
- * Takes a member out of the workspace, their groups and their teamspaces, and ends the API keys they made, with
+ * Takes a member out of the workspace, their groups and their teamspaces, and ends the API keys they made and the
+ * shares of its pages with their email address (KR-25), with
  * the entries that say so, all in one batch. Whether `actor` may is the
  * caller's to check. Open pages are asked to check again afterwards.
  */
@@ -263,8 +264,9 @@ export async function removeFromOrganization(
         {
           memberId: memberPublicId(was.memberId), subjectId,
           previousRoles: was.roles.filter((r) => r.scopeKind === "organization").map((r) => r.role), revokedRoleCount: was.roles.length,
+          emailSharesEnded: was.emailShares,
         },
-        description,
+        was.emailShares > 0 ? `${description}; ${was.emailShares} ${was.emailShares === 1 ? "page" : "pages"} shared with their email closed to them` : description,
       ),
       ...recordTeamspacesLeft(requestId, actor, orgUuid, subjectId, was),
       ...was.groups

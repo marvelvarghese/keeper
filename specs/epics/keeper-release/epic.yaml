@@ -21,7 +21,8 @@ spec:
         - "search's cursor is sealed as the other lists' are"
         - "a private teamspace is listed for its people and for who manages every teamspace"
         - "the health check and the billing webhook are limited per client address"
-      tasks: [KR-1, KR-2, KR-3, KR-10, KR-11, KR-12, KR-13, KR-14, KR-16, KR-17, KR-18, KR-19, KR-20, KR-21, KR-23]
+        - "a member's removal from a workspace closes the pages shared with their email there"
+      tasks: [KR-1, KR-2, KR-3, KR-10, KR-11, KR-12, KR-13, KR-14, KR-16, KR-17, KR-18, KR-19, KR-20, KR-21, KR-23, KR-25]
     - name: "KR2 — import, export and templates"
       exitCriteria:
         - "a Notion export zip of 50 pages with nested pages, images and one database imports on prod with its tree and content intact"

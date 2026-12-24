@@ -5,6 +5,9 @@
 // The API keys they made end with it, and so do those made with these: with one
 // kept they could invite themselves back. Keys are identity's, in the same
 // database, and are ended here because only this batch knows they are gone.
+//
+// KR-25: so are the shares of the workspace's pages with their account's email
+// address. A share made to it afterwards is somebody's own decision, and stays.
 
 import { executeBatch, type SqlExecutor, type SqlStatement } from "../d1/executor.js";
 import { uuidFromPublicId, type Uuid } from "../ids/index.js";
@@ -24,6 +27,8 @@ export interface Leaving {
   projectRoles: SubjectGroups["projectRoles"];
   /** The projects (bare UUIDs) nobody owns once they are gone. */
   ownerless: string[];
+  /** How many pages are shared with their email address: those shares end with it (KR-25). */
+  emailShares: number;
 }
 
 /** An API key that worked until its maker left. */
@@ -86,11 +91,15 @@ const MADE = `WITH RECURSIVE made (sp) AS (
   SELECT id FROM identity_service_principals WHERE org_id = $1 AND created_by = $2
   UNION SELECT s.id FROM made CROSS JOIN identity_service_principals s ON s.org_id = $1 AND s.created_by = made.sp)`;
 
+/** The person $n (a bare id) as a page is shared with by email. */
+const byEmail = (n: number) => `(SELECT 'email:' || email_lower FROM identity_users WHERE id = $${n})`;
+
 type Row = Record<string, unknown>;
 const keyOf = (r: Row): LeavingKey => ({ id: String(r.id), label: String(r.label), prefix: String(r.key_prefix), projectId: (r.project_id as string | null) ?? null });
 
 /**
- * Takes a person out of the workspace, their teamspaces and their groups, and ends their API keys. For
+ * Takes a person out of the workspace, their teamspaces and their groups, and ends their API keys and the
+ * shares with their email address. For
  * somebody who is out already it only clears what an earlier removal left.
  */
 export async function leaveOrganization(executor: SqlExecutor, input: LeaveInput): Promise<MembershipResult<LeaveOutcome>> {
@@ -136,8 +145,9 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
                 WHERE k.org_id = $1 AND k.status = 'active' AND k.service_principal_id IN (SELECT sp FROM made)`,
         params: maker,
       },
+      { text: `SELECT COUNT(*) AS n FROM kp_page_grants WHERE org_id = $1 AND principal = ${byEmail(2)}`, params: maker },
     ]);
-    const [members = [], roles = [], groups = [], waiting = [], made = []] = read.map((r) => r.rows as Row[]);
+    const [members = [], roles = [], groups = [], waiting = [], made = [], shares = []] = read.map((r) => r.rows as Row[]);
 
     const row = members[0];
     const active = row?.status === "active";
@@ -150,6 +160,7 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
       groups: [...new Map(groups.map((r) => [String(r.group_id), { id: String(r.group_id), name: String(r.name), kept: keepManagedGroups && Number(r.managed) === 1 }])).values()],
       projectRoles: groups.flatMap((r) => (r.project_id ? [{ groupId: String(r.group_id), projectId: String(r.project_id), role: r.role as ProjectMemberRole }] : [])),
       ownerless: [...new Set(roles.filter((r) => Number(r.alone) === 1).map((r) => String(r.scope_ref)))],
+      emailShares: Number(shares[0]?.n ?? 0),
     };
 
     // What comes before their row asks whether they may go; what comes after it, whether they are gone.
@@ -206,6 +217,16 @@ async function leaveOnce(executor: SqlExecutor, input: LeaveInput): Promise<Memb
         }`,
         params: who,
       },
+      // KR-25: only with the row this batch wrote. For somebody who was out already, a share is from after their removal.
+      ...(active
+        ? [
+            {
+              text: `DELETE FROM kp_page_grants WHERE org_id = $1 AND principal = ${byEmail(2)}
+                      AND EXISTS (SELECT 1 FROM membership_organization_members WHERE org_id = $1 AND subject_id = $3 AND status = 'removed' AND updated_at = $4)`,
+              params: [...maker, subjectId, at],
+            },
+          ]
+        : []),
       { text: `SELECT status, updated_at FROM membership_organization_members WHERE org_id = $1 AND subject_id = $2`, params: who },
     ]);
     const now = results.at(-1)?.rows[0] as Row | undefined;

@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KR-25
+spec:
+  goal: Removing a member from a workspace also closes the pages shared with their email address there.
+  affects:
+    - default/keeper/db
+    - default/keeper/membership-worker
+    - default/keeper/membership-worker-tests
+    - default/keeper/web-console-next
+    - specs/epics/keeper-release/epic.yaml
+    - specs/epics/keeper-release/IMPLEMENTATION-STATUS.md
+    - specs/epics/keeper-sharing/design.md
+    - tasks/KR-25.TaskContract.yaml
+  doneWhen:
+    - every way of being removed closes them (Settings, leaving, SCIM), in the batch that removes the person
+    - a share made to the address after the removal works, and a removal said twice leaves it
+    - the dialog says so, and the audit log says how many
+    - nothing changes for people removed earlier
+    - stage shows a removal, and a page shared anew
+  gates: []
