@@ -140,7 +140,8 @@ fun ShareSheet(app: AppModel) {
     val access = sharing.access
     val colours = MaterialTheme.colorScheme
     val context = LocalContext.current
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)).clickable(onClickLabel = "Close", onClick = sharing::close)) {
+    Box(Modifier.fillMaxSize()) {
+        Behind(sharing::close)
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.86f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(colours.background).pointerInput(Unit) { detectTapGestures {} }.imePadding().navigationBarsPadding(),

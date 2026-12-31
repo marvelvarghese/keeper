@@ -352,7 +352,8 @@ fun RowSheet(base: Base, onOpen: (DataRow) -> Unit) {
     val about = base.about ?: return
     val row = base.rows?.firstOrNull { it.id == base.picked } ?: return
     val colours = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)).clickable(onClickLabel = "Close") { base.picked = null }) {
+    Box(Modifier.fillMaxSize()) {
+        Behind { base.picked = null }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.8f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(colours.background).pointerInput(Unit) { detectTapGestures {} }.navigationBarsPadding(),

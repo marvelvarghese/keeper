@@ -34,7 +34,7 @@ final class FrameTests: XCTestCase {
     }
 
     func testRowsGoUnderTheirDayInTheReadersOwnTime() {
-        let rows = ["2026-12-30T19:00:00Z", "2026-12-30T18:00:00Z", "2026-12-26T10:00:00Z", "2026-11-02T10:00:00Z"].map(date)
+        let rows = ["2026-12-30T19:00:00Z", "2026-12-30T18:00:00Z", "2026-11-02T10:00:00Z", "2026-12-26T10:00:00Z"].map(date)
         let groups = byDay(rows, now: date("2026-12-31T08:00:00Z"), calendar: calendar("Asia/Kolkata")) { $0 }
         XCTAssertEqual(groups.map(\.day), ["Today", "Yesterday", "The last 7 days", "Earlier"])
     }
