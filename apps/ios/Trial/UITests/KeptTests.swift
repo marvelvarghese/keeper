@@ -7,7 +7,11 @@ final class KeptOnThePhoneTests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func see(_ element: XCUIElement, _ what: String) { XCTAssertTrue(element.waitForExistence(timeout: 20), "not there: \(what)") }
+    private func see(_ element: XCUIElement, _ what: String) {
+        guard !element.waitForExistence(timeout: 20) else { return }
+        let words = [app.staticTexts, app.buttons, app.textFields].flatMap { $0.allElementsBoundByIndex.map { "\($0.label) \($0.value as? String ?? "")" } }
+        XCTFail("not there: \(what). On the screen: \(words.joined(separator: " | "))")
+    }
     private func row(_ title: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch }
 
     /// The app is closed, and opened again.
