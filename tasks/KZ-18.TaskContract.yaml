@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-18
+spec:
+  goal: "Both phone apps read and write notes without a connection, and stay signed in."
+  affects:
+    - "native/keeper-doc/**"
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-18.TaskContract.yaml"
+  doneWhen:
+    - "a page made and written in without a connection is there after a restart, and reaches the server by itself later"
+    - "what others wrote meanwhile comes in beside it"
+    - "writing that the server refuses is shown until the person sends it somewhere or deletes it"
+    - "the person stays signed in, and signing out leaves nothing of theirs on the phone"
+  gates: []

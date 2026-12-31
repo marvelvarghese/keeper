@@ -80,7 +80,7 @@ final class KeptTests: XCTestCase {
         }
         let (fetch, drop) = worthKeeping(
             [Candidate("star", changed: "1", starred: true)] + [("lately", "2"), ("same", "1"), ("never", "1"), ("old", "1")].map { Candidate($0.0, changed: $0.1, starred: false) },
-            [kept("lately", 3), kept("same", 3), kept("old", 20), kept("gone", 1), kept("mine", 30, unsent: true)], now: 100 * day
+            [kept("lately", 3), kept("same", 3), kept("old", 20), kept("unlisted", 1), kept("gone", 40), kept("mine", 30, unsent: true)], now: 100 * day
         )
         XCTAssertEqual(Set(fetch), ["star", "lately"])
         XCTAssertEqual(Set(drop), ["old", "gone"])

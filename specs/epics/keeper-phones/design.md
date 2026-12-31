@@ -177,7 +177,7 @@ Keeper's documents are Yjs, written by BlockNote. The blocks are declared in pac
 ### Data
 - API: the edge at `/v1`, as packages/sdk uses it. Contracts: packages/contracts. Generate Swift and Kotlin types from them; don't write them by hand.
 - Used by these screens: auth/login start and complete, auth/oauth, auth/sso; organizations/{org}/pages, …/versions, …/comments, …/grants, …/public-link, …/room-ticket and the room socket; …/search; …/chats and its socket; …/meetings, …/audio/{seq}, …/stop, …/enhance, the live socket; …/databases/{id}/query and /rows; …/teamspaces; …/inbox.
-- On the phone: SQLite (GRDB, Room). Tables for pages, documents as Yjs updates, values, comments, inbox, chats, and an outbox. The rules of keeper-offline apply as they are: client-made ids, an `Idempotency-Key` on each change, the server alone decides access, everything wiped on sign-out.
+- On the phone (built as files instead, see KZ-18 in IMPLEMENTATION-STATUS.md): SQLite (GRDB, Room). Tables for pages, documents as Yjs updates, values, comments, inbox, chats, and an outbox. The rules of keeper-offline apply as they are: client-made ids, an `Idempotency-Key` on each change, the server alone decides access, everything wiped on sign-out.
 - Session token in Keychain or Keystore. Offline shows a small cloud and nothing else.
 - The note's suggested page: same rule as lib/capture.ts (a title that shares a word with the note), on the phone.
 

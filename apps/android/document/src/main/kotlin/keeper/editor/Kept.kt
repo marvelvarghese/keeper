@@ -151,11 +151,13 @@ class Candidate(val id: String, val changed: String, val starred: Boolean)
 /**
  * Which pages to have here (keeper-offline section 4): those opened in the
  * last 14 days and every favourite, at most 200. Answers the ones to fetch,
- * and the ones to let go of: never one with writing that is not sent.
+ * and the ones to let go of: never one with writing that is not sent, nor one
+ * opened lately that the list does not have (it is not all the pages).
  */
 fun worthKeeping(pages: List<Candidate>, kept: List<KeptPage>, now: Long): Pair<List<String>, List<String>> {
     val here = kept.associateBy { it.id }
-    val wanted = pages.filter { it.starred || (here[it.id]?.opened ?: 0) > now - 14 * 24 * 3_600_000L }.sortedByDescending { here[it.id]?.opened ?: 0 }.take(200)
+    val lately = now - 14 * 24 * 3_600_000L
+    val wanted = pages.filter { it.starred || (here[it.id]?.opened ?: 0) > lately }.sortedByDescending { here[it.id]?.opened ?: 0 }.take(200)
     val ids = wanted.map { it.id }.toSet()
-    return wanted.filter { here[it.id].let { one -> one == null || !one.unsent && one.seen != it.changed } }.map { it.id } to kept.filter { it.id !in ids && !it.unsent }.map { it.id }
+    return wanted.filter { here[it.id].let { one -> one == null || !one.unsent && one.seen != it.changed } }.map { it.id } to kept.filter { it.id !in ids && !it.unsent && it.opened <= lately }.map { it.id }
 }

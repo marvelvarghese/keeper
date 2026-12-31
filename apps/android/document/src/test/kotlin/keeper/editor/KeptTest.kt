@@ -86,7 +86,7 @@ class KeptTest {
         fun kept(id: String, days: Long, seen: String = "1", unsent: Boolean = false) = KeptPage(id, id, ByteArray(0), ByteArray(0), 9, seen, 100 * day - days * day, unsent)
         val (fetch, drop) = worthKeeping(
             listOf(Candidate("star", "1", true), Candidate("lately", "2", false), Candidate("same", "1", false), Candidate("never", "1", false), Candidate("old", "1", false)),
-            listOf(kept("lately", 3), kept("same", 3), kept("old", 20), kept("gone", 1), kept("mine", 30, unsent = true)), 100 * day,
+            listOf(kept("lately", 3), kept("same", 3), kept("old", 20), kept("unlisted", 1), kept("gone", 40), kept("mine", 30, unsent = true)), 100 * day,
         )
         assertEquals(setOf("star", "lately"), fetch.toSet())
         assertEquals(setOf("old", "gone"), drop.toSet())

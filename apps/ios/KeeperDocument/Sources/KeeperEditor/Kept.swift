@@ -182,12 +182,14 @@ public struct Candidate {
 
 /// Which pages to have here (keeper-offline section 4): those opened in the
 /// last 14 days and every favourite, at most 200. Answers the ones to fetch,
-/// and the ones to let go of: never one with writing that is not sent.
+/// and the ones to let go of: never one with writing that is not sent, nor one
+/// opened lately that the list does not have (it is not all the pages).
 public func worthKeeping(_ pages: [Candidate], _ kept: [KeptPage], now: Int) -> (fetch: [String], drop: [String]) {
     let here = Dictionary(kept.map { ($0.id, $0) }) { first, _ in first }
     func opened(_ id: String) -> Int { here[id]?.opened ?? 0 }
-    let wanted = pages.filter { $0.starred || opened($0.id) > now - 14 * 24 * 3_600_000 }.sorted { opened($0.id) > opened($1.id) }.prefix(200)
+    let lately = now - 14 * 24 * 3_600_000
+    let wanted = pages.filter { $0.starred || opened($0.id) > lately }.sorted { opened($0.id) > opened($1.id) }.prefix(200)
     let ids = Set(wanted.map(\.id))
     let fetch = wanted.filter { one in here[one.id].map { !$0.unsent && $0.seen != one.changed } ?? true }
-    return (fetch.map(\.id), kept.filter { !ids.contains($0.id) && !$0.unsent }.map(\.id))
+    return (fetch.map(\.id), kept.filter { !ids.contains($0.id) && !$0.unsent && $0.opened <= lately }.map(\.id))
 }

@@ -66,7 +66,7 @@ is the page's body only.
 - KZ-15: Share on both: who can open a page, inviting, and publishing.
 - KZ-16: Databases on both: table, board, list and calendar, and a row.
 - KZ-17: Settings on both: you, your meetings, the workspace, the trash, sign out.
-- Next, not cut yet: the copy on the phone.
+- KZ-18: Notes without a connection, and staying signed in, on both.
 
 ## Sequencing note
 

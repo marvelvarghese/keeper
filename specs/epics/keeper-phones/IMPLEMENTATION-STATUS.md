@@ -253,3 +253,35 @@ the code departed from `design.md`.
 - **Not there:** everything else in the website's dialog, and the app says where
   it is.
 - **Not tested:** against a real server.
+
+## KZ-18 as built
+
+- `keeper.editor`'s `Kept.kt` and `KeeperEditor`'s `Kept.swift` hold what stays
+  on the phone, by the rules of keeper-offline, with the same tests: the last
+  answer to each question, changes that wait, pages with what the server is
+  known to have of them, and writing that the server did not take.
+- **Files, not SQLite.** `design.md` named GRDB and Room. Nothing here is
+  queried: each thing is read whole by its name, so it is a file, written whole
+  or not at all, and neither app has a new package.
+- A new page is made on the phone, with an id and first bytes of its own.
+  `native/keeper-doc`'s `seed` gives the same bytes as the website's
+  `seedUpdateForPage`, and its test reads the website's pinned ones. A note's
+  lines are written in it there; the server no longer reads them as Markdown,
+  so `**bold**` stays as typed, while "- " and the like still make a list.
+- A change (new page, trash, put back, favourite, a row's value) waits in its
+  order, with an `Idempotency-Key`. Lists show it at once.
+- A page is written to the phone each time the typing rests, then sent. When it
+  is opened with a connection, the server's comes and the unsent goes in it.
+- Favourites and pages opened in the last 14 days are fetched ahead, at most 200.
+- What the server refuses for good is in Settings, with its words, to send
+  somewhere or delete.
+- A small cloud says that there is no connection. The apps try again every ten
+  seconds while they are open; nothing is sent while they are closed.
+- The session stays: on Android sealed with a key of the phone's Keystore, on
+  the iPhone in the Keychain. Neither goes into a backup. When the server ends
+  it, the app asks to sign in and keeps what is here. Signing out, or someone
+  else signing in, empties it.
+- **Not there:** recording without a connection (its chunks still wait in
+  memory), a cap by size, adding a row or commenting without a connection.
+- **Not tested:** against a real server. The tests have one of their own, with
+  real documents, that comes and goes.
