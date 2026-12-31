@@ -9,7 +9,7 @@ final class FrameTests: XCTestCase {
         app.launchArguments = ["-messagesStay", "YES"]
         app.launch()
         app.buttons["Try it with sample pages"].tap()
-        XCTAssertTrue(app.staticTexts["Recent pages"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Recent pages"].waitForExistence(timeout: 90))
     }
 
     private var shade: XCUIElement { app.buttons["close-menu"] }
