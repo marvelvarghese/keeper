@@ -604,3 +604,6 @@ One task, one branch, one pull request. Everything below is done with `git`,
   Orunbase (trap above); this status PR is on a correctly named branch.
   Next: suggest a page from what it says, not only its title (needs the
   server); restyle Home and the composer to the 2026-12-17 canvas.
+- 2026-12-31, Claude Code. Opened keeper-phones (KZ): the owner chose native
+  apps for iPhone and Android and asked for the phone design on the website
+  first. Next: KZ-2, the phone's frame.

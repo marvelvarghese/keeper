@@ -1,0 +1,29 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-phones
+  key: KZ
+spec:
+  title: "Keeper phones: made for the phone, on the web and as native apps"
+  summary: "Under 768px the website gets a side menu that follows the finger, one button for Home, Meetings and Ask, and headings at the edge of long pages; then native apps for iPhone and Android."
+  state: in_progress
+  milestones:
+    - name: "KZ1 — the phone's frame on the web"
+      exitCriteria:
+        - "under 768px a pull to the right moves the page aside with the finger and shows the side menu"
+        - "Home, Meetings and Ask are reached from one button at the bottom, and there is no tab bar"
+      tasks: [KZ-1, KZ-2]
+    - name: "KZ2 — reading and lists on the web"
+      exitCriteria:
+        - "a page with three headings or more shows them at its right edge, and sliding along them moves the page"
+        - "in All pages on a phone a row is swiped to add it to favorites or move it to the trash, with Undo"
+      tasks: [KZ-3, KZ-4]
+    - name: "KZ3 — the editor trial"
+      exitCriteria:
+        - "every fixture in tests/pages-worker opened and saved by both apps has the same content"
+        - "a block the app does not know is shown and kept"
+      tasks: [KZ-5, KZ-6]
+    - name: "KZ4 — the native apps"
+      exitCriteria:
+        - "both apps do what the website does on a phone"
+      tasks: []

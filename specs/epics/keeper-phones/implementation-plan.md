@@ -1,0 +1,56 @@
+# keeper-phones — implementation plan
+
+Each task is one pull request, as `docs/keeper/STATE.md` §5 describes, with its
+contract in `tasks/`.
+
+## KZ1 — the phone's frame on the web
+
+**Done when**
+- under 768px a pull to the right moves the page aside with the finger and
+  shows the side menu; a pull to the left, a tap on the page or Escape closes it
+- Home, Meetings and Ask are reached from one button at the bottom, and there
+  is no tab bar
+- from 768px up nothing changed
+
+**Tasks**
+- KZ-1: This spec, and the decision to go native.
+- KZ-2: The side menu, the one button and the box, under 768px.
+
+## KZ2 — reading and lists on the web
+
+**Done when**
+- a page with three headings or more shows them at its right edge; sliding a
+  thumb along them (or pointing at them with a mouse) moves the page
+- in All pages on a phone a row is swiped to add it to favorites or move it to
+  the trash, with Undo
+
+**Tasks**
+- KZ-3: Headings at the edge of a long page.
+- KZ-4: All pages and Home as a phone's lists, with swipes.
+
+## KZ3 — the editor trial
+
+One screen in each app: sign in to stage, open a page by its address, edit its
+text, save. It decides everything after it.
+
+**Done when**
+- every fixture in `tests/pages-worker` opened and saved by both apps has the
+  same content
+- a block the app does not know is shown and kept
+- typing with autocorrect, dictation, and a Malayalam and a Hindi keyboard was
+  tried on a real phone
+
+**Tasks**
+- KZ-5: The document on the iPhone and Android: read, change one block's text,
+  save, with the parity test.
+- KZ-6: The editor's first blocks on both phones.
+
+## KZ4 — the native apps
+
+The order in `design.md` part 2, a task per screen group, planned when KZ3 has
+answered.
+
+## Sequencing note
+
+KZ-1, KZ-2, then KZ-3 and KZ-4 in either order. KZ-5 can start beside them: it
+touches no file of the website.
