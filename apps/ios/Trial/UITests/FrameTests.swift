@@ -143,7 +143,8 @@ final class FrameTests: XCTestCase {
         see(row("Name, Ada Example L."), "the new name")
         let itself = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Write the notes by itself'")).firstMatch
         see(itself, "a switch")
-        itself.switches.firstMatch.exists ? itself.switches.firstMatch.tap() : itself.tap()
+        // The whole row is the switch to a test; to a finger, only the switch itself is.
+        itself.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: itself)
         XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 10), .completed)
         app.swipeUp()
