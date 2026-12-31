@@ -8,7 +8,7 @@ import java.time.Instant
  * iPhone's in Comments.swift.
  */
 
-data class Person(val id: String, val name: String)
+data class Person(val id: String, val name: String, val email: String? = null)
 
 data class Comment(val id: String, val author: String, val body: String, val at: Instant, val deleted: Boolean = false, val byAgent: Boolean = false)
 

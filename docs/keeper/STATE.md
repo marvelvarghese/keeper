@@ -637,3 +637,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   native apps. Next: comments and share.
 - 2027-01-01, Claude Code. keeper-phones KZ-14: comments in both native apps,
   and the inbox marks what was opened. Next: share, databases, settings.
+- 2027-01-01, Claude Code. keeper-phones KZ-15: who can open a page, and
+  publishing it, in both native apps. Next: databases, settings.

@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-15
+spec:
+  goal: "A page is shared and published from both phone apps, by the website's rules."
+  affects:
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-15.TaskContract.yaml"
+  doneWhen:
+    - "it says who can open the page and why, and only who has full access is offered a change"
+    - "a member is invited by name, anyone else by address, with a role"
+    - "a page can be closed to the workspace and opened again"
+    - "publishing says who will be able to read it, and can be taken back"
+  gates: []

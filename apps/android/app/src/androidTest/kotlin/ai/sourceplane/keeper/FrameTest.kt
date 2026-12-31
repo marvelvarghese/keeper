@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import keeper.editor.words
@@ -168,6 +169,34 @@ class FrameTest {
         shown("Earlier")
         rule.onNodeWithText("Where is the reading list?").performClick()
         rule.waitUntil(5_000) { app.asking.talks.size == 2 }
+    }
+
+    @Test
+    fun aPageIsSharedAndPublished() {
+        rule.onNodeWithText("Onboarding plan").performClick()
+        shown("Ask about this page")
+        rule.onNodeWithContentDescription("Share").performClick()
+        shown("Everyone at Example workspace")
+        rule.onNodeWithContentDescription("Email or name").performTextInput("grace")
+        shown("Grace Example · grace@example.com")
+        rule.onNodeWithText("Grace Example · grace@example.com").performClick()
+        rule.onNodeWithContentDescription("Role: Can edit").performClick()
+        rule.onNodeWithText("Can comment").performClick()
+        rule.onNodeWithText("Invite").performClick()
+        shown("grace@example.com")
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Grace Example: Can comment").fetchSemanticsNodes().isNotEmpty() && !app.sharing.busy }
+        rule.onNodeWithContentDescription("Everyone at Example workspace: By role").performClick()
+        rule.onNodeWithText("No access").performClick()
+        rule.waitUntil(5_000) { app.sharing.access?.closed == true && !app.sharing.busy }
+        rule.onNodeWithContentDescription("Grace Example: Can comment").performClick()
+        rule.onNodeWithText("Remove").performClick()
+        rule.waitUntil(5_000) { app.sharing.access?.grants?.size == 1 && !app.sharing.busy }
+        rule.onNodeWithText("Publish to web").performScrollTo().performClick()
+        shown("https://example.com/s/sample")
+        rule.onNodeWithText("Unpublish").performScrollTo().performClick()
+        shown("Publish to web")
+        rule.onNodeWithText("Done").performClick()
+        rule.waitUntil(5_000) { app.sharing.page == null }
     }
 
     @Test

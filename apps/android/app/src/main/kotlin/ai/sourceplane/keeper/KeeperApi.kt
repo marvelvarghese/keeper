@@ -13,10 +13,15 @@ import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
 import keeper.frame.Talk
+import keeper.frame.Access
+import keeper.frame.Change
 import keeper.frame.Comment
 import keeper.frame.Discussion
+import keeper.frame.Grant
 import keeper.frame.Person
+import keeper.frame.Role
 import keeper.frame.Verdict
+import keeper.frame.Who
 import keeper.frame.noticeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -43,6 +48,7 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     private var org = ""
     override var account = Account("", null, null)
         private set
+    private var slug: String? = null
 
     /** Sends a code to `email`; answers the challenge it belongs to. */
     suspend fun startLogin(email: String): String = call("POST", "/v1/auth/login/start", JSONObject().put("email", email)).getString("challengeId")
@@ -53,6 +59,7 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
         val user = call("GET", "/v1/auth/session").getJSONObject("user")
         val first = call("GET", "/v1/organizations").getJSONArray("organizations").rows { it }.firstOrNull() ?: return false
         org = "/v1/organizations/${first.getString("id")}"
+        slug = first.text("slug")
         account = Account(first.getString("name"), user.text("displayName"), user.text("email"))
         return true
     }
@@ -104,7 +111,53 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     }
 
     override suspend fun people() = call("GET", "$org/members").getJSONArray("members").rows { it }.filter { it.optString("subjectType") == "user" }
-        .map { Person(it.getString("subjectId"), it.text("displayName") ?: it.text("email") ?: "Someone") }
+        .map { Person(it.getString("subjectId"), it.text("displayName") ?: it.text("email") ?: "Someone", it.text("email")) }
+
+    override suspend fun access(page: String): Access {
+        val said = call("GET", "$org/pages/$page/access")
+        val shut = said.optJSONObject("restricted")
+        return Access(
+            said.optBoolean("canShare"), shut != null, shut?.takeIf { it.optBoolean("inherited") }?.let { titled(it.text("title")) },
+            said.getJSONArray("entries").rows { one ->
+                val who = one.getJSONObject("principal")
+                val whom = when {
+                    who.has("workspace") -> Who.Everyone
+                    who.has("userId") -> Who.Member(who.getString("userId"))
+                    who.has("email") -> Who.Mail(who.getString("email"))
+                    else -> Who.Other(who.has("groupId"))
+                }
+                // A role this version does not know is shown as the least.
+                Grant(one.getString("grantId"), whom, Role.entries.firstOrNull { it.wire == one.optString("role") } ?: Role.View, if (one.optBoolean("inherited")) titled(one.text("fromTitle")) else null)
+            },
+            said.optJSONObject("allowed")?.optBoolean("publish", true) ?: true,
+        )
+    }
+
+    override suspend fun share(page: String, change: Change) {
+        when (change) {
+            Change.Close -> call("PUT", "$org/pages/$page/restriction")
+            Change.Open -> call("DELETE", "$org/pages/$page/restriction")
+            is Change.Take -> call("DELETE", "$org/pages/$page/grants/${change.grant}")
+            is Change.Give -> {
+                val who = JSONObject()
+                when (val whom = change.who) {
+                    Who.Everyone -> who.put("workspace", true)
+                    is Who.Member -> who.put("userId", whom.id)
+                    is Who.Mail -> who.put("email", whom.address)
+                    is Who.Other -> return
+                }
+                call("PUT", "$org/pages/$page/grants", JSONObject().put("principal", who).put("role", change.role.wire))
+            }
+        }
+    }
+
+    override suspend fun published(page: String) = call("GET", "$org/pages/$page/public-link").optJSONObject("publicLink")?.let { "$web/s/${it.getString("slug")}" }
+
+    override suspend fun publish(page: String, on: Boolean) {
+        if (on) call("PUT", "$org/pages/$page/public-link", JSONObject()) else call("DELETE", "$org/pages/$page/public-link")
+    }
+
+    override fun address(page: String) = slug?.let { "$web/w/$it/p/$page" }
 
     override suspend fun readInbox(id: String) {
         call("PATCH", "$org/inbox/$id", JSONObject().put("read", true))

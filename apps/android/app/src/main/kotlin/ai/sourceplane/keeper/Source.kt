@@ -11,10 +11,15 @@ import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
 import keeper.frame.Talk
+import keeper.frame.Access
+import keeper.frame.Change
 import keeper.frame.Comment
 import keeper.frame.Discussion
+import keeper.frame.Grant
 import keeper.frame.Person
+import keeper.frame.Role
 import keeper.frame.Verdict
+import keeper.frame.Who
 import keeper.frame.noticeText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -77,6 +82,13 @@ interface Source {
     suspend fun resolve(page: String, discussion: String, on: Boolean)
     suspend fun people(): List<Person>
     suspend fun readInbox(id: String)
+    suspend fun access(page: String): Access
+    suspend fun share(page: String, change: Change)
+    /** Its public address, when it has one. */
+    suspend fun published(page: String): String?
+    suspend fun publish(page: String, on: Boolean)
+    /** Where the website has it, for who can open it. */
+    fun address(page: String): String?
 }
 
 /** Invented pages, to try the app without an account. What is written stays until the app closes. */
@@ -136,8 +148,8 @@ class Sample(context: Context) : Source {
         met = met.map { if (it.id == meeting) it.copy(notes = true) else it }
     }
 
-    private val ada = Person("usr_" + "a".repeat(32), "Ada Example")
-    private val grace = Person("usr_" + "b".repeat(32), "Grace Example")
+    private val ada = Person("usr_" + "a".repeat(32), "Ada Example", "ada@example.com")
+    private val grace = Person("usr_" + "b".repeat(32), "Grace Example", "grace@example.com")
     private val said = mutableMapOf(
         "onboarding" to listOf(Discussion("c1", "first", false, listOf(Comment("c1", grace.id, "@[${ada.id}] can you look at the second step?", now.minus(40, ChronoUnit.MINUTES))))),
     )
@@ -155,6 +167,30 @@ class Sample(context: Context) : Source {
     override suspend fun resolve(page: String, discussion: String, on: Boolean) {
         said[page] = said[page].orEmpty().map { if (it.id == discussion) it.copy(resolved = on) else it }
     }
+
+    private val doors = mutableMapOf<String, Access>()
+    private val public = mutableSetOf<String>()
+
+    override suspend fun access(page: String) = doors.getOrPut(page) { Access(true, false, null, listOf(Grant("own", Who.Member(ada.id), Role.Full))) }
+
+    override suspend fun share(page: String, change: Change) {
+        val now = access(page)
+        doors[page] = when (change) {
+            Change.Close -> now.copy(closed = true)
+            Change.Open -> now.copy(closed = false, grants = now.grants.filter { it.who !is Who.Everyone })
+            is Change.Take -> now.copy(grants = now.grants.filter { it.id != change.grant })
+            is Change.Give -> now.copy(grants = now.grants.filter { it.who != change.who } + Grant(UUID.randomUUID().toString(), change.who, change.role))
+        }
+    }
+
+    /** Nothing goes on the web from here: the address is an example. */
+    override suspend fun published(page: String) = if (page in public) "https://example.com/s/sample" else null
+
+    override suspend fun publish(page: String, on: Boolean) {
+        if (on) public += page else public -= page
+    }
+
+    override fun address(page: String): String? = null
 
     private val read = mutableSetOf<String>()
 

@@ -7,7 +7,8 @@ import Foundation
 public struct Person: Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
-    public init(id: String, name: String) { (self.id, self.name) = (id, name) }
+    public let email: String?
+    public init(id: String, name: String, email: String? = nil) { (self.id, self.name, self.email) = (id, name, email) }
 }
 
 public struct Comment: Identifiable, Equatable, Sendable {
