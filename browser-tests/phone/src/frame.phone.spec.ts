@@ -16,6 +16,29 @@ async function open(page: Page, path: string) {
   await expect(page.getByText("Couldn't load your workspace.")).toHaveCount(0);
 }
 
+/** The foot measured: inside the screen, nothing over anything else, big enough for a thumb, no words cut. */
+async function footIsTidy(page: Page) {
+  const { width, height } = page.viewportSize()!;
+  const parts = await page.locator(".app-foot").evaluate((foot) =>
+    [...foot.querySelectorAll("button")]
+      .filter((b) => b.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !b.closest("[inert]"))
+      .map((b) => {
+        const { left, right, top, bottom } = b.getBoundingClientRect();
+        const cut = [b, ...b.querySelectorAll("*")].some((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 1 && getComputedStyle(el).overflowX !== "visible");
+        return { name: b.getAttribute("aria-label") ?? b.textContent ?? "", left, right, top, bottom, cut };
+      }),
+  );
+  expect(parts.length).toBeGreaterThan(1);
+  for (const a of parts) {
+    expect(a.left, a.name).toBeGreaterThanOrEqual(8);
+    expect(a.right, a.name).toBeLessThanOrEqual(width - 8);
+    expect(a.bottom, a.name).toBeLessThanOrEqual(height);
+    expect(Math.min(a.right - a.left, a.bottom - a.top), `${a.name}: size`).toBeGreaterThanOrEqual(44);
+    expect(a.cut, `${a.name}: cut`).toBe(false);
+    for (const b of parts) if (a !== b) expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${a.name} over ${b.name}`).toBe(true);
+  }
+}
+
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
   errors = [];
@@ -38,6 +61,12 @@ test("Home has the foot and no tab bar", async ({ page }) => {
   await expect(page.locator(".app-tabbar")).toHaveCount(0);
   await expect(page.getByText("Send Tomás the export")).toBeVisible();
   await picture(page, "home");
+  await footIsTidy(page);
+  // The last thing on the page is not under the foot.
+  const main = page.locator("main");
+  await main.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const last = await main.evaluate((el) => Math.max(...[...el.querySelectorAll("a, button, p, li")].filter((x) => x.checkVisibility()).map((x) => x.getBoundingClientRect().bottom)));
+  expect(last).toBeLessThanOrEqual((await opener(page).boundingBox())!.y + 1);
   // Nothing sticks out at the side.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
@@ -134,6 +163,7 @@ test("the one button opens to three names and goes there", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Meetings", exact: true })).toBeVisible();
   await page.waitForTimeout(500);
   await picture(page, "meetings");
+  await footIsTidy(page);
   await opener(page).click();
   await row.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Chat" })).toBeVisible();
@@ -172,6 +202,7 @@ test("on a page the foot steps away while reading down", async ({ page }) => {
   await expect(ask).toBeVisible();
   await page.waitForTimeout(400);
   await picture(page, "page");
+  await footIsTidy(page);
   const main = page.locator("main");
   for (const top of [200, 400, 600]) await main.evaluate((el, y) => el.scrollTo(0, y), top);
   await expect(ask).toBeHidden();
@@ -212,9 +243,10 @@ test("All pages, in the dark", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await withFakeApi(page);
   await open(page, `/w/${SLUG}/pages`);
-  await expect(page.locator("main").getByText("Roadmap for spring")).toBeVisible();
+  await expect(page.locator("main").getByRole("link", { name: "Roadmap for spring" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New page", exact: true })).toBeVisible();
   await picture(page, "pages-dark");
+  await footIsTidy(page);
   await page.getByRole("button", { name: "Open sidebar" }).click();
   await page.waitForTimeout(800);
   await picture(page, "menu-dark");

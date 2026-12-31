@@ -90,7 +90,13 @@ export function useSideMenu() {
       stop.current?.();
       stop.current = null;
       const to = next ? menuWidth(f.clientWidth) : 0;
-      if (next && !openRef.current) opener.current = document.activeElement as HTMLElement | null;
+      // Shown from the first moment: what is hidden cannot take the focus.
+      if (next && at.current === 0) place(0.01);
+      if (next && !openRef.current) {
+        // Safari gives no focus to a button that is tapped.
+        const focused = document.activeElement;
+        opener.current = focused instanceof HTMLElement && focused !== document.body ? focused : f.querySelector<HTMLElement>(".app-sidebar-open");
+      }
       if (next !== openRef.current) {
         openRef.current = next;
         setOpen(next);
@@ -109,7 +115,11 @@ export function useSideMenu() {
   const was = React.useRef(false);
   React.useEffect(() => {
     if (open) menu.current?.focus({ preventScroll: true });
-    else if (was.current && (document.activeElement === document.body || menu.current?.contains(document.activeElement))) opener.current?.focus({ preventScroll: true });
+    else if (was.current) {
+      // Unless something else has it by now, such as the page just chosen.
+      const now = document.activeElement;
+      if (now === document.body || now === veil.current || menu.current?.contains(now)) opener.current?.focus({ preventScroll: true });
+    }
     was.current = open;
   }, [open]);
 

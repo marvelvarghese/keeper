@@ -109,7 +109,11 @@ export function PlaceNav({
         }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // The finger has just left: no press.
+          }
           press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false, moved: false, timer: window.setTimeout(slide, HOLD_MS) };
         }}
         onPointerMove={(e) => {
