@@ -59,10 +59,23 @@ struct Asked {
     let answer: Talk
 }
 
+/// Is there a connection: yes, no, or the server wants the person to sign in again.
+enum Reach { case on, off, out }
+
 /// Where the app's pages come from: Keeper's test copy, or a sample that stays on the phone. Android's is `Source.kt`.
 @MainActor
 protocol Source: AnyObject {
     var account: Account { get }
+    var reach: Reach { get }
+    /// How much was done here that the server has not got.
+    var waiting: Int { get }
+    /// Sends what waits and brings what is worth having here; answers what to tell the person.
+    func sync() async -> [String]
+    /// What the server did not take.
+    func refused() -> [Refused]
+    func forget(_ one: Refused)
+    /// Another takes its place: nothing more is written here.
+    func end()
     func library() async throws -> [PageRow]
     func favorites() async throws -> [PageRow]
     func meetings() async throws -> [MeetingRow]
@@ -128,6 +141,12 @@ final class Sample: Source {
     private(set) var account = Account(workspace: "Example workspace", displayName: "Ada Example")
     private var kept = Habits(writeNotes: false, hideNumbers: true)
 
+    let reach = Reach.on
+    let waiting = 0
+    func sync() async -> [String] { [] }
+    func refused() -> [Refused] { [] }
+    func forget(_: Refused) {}
+    func end() {}
     func rename(_ name: String?) async throws { account.displayName = name }
     func members() async throws -> [Member] {
         [Member(id: ada.id, name: account.displayName ?? ada.name, email: ada.email, role: "Owner"), Member(id: grace.id, name: grace.name, email: grace.email, role: "Builder")]

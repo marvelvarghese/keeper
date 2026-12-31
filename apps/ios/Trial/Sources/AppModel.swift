@@ -1,5 +1,6 @@
 import Foundation
 import KeeperDocument
+import KeeperEditor
 import KeeperFrame
 
 enum Screen: String, CaseIterable {
@@ -74,9 +75,11 @@ final class AppModel {
     let habits: Shelf<Habits>
     let trashed: Shelf<PageRow>
     @ObservationIgnored private let onLeft: () -> Void
-    /// Written here and not yet on the server.
-    @ObservationIgnored private var drafts: [EditorModel] = []
-    var unsaved: Bool { drafts.contains { $0.saved == .saving || $0.saved == .offline } }
+    /// Something done here has not reached the server.
+    var unsaved: Bool { source.waiting > 0 }
+    /// Writing that the server did not take.
+    private(set) var refused: [Refused] = []
+    @ObservationIgnored private var syncing = false
 
     init(_ source: Source, onLeft: @escaping () -> Void = {}) {
         (self.source, self.onLeft) = (source, onLeft)
@@ -100,12 +103,39 @@ final class AppModel {
             }
         }
         recording.onEnded = { [weak self] in self?.follow($0) }
+        refused = source.refused()
         refresh()
+        Task { [weak self] in
+            // Often while something waits or there is no connection, seldom otherwise.
+            while let source = self?.source, source.reach != .out {
+                try? await Task.sleep(for: .seconds(source.waiting > 0 || source.reach == .off ? 10 : 120))
+                let away = source.reach == .off
+                await self?.catchUp()
+                if away, source.reach == .on { self?.refresh() }
+            }
+        }
+    }
+
+    /// What waits here goes to the server, and what is worth having comes.
+    private func catchUp() async {
+        guard !syncing else { return }
+        syncing = true
+        defer { syncing = false }
+        if let news = await source.sync().first { notice = Notice(words: news) }
+        refused = source.refused()
+    }
+
+    func forget(_ one: Refused) {
+        source.forget(one)
+        refused = source.refused()
     }
 
     func refresh() {
-        Task { await library.load() }
-        Task { await favorites.load() }
+        Task {
+            await library.load()
+            await favorites.load()
+            await catchUp()
+        }
         Task { await meetings.load() }
         Task { await inbox.load() }
         Task { await asking.earlier.load() }
@@ -170,6 +200,7 @@ final class AppModel {
             let made = try await self.source.create(title: title, words: words)
             await self.library.load()
             self.notice = Notice(words: "Saved as a new page", button: "Open") { self.open(made) }
+            await self.catchUp()
         }
     }
 
@@ -254,8 +285,6 @@ final class AppModel {
 
     private func opened(_ row: PageRow) async throws -> OpenPage {
         let model = try await source.open(row)
-        drafts.removeAll { $0 === model || ($0.saved != .saving && $0.saved != .offline) }
-        drafts.append(model)
         return OpenPage(row: row, model: model)
     }
 

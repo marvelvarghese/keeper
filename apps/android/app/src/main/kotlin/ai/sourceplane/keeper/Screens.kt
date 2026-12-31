@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,7 +98,7 @@ fun Place(app: AppModel, onMenu: () -> Unit) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(R.drawable.ic_menu, "Menu", onMenu)
             Spacer(Modifier.weight(1f))
-            if (app.source.line == Line.Off) NoLine()
+            if (app.source.reach == Reach.Off) NoLine()
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("list"), contentPadding = LIST) {
             when (app.screen) {

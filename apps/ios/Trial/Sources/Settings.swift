@@ -1,3 +1,4 @@
+import KeeperEditor
 import KeeperFrame
 import SwiftUI
 
@@ -22,6 +23,7 @@ struct SettingsRows: View {
     @State private var noticing = false
     @State private var leaving = false
     @State private var text = ""
+    @State private var reading: Refused?
 
     var body: some View {
         let who = app.source.account
@@ -33,6 +35,15 @@ struct SettingsRows: View {
             TextField("Your name", text: $text)
             Button("Cancel", role: .cancel) {}
             Button("Save") { app.call(text) }
+        }
+        // A page that is gone, or closed to this person: what was written in it is only here.
+        if !app.refused.isEmpty {
+            part("Not taken by the server")
+                .confirmationDialog(reading?.title ?? "", isPresented: Binding { reading != nil } set: { if !$0 { reading = nil } }, titleVisibility: .visible, presenting: reading) { one in
+                    Button("Send it somewhere") { app.passing = ShareSheet.Words(text: "\(one.title)\n\n\(one.words)") }
+                    Button("Delete it", role: .destructive) { app.forget(one) }
+                } message: { Text($0.words.prefix(600)) }
+            ForEach(app.refused) { one in entry(one.title, "Send it somewhere or put it away") { reading = one } }
         }
         part("Your meetings")
         if let problem = app.habits.problem { quiet(problem) }
@@ -68,7 +79,7 @@ struct SettingsRows: View {
             .alert("Sign out of Keeper?", isPresented: $leaving) {
                 Button("Cancel", role: .cancel) {}
                 Button("Sign out", role: .destructive) { app.leave() }
-            } message: { Text(app.unsaved ? "Something you wrote has not reached the server yet. It is lost if you sign out now." : "Your notes stay in your workspace.") }
+            } message: { Text(app.unsaved ? "Something you did here has not reached the server yet. It is lost if you sign out now." : "Your notes stay in your workspace.") }
     }
 
     private func part(_ words: String) -> some View {

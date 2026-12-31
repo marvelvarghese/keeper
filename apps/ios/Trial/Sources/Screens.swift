@@ -26,8 +26,13 @@ struct PlaceScreen: View {
         .background(Ink.paper)
         .id(app.screen)
         .safeAreaInset(edge: .top, spacing: 0) {
-            IconButton(symbol: "line.3.horizontal", name: "Menu", act: openMenu)
-                .padding(.leading, 6).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).background(Ink.paper)
+            HStack {
+                IconButton(symbol: "line.3.horizontal", name: "Menu", act: openMenu)
+                Spacer()
+                // All that says there is no connection: the app goes on with what is on the phone.
+                if app.source.reach == .off { Image(systemName: "icloud.slash").foregroundStyle(Ink.quiet).padding(.trailing, 14).accessibilityLabel("No connection") }
+            }
+            .padding(.leading, 6).frame(minHeight: 52).background(Ink.paper)
         }
         .refreshable { app.refresh() }
     }

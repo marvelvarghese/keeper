@@ -76,7 +76,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         private set
     private var slug: String? = null
     private lateinit var kept: Kept
-    override var line by mutableStateOf(Line.On)
+    override var reach by mutableStateOf(Reach.On)
         private set
     override var waiting by mutableIntStateOf(0)
         private set
@@ -171,7 +171,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
 
     override suspend fun sync(): List<String> = withContext(Dispatchers.IO) {
         val news = send().toMutableList()
-        if (line == Line.Off) {
+        if (reach == Reach.Off) {
             // Is there a connection again?
             try {
                 call("GET", "/v1/auth/session")
@@ -182,7 +182,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
             }
             news += send()
         }
-        if (line != Line.On) return@withContext news
+        if (reach != Reach.On) return@withContext news
         for (id in kept.unsent()) {
             if (open[id]?.owes == true) continue
             val mine = kept.page(id) ?: continue
@@ -597,7 +597,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
                 connection.outputStream.use { it.write(body) }
             }
             val status = connection.responseCode
-            line = if (status == 401 && signedIn) Line.Out else Line.On
+            reach = if (status == 401 && signedIn) Reach.Out else Reach.On
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.bufferedReader()?.readText().orEmpty()
             val answer = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
             if (status >= 400) {
@@ -606,7 +606,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
             }
             answer.optJSONObject("data") ?: JSONObject()
         } catch (error: IOException) {
-            line = Line.Off
+            reach = Reach.Off
             throw error
         } finally {
             connection.disconnect()

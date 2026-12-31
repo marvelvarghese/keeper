@@ -1,5 +1,6 @@
 import Foundation
 import KeeperDocument
+import KeeperEditor
 import KeeperFrame
 
 /// What the server said when it said no.
@@ -11,8 +12,12 @@ struct ApiError: Error {
     var detail: String?
 }
 
-/// The few calls the app makes, on Keeper's test copy. Android's is `KeeperApi.kt`.
-@MainActor
+/// The server's no to a page written by a newer app: it stays here until this one is newer too.
+let tooNew = "schema_too_new"
+
+/// The few calls the app makes, on Keeper's test copy, and what stays on the
+/// phone for when there is no connection. Android's is `KeeperApi.kt`.
+@MainActor @Observable
 final class KeeperApi: Source {
     private let edge = "https://keeper-api-edge-stage.cookpool.workers.dev"
     private let web = "https://keeper-web-console-next-stage.cookpool.workers.dev"
@@ -22,8 +27,32 @@ final class KeeperApi: Source {
     /// Each view's own filter, as the server wrote it: a calendar asks with it and its days.
     private var filters: [String: Any] = [:]
     private(set) var account = Account()
+    private(set) var reach = Reach.on
+    private(set) var waiting = 0
+    @ObservationIgnored private var kept: Kept!
+    @ObservationIgnored private var sending = false
+    /// Pages that were opened, to not send for one that sends for itself.
+    @ObservationIgnored private var opened: [String: EditorModel] = [:]
+    private var signedIn: Bool { !org.isEmpty }
 
-    private struct Answer<T: Decodable>: Decodable { let data: T }
+    /// Someone is signed in here since before: false when not.
+    func resume() -> Bool {
+        if let (session, token) = Phone.session { enter(session, token) }
+        return signedIn
+    }
+
+    private func enter(_ session: Session, _ token: String) {
+        self.token = token
+        org = "/v1/organizations/\(session.org)"
+        slug = session.slug
+        account = Account(workspace: session.workspace, displayName: session.displayName, email: session.email)
+        kept = Kept(Phone.home(session))
+        count()
+    }
+
+    private func count() { waiting = kept.ops.count + kept.unsent().count }
+
+    private struct Told<T: Decodable>: Decodable { let data: T }
     private struct Refusal: Decodable {
         struct Rule: Decodable { let message: String? }
         struct Details: Decodable { let rule: Rule? }
@@ -67,34 +96,176 @@ final class KeeperApi: Source {
     /// Signs in, to the first workspace the person is in; false when there is none.
     func completeLogin(_ challenge: String, _ code: String) async throws -> Bool {
         struct Done: Decodable { let token: String }
-        struct Session: Decodable {
-            struct User: Decodable { let displayName: String?; let email: String? }
+        struct Known: Decodable {
+            struct User: Decodable { let id: String; let displayName: String?; let email: String? }
             let user: User
         }
         struct All: Decodable {
             struct One: Decodable { let id: String; let name: String; let slug: String? }
             let organizations: [One]
         }
-        token = try await call(Done.self, "POST", "/v1/auth/login/complete", ["challengeId": challenge, "code": code]).token
-        let user = try await call(Session.self, "GET", "/v1/auth/session").user
+        let token = try await call(Done.self, "POST", "/v1/auth/login/complete", ["challengeId": challenge, "code": code]).token
+        self.token = token
+        let user = try await call(Known.self, "GET", "/v1/auth/session").user
         guard let first = try await call(All.self, "GET", "/v1/organizations").organizations.first else { return false }
-        org = "/v1/organizations/\(first.id)"
-        slug = first.slug
-        account = Account(workspace: first.name, displayName: user.displayName, email: user.email)
+        let session = Session(user: user.id, org: first.id, slug: first.slug, workspace: first.name, displayName: user.displayName, email: user.email)
+        Phone.keep(session, token: token)
+        enter(session, token)
         return true
     }
 
+    /// Asks, and keeps the answer; without a connection the last answer is it.
+    private func read<T: Decodable>(_ type: T.Type, _ path: String, _ method: String = "GET", _ body: [String: Any]? = nil) async throws -> T {
+        let words = try body.map { try JSONSerialization.data(withJSONObject: $0, options: .sortedKeys) }
+        let question = path + String(decoding: words ?? Data(), as: UTF8.self)
+        let bytes: Data
+        do {
+            bytes = try await ask(method, path, words, "application/json")
+            kept.keep(bytes, to: question)
+        } catch {
+            guard isLater(error), let last = kept.answer(to: question) else { throw error }
+            bytes = last
+        }
+        return try JSONDecoder().decode(Told<T>.self, from: bytes).data
+    }
+
+    /// What was kept, without asking.
+    private func last<T: Decodable>(_: T.Type, _ path: String) -> T? { kept.answer(to: path).flatMap { try? JSONDecoder().decode(Told<T>.self, from: $0).data } }
+
+    private func isLater(_ error: Error) -> Bool {
+        if let error = error as? ApiError { return answer(of: error.status) == .later }
+        return error is URLError
+    }
+
+    private func isRefused(_ error: Error) -> Bool { (error as? ApiError).map { answer(of: $0.status) == .refused } ?? false }
+
+    // MARK: Changes that wait for a connection (keeper-offline section 3)
+
+    /// Kept first, then sent. The server's no is the caller's; no connection is nobody's trouble.
+    private func change(_ act: Act, _ page: String, _ title: String, _ method: String, _ path: String, _ body: [String: Any]? = nil) async throws {
+        let words = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+        let op = Op(act, page: page, title: title, method, path, body: words)
+        kept.add(op)
+        try await sendWaiting(mine: op.key)
+    }
+
+    /// Sends what waits, in its order; answers what the server did not take, but throws its no to `mine`.
+    @discardableResult
+    private func sendWaiting(mine: String? = nil) async throws -> [String] {
+        // One at a time: what another has begun may well send this one too.
+        while sending {
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        sending = true
+        defer {
+            sending = false
+            count()
+        }
+        var news: [String] = []
+        while let op = kept.ops.first {
+            do {
+                _ = try await ask(op.method, op.path, op.body.map { Data($0.utf8) }, "application/json", ["idempotency-key": op.key])
+                kept.remove([op])
+            } catch {
+                guard isRefused(error), let status = (error as? ApiError)?.status else { break }
+                let gone = fallen(with: op, status, kept.ops)
+                // A page that was not made: what was written in it is not lost with it.
+                if op.act == .create { putAside(op.page) }
+                kept.remove(gone)
+                if op.key == mine { throw error }
+                news.append("The server did not take a change to “\(titled(op.title))”. \(said(error))")
+            }
+        }
+        return news
+    }
+
+    func sync() async -> [String] {
+        var news = (try? await sendWaiting()) ?? []
+        if reach == .off {
+            // Is there a connection again?
+            guard (try? await call(Nothing.self, "GET", "/v1/auth/session")) != nil else { return news }
+            news += (try? await sendWaiting()) ?? []
+        }
+        guard reach == .on else { return news }
+        for id in kept.unsent() where opened[id]?.owes != true {
+            guard let mine = kept.page(id), let doc = try? PageDoc.open(state: mine.state, schemaVersion: UInt32(mine.version)), let update = try? doc.changesSince(stateVector: mine.sent) else { continue }
+            let now = doc.stateVector()
+            do {
+                try doc.apply(update: try await save(id, update: update, stateVector: now, schemaVersion: schemaVersion))
+                // Someone may have opened it, and written on, meanwhile.
+                if kept.page(id)?.state == mine.state {
+                    kept.keep(KeptPage(id: id, title: mine.title, state: doc.state(), sent: now, version: mine.version, seen: mine.seen, opened: mine.opened, unsent: false))
+                }
+            } catch {
+                if isRefused(error) {
+                    if (error as? ApiError)?.code != tooNew { news.append("What you wrote in “\(mine.title)” was not taken. It is in Settings.") }
+                } else { break }
+            }
+        }
+        await fill()
+        count()
+        return news
+    }
+
+    /// Favourites and what was opened lately come to the phone, one at a time.
+    private func fill() async {
+        guard let pages = last(Pages.self, allPages)?.pages.filter({ ($0.kind ?? "page") == "page" }), !pages.isEmpty else { return }
+        let stars = last(Stars.self, "\(org)/favorites")?.favorites.map(\.page) ?? []
+        let starred = Set(stars.map(\.id))
+        let all = Dictionary((pages + stars).map { ($0.id, $0) }) { first, _ in first }
+        let (fetch, drop) = worthKeeping(all.values.map { Candidate($0.id, changed: $0.updatedAt, starred: starred.contains($0.id)) }, kept.all(), now: milliseconds())
+        for id in drop where opened[id]?.owes != true { kept.drop(id) }
+        for id in fetch {
+            guard let row = all[id] else { continue }
+            do {
+                let got = try await call(Loaded.self, "GET", "\(org)/pages/\(id)/doc")
+                let had = kept.page(id)
+                guard opened[id]?.owes != true, had?.unsent != true, let sent = try? PageDoc.open(state: got.state, schemaVersion: got.schemaVersion).stateVector() else { continue }
+                kept.keep(KeptPage(id: id, title: titled(row.title), state: got.state, sent: sent, version: Int(got.schemaVersion), seen: row.updatedAt, opened: had?.opened ?? 0, unsent: false))
+            } catch {
+                if !isRefused(error) { return }
+            }
+        }
+    }
+
+    /// The words of a page that cannot be sent stay, in Settings, until the person puts them away.
+    private func putAside(_ id: String) {
+        guard let mine = kept.page(id) else { return }
+        if mine.unsent {
+            let words = (try? PageDoc.open(state: mine.state, schemaVersion: UInt32(mine.version)))?.blocks().map(\.words).joined(separator: "\n")
+            kept.refuse("\(id) \(milliseconds())", mine.title, words ?? "")
+        }
+        kept.drop(id)
+    }
+
+    func refused() -> [Refused] { signedIn ? kept.refused() : [] }
+    func forget(_ one: Refused) { kept.forget(one) }
+    func end() { if signedIn { kept.end() } }
+
+    private struct Pages: Decodable { let pages: [Page] }
+    private struct Stars: Decodable {
+        struct One: Decodable { let page: Page }
+        let favorites: [One]
+    }
+
+    private var allPages: String { "\(org)/pages?all=1&sort=edited&limit=100" }
+
+    /// A page as it is known here, by an op that says little of it.
+    private func row(of op: Op) -> PageRow {
+        last(Pages.self, allPages)?.pages.first { $0.id == op.page }?.row ?? PageRow(id: op.page, title: titled(op.title), icon: nil, updatedAt: Date(timeIntervalSince1970: Double(op.at) / 1000))
+    }
+
+    private func title(of page: String) -> String {
+        [allPages, "\(org)/trash?limit=100"].lazy.compactMap { self.last(Pages.self, $0)?.pages.first { $0.id == page }?.title }.first ?? kept.page(page)?.title ?? ""
+    }
+
     func library() async throws -> [PageRow] {
-        struct All: Decodable { let pages: [Page] }
-        return try await call(All.self, "GET", "\(org)/pages?all=1&sort=edited&limit=100").pages.map(\.row)
+        try await read(Pages.self, allPages).pages.map(\.row).with(kept.ops, adds: [.create, .restore], takes: [.trash], id: \.id, make: row(of:))
     }
 
     func favorites() async throws -> [PageRow] {
-        struct All: Decodable {
-            struct One: Decodable { let page: Page }
-            let favorites: [One]
-        }
-        return try await call(All.self, "GET", "\(org)/favorites").favorites.map(\.page.row)
+        try await read(Stars.self, "\(org)/favorites").favorites.map(\.page.row).with(kept.ops, adds: [.star], takes: [.unstar, .trash], id: \.id, make: row(of:))
     }
 
     private struct Meeting: Decodable {
@@ -111,7 +282,7 @@ final class KeeperApi: Source {
 
     func meetings() async throws -> [MeetingRow] {
         struct All: Decodable { let meetings: [Meeting] }
-        return try await call(All.self, "GET", "\(org)/meetings").meetings.map(\.row)
+        return try await read(All.self, "\(org)/meetings").meetings.map(\.row)
     }
 
     func meeting(_ id: String) async throws -> MeetingRow { try await call(OneMeeting.self, "GET", "\(org)/meetings/\(id)").meeting.row }
@@ -152,7 +323,7 @@ final class KeeperApi: Source {
             }
             let items: [One]
         }
-        return try await call(All.self, "GET", "\(org)/inbox?filter=all").items.map {
+        return try await read(All.self, "\(org)/inbox?filter=all").items.map {
             InboxRow(id: $0.id, pageId: $0.pageId, pageTitle: titled($0.pageTitle), kind: $0.kind, snippet: $0.snippet, at: moment($0.createdAt), unread: $0.readAt == nil, comment: $0.commentId != nil)
         }
     }
@@ -165,22 +336,33 @@ final class KeeperApi: Source {
         var safe = CharacterSet.alphanumerics
         safe.insert(charactersIn: "-._~")
         let query = words.addingPercentEncoding(withAllowedCharacters: safe) ?? ""
-        return try await call(All.self, "GET", "\(org)/search?q=\(query)").results.map { one in
-            // The matched words come between two control characters.
-            Hit(page: one.page.row, snippet: String(one.snippet.unicodeScalars.filter { $0.value >= 32 }.map(Character.init)))
+        do {
+            return try await call(All.self, "GET", "\(org)/search?q=\(query)").results.map { one in
+                // The matched words come between two control characters.
+                Hit(page: one.page.row, snippet: String(one.snippet.unicodeScalars.filter { $0.value >= 32 }.map(Character.init)))
+            }
+        } catch let error as URLError where error.code != .cancelled {
+            // Without a connection, by their names.
+            return try await library().filter { $0.title.localizedCaseInsensitiveContains(words.trimmingCharacters(in: .whitespaces)) }.map { Hit(page: $0, snippet: "") }
         }
     }
 
+    /// Made here, so it works without a connection: its id, and its first bytes, are the ones the server would make.
     func create(title: String, words: String) async throws -> PageRow {
-        struct Made: Decodable { let page: Page }
-        var body: [String: Any] = ["title": title]
-        if !words.isEmpty { body["content"] = ["markdown": words] }
-        return try await call(Made.self, "POST", "\(org)/pages", body).page.row
+        let id = "pg_" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        let now = milliseconds()
+        let doc = try PageDoc.open(state: seed(page: id) ?? Data(), schemaVersion: UInt32(schemaVersion))
+        let first = doc.stateVector()
+        let full = !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if full { Editor(doc).write(words) }
+        kept.keep(KeptPage(id: id, title: titled(title), state: doc.state(), sent: first, version: schemaVersion, seen: "", opened: now, unsent: full))
+        try await change(.create, id, title, "POST", "\(org)/pages", ["id": id, "title": title])
+        return PageRow(id: id, title: titled(title), icon: nil, updatedAt: Date())
     }
 
-    func favorite(_ page: String, _ on: Bool) async throws { _ = try await call(Nothing.self, on ? "PUT" : "DELETE", "\(org)/favorites/\(page)") }
-    func trash(_ page: String) async throws { _ = try await call(Nothing.self, "DELETE", "\(org)/pages/\(page)") }
-    func restore(_ page: String) async throws { _ = try await call(Nothing.self, "POST", "\(org)/pages/\(page)/restore") }
+    func favorite(_ page: String, _ on: Bool) async throws { try await change(on ? .star : .unstar, page, title(of: page), on ? "PUT" : "DELETE", "\(org)/favorites/\(page)") }
+    func trash(_ page: String) async throws { try await change(.trash, page, title(of: page), "DELETE", "\(org)/pages/\(page)") }
+    func restore(_ page: String) async throws { try await change(.restore, page, title(of: page), "POST", "\(org)/pages/\(page)/restore") }
 
     func comments(_ page: String) async throws -> [Discussion] {
         struct All: Decodable {
@@ -304,7 +486,7 @@ final class KeeperApi: Source {
 
     func database(_ id: String) async throws -> Database {
         struct Said: Decodable { let database: Shape }
-        let all = try await call(Said.self, "GET", "\(org)/databases/\(id)").database
+        let all = try await read(Said.self, "\(org)/databases/\(id)").database
         for view in all.views { filters[view.id] = view.config?.filter?.json }
         return Database(id: all.id, title: titled(all.title), properties: all.properties.map { one in
             Property(one.id, one.name, one.type, options: (one.config?.options ?? []).map { Option($0.id, $0.name, $0.color ?? "") }, format: one.config?.numberFormat)
@@ -327,12 +509,19 @@ final class KeeperApi: Source {
             let within: [String: Any] = ["property": days.property, "op": "within", "value": ["start": days.first, "end": days.last]]
             asked["filter"] = ["and": [filters[view.id], within].compactMap { $0 }]
         }
-        let got = try await call(Said.self, "POST", "\(org)/databases/\(database)/query", asked)
-        return Rows(rows: got.rows.map { DataRow(id: $0.id, title: $0.title, icon: $0.icon, values: $0.values.compactMapValues(\.value)) }, next: got.nextCursor, names: (got.related ?? [:]).mapValues { titled($0.title ?? "") })
+        let got = try await read(Said.self, "\(org)/databases/\(database)/query", "POST", asked)
+        // What was set here and is not sent yet.
+        let changes = kept.ops.filter { $0.act == .set }
+        func values(_ row: Said.Row) -> [String: Value] {
+            var all = row.values
+            for op in changes where op.page == row.id { all.merge((op.body.flatMap { try? JSONDecoder().decode([String: Anything].self, from: Data($0.utf8)) }) ?? [:]) { $1 } }
+            return all.compactMapValues(\.value)
+        }
+        return Rows(rows: got.rows.map { DataRow(id: $0.id, title: $0.title, icon: $0.icon, values: values($0)) }, next: got.nextCursor, names: (got.related ?? [:]).mapValues { titled($0.title ?? "") })
     }
 
     func setValue(_ row: String, _ property: Property, _ value: Value?) async throws {
-        _ = try await call(Nothing.self, "PATCH", "\(org)/pages/\(row)/values", [property.id: value.map(json) ?? NSNull()])
+        try await change(.set, row, property.name, "PATCH", "\(org)/pages/\(row)/values", [property.id: value.map(json) ?? NSNull()])
     }
 
     func addRow(_ database: String, _ title: String, _ values: [String: Value]) async throws {
@@ -352,6 +541,10 @@ final class KeeperApi: Source {
     func rename(_ name: String?) async throws {
         _ = try await call(Nothing.self, "PATCH", "/v1/auth/profile", ["displayName": name as Any? ?? NSNull()] as [String: Any])
         account.displayName = name
+        if var (session, token) = Phone.session {
+            session.displayName = name
+            Phone.keep(session, token: token)
+        }
     }
 
     func members() async throws -> [Member] {
@@ -380,12 +573,15 @@ final class KeeperApi: Source {
     }
 
     func trashed() async throws -> [PageRow] {
-        struct All: Decodable { let pages: [Page] }
-        return try await call(All.self, "GET", "\(org)/trash?limit=100").pages.map(\.row)
+        try await read(Pages.self, "\(org)/trash?limit=100").pages.map(\.row).with(kept.ops, adds: [.trash], takes: [.restore], id: \.id, make: row(of:))
     }
 
     func signOut() async throws {
-        defer { token = nil }
+        defer {
+            token = nil
+            kept.end()
+            Phone.wipe()
+        }
         _ = try await call(Nothing.self, "POST", "/v1/auth/logout")
     }
 
@@ -396,17 +592,59 @@ final class KeeperApi: Source {
     /// The page as the server has it.
     func state(_ page: String) async throws -> Data { try await call(Loaded.self, "GET", "\(org)/pages/\(page)/doc").state }
 
+    private func isMade(_ page: String) -> Bool { !kept.ops.contains { $0.act == .create && $0.page == page } }
+
+    /// From the server, with what was written here and is not there yet; without a connection, as this phone has it.
     func open(_ page: PageRow) async throws -> EditorModel {
-        let doc = try await call(Loaded.self, "GET", "\(org)/pages/\(page.id)/doc")
-        return EditorModel(try PageDoc.open(state: doc.state, schemaVersion: doc.schemaVersion), home: Home(api: self, page: page.id))
+        if let one = opened[page.id], one.owes { return one }
+        let mine = kept.page(page.id)
+        var got: Loaded?
+        if mine == nil || isMade(page.id) {
+            do { got = try await call(Loaded.self, "GET", "\(org)/pages/\(page.id)/doc") } catch {
+                if isRefused(error) {
+                    putAside(page.id)
+                    count()
+                }
+                guard mine != nil, isLater(error) else { throw error }
+            }
+        }
+        let version = got.map { Int($0.schemaVersion) } ?? mine?.version ?? schemaVersion
+        let doc = try PageDoc.open(state: got?.state ?? mine?.state ?? Data(), schemaVersion: UInt32(version))
+        let sent = got == nil ? mine?.sent ?? Data() : doc.stateVector()
+        let owes = mine?.unsent == true
+        if owes, got != nil, let mine { try doc.apply(update: mine.state) }
+        let home = Home(api: self, page: page.id, title: page.title, version: version, seen: got == nil ? mine?.seen ?? "" : "")
+        home.keep(doc.state(), sent: sent, unsent: owes)
+        let model = EditorModel(doc, home: home, sent: sent, owes: owes)
+        if opened.count > 50 { opened = opened.filter(\.value.owes) }
+        opened[page.id] = model
+        return model
+    }
+
+    func keep(_ page: KeptPage) {
+        kept.keep(page)
+        count()
     }
 
     /// Sends a change; answers what the server has that this phone lacks.
     func save(_ page: String, update: Data, stateVector: Data, schemaVersion: Int) async throws -> Data {
         struct Saved: Decodable { let update: Data }
-        return try await call(Saved.self, "POST", "\(org)/pages/\(page)/doc", [
-            "update": update.base64EncodedString(), "stateVector": stateVector.base64EncodedString(), "schemaVersion": schemaVersion,
-        ]).update
+        // The page itself comes first, when it was made here.
+        if !isMade(page) {
+            try await sendWaiting()
+            if !isMade(page) { throw URLError(.notConnectedToInternet) }
+        }
+        do {
+            return try await call(Saved.self, "POST", "\(org)/pages/\(page)/doc", [
+                "update": update.base64EncodedString(), "stateVector": stateVector.base64EncodedString(), "schemaVersion": schemaVersion,
+            ]).update
+        } catch {
+            if isRefused(error), (error as? ApiError)?.code != tooNew {
+                putAside(page)
+                count()
+            }
+            throw error
+        }
     }
 
     func chats() async throws -> [ChatRow] {
@@ -470,6 +708,12 @@ final class KeeperApi: Source {
     }
 
     private func send<T: Decodable>(_: T.Type, _ method: String, _ path: String, _ body: Data?, _ kind: String, _ headers: [String: String] = [:], wait: Double = 60) async throws -> T {
+        let bytes = try await ask(method, path, body, kind, headers, wait: wait)
+        if let nothing = Nothing() as? T { return nothing }
+        return try JSONDecoder().decode(Told<T>.self, from: bytes).data
+    }
+
+    private func ask(_ method: String, _ path: String, _ body: Data?, _ kind: String, _ headers: [String: String] = [:], wait: Double = 60) async throws -> Data {
         var request = URLRequest(url: URL(string: edge + path)!)
         request.timeoutInterval = wait
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
@@ -480,14 +724,18 @@ final class KeeperApi: Source {
             request.setValue(kind, forHTTPHeaderField: "content-type")
             request.httpBody = body
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response): (Data, URLResponse)
+        do { (data, response) = try await URLSession.shared.data(for: request) } catch {
+            if let error = error as? URLError, error.code != .cancelled { reach = .off }
+            throw error
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        reach = status == 401 && signedIn ? .out : .on
         guard status < 400 else {
             let refusal = try? JSONDecoder().decode(Refusal.self, from: data)
             throw ApiError(status: status, code: refusal?.error?.code ?? "", message: refusal?.error?.message ?? "", detail: refusal?.error?.details?.rule?.message)
         }
-        if let nothing = Nothing() as? T { return nothing }
-        return try JSONDecoder().decode(Answer<T>.self, from: data).data
+        return data
     }
 }
 

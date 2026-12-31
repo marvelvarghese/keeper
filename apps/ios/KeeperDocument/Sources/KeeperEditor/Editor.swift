@@ -89,6 +89,20 @@ public final class Editor {
         ("[] ", "checkListItem", 0), ("[ ] ", "checkListItem", 0), ("> ", "quote", 0), ("``` ", "codeBlock", 0),
     ]
 
+    /// Puts a note in a page that is still empty, a line to a block: what starts with "- " and the like becomes that.
+    public func write(_ text: String) {
+        guard var id = blocks.first?.id else { return }
+        let all = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        for (index, line) in all.enumerated() {
+            run {
+                if index > 0 { id = try self.doc.insertAfter(block: id, kind: "paragraph", level: 0, newId: self.newId()).block }
+                _ = try self.doc.replace(block: id, at: 0, remove: 0, text: line.replacingOccurrences(of: atom, with: ""))
+                return nil
+            }
+            shortcut(id)
+        }
+    }
+
     /// "# " at the start of a line and the like: the block becomes what they stand for.
     private func shortcut(_ id: String) {
         guard let block = block(id), block.kind == "paragraph" else { return }

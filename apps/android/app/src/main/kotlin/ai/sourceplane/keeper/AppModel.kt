@@ -254,11 +254,11 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
 
     /** Often while something waits or there is no connection, seldom otherwise. */
     private suspend fun keepUp() {
-        while (source.line != Line.Out) {
-            delay(if (source.waiting > 0 || source.line == Line.Off) 10_000 else 120_000)
-            val away = source.line == Line.Off
+        while (source.reach != Reach.Out) {
+            delay(if (source.waiting > 0 || source.reach == Reach.Off) 10_000 else 120_000)
+            val away = source.reach == Reach.Off
             catchUp()
-            if (away && source.line == Line.On) refresh()
+            if (away && source.reach == Reach.On) refresh()
         }
     }
 

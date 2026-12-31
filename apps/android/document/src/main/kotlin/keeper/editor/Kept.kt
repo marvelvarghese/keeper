@@ -106,8 +106,9 @@ class Kept(private val home: File) {
     @Synchronized fun unsent(): List<String> = pages.listFiles().orEmpty().filter { it.resolve("unsent").exists() }.mapNotNull { at -> at.resolve("about").takeIf { it.exists() }?.readText()?.substringBefore('\n') }
 
     /** The words of a page that the server did not take, for the person to pass on or put away: never lost without a word. */
-    @Synchronized fun refuse(key: String, title: String, words: String) = put(refusals.resolve(nameOf(key)), "${title.replace('\n', ' ')}\n$words".toByteArray())
-    @Synchronized fun refused(): List<Refused> = refusals.listFiles().orEmpty().filter { !it.name.endsWith(PART) }.sortedBy { it.lastModified() }.map { it.readText().let { text -> Refused(it.name, text.substringBefore('\n'), text.substringAfter('\n')) } }
+    @Synchronized fun refuse(key: String, title: String, words: String) = put(refusals.resolve(nameOf(key)), "${System.currentTimeMillis()}\n${title.replace('\n', ' ')}\n$words".toByteArray())
+    @Synchronized fun refused(): List<Refused> = refusals.listFiles().orEmpty().filter { !it.name.endsWith(PART) }.map { it.name to it.readText().split("\n", limit = 3) }
+        .filter { it.second.size == 3 }.sortedBy { it.second[0] }.map { (name, parts) -> Refused(name, parts[1], parts[2]) }
     @Synchronized fun forget(one: Refused) {
         refusals.resolve(one.key).delete()
     }

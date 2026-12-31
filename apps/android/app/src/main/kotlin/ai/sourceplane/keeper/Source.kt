@@ -50,12 +50,12 @@ data class ChatRow(val id: String, val title: String, val at: Instant)
 class Asked(val chat: String, val question: Talk, val answer: Talk)
 
 /** Is there a connection: yes, no, or the server wants the person to sign in again. */
-enum class Line { On, Off, Out }
+enum class Reach { On, Off, Out }
 
 /** Where the app's pages come from: Keeper's test copy, or a sample that stays on the phone. */
 interface Source {
     val account: Account
-    val line: Line
+    val reach: Reach
     /** How much was done here that the server has not got. */
     val waiting: Int
     /** Sends what waits and brings what is worth having here; answers what to tell the person. */
@@ -129,7 +129,7 @@ class Sample(context: Context) : Source {
     override var account = Account("Example workspace", "Ada Example", null)
         private set
     private var habits = Habits(false, true, null)
-    override val line = Line.On
+    override val reach = Reach.On
     override val waiting = 0
     override suspend fun sync() = emptyList<String>()
     override fun refused() = emptyList<Refused>()

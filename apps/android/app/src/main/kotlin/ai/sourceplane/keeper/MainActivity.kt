@@ -125,7 +125,7 @@ private fun Trial(trial: TrialModel = viewModel()) {
     val context = LocalContext.current.applicationContext
     val app = trial.app
     // The server ended the session: what is on this phone stays for when they are back.
-    val again = app?.source?.line == Line.Out
+    val again = app?.source?.reach == Reach.Out
     if (app != null && !again) App(app) else SignIn(trial.phone, again, onSample = { trial.enter(Sample(context)) }, onSignedIn = trial::enter)
 }
 
