@@ -159,6 +159,7 @@ class FrameTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("source-1").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("source-1").performClick()
         rule.waitUntil(5_000) { app.page?.row?.title == "Reading list" }
+        shown("Ask about this page")
         // Back returns to the answer.
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         shown("Where is the reading list?")
