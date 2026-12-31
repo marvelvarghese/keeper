@@ -627,3 +627,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2027-01-01, Claude Code. keeper-phones KZ-9: the design's frame on Android:
   side menu, one button, the lists of pages, search, a new note. Next: KZ-10,
   the iPhone's.
+- 2027-01-01, Claude Code. keeper-phones KZ-10: the same frame on the iPhone.
+  Next: the copy on the phone, then comments and share, recording, Ask.

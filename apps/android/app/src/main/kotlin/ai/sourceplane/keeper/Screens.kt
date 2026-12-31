@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -196,7 +197,7 @@ private fun Line(icon: String?, picture: Int, title: String, more: String?, at: 
         Modifier.fillMaxWidth().background(colours.background).clickable(onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
-        if (icon != null) Text(icon, Modifier.width(24.dp), fontSize = 19.sp) else Icon(painterResource(picture), null, Modifier.size(22.dp), colours.onSurfaceVariant)
+        if (icon != null) Text(icon, Modifier.width(24.dp).clearAndSetSemantics {}, fontSize = 19.sp) else Icon(painterResource(picture), null, Modifier.size(22.dp), colours.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colours.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(more, ago(at, Instant.now(), ZoneId.systemDefault())).joinToString(" · "), fontSize = 14.sp, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

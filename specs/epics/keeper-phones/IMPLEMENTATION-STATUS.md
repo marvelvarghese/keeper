@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | not started | |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10); the rest is not cut yet | #289, #290 |
 
 ## KZ-2 as built
 
@@ -128,3 +128,13 @@ the code departed from `design.md`.
 - The app keeps nothing between two starts yet, the session included.
 - **Said, not built:** Ask (it says it is on the website), recording,
   databases, comments, share, settings, a copy of the pages on the phone.
+
+## KZ-10 as built
+
+- `KeeperFrame` is Android's `keeper.frame` again, with the same tests.
+- The pull is one recognizer on the window: a press on a button ends where a
+  pull begins, and the rows' own slide, which is the system's, keeps the left.
+- The titles' letters are a fixed bold of Familjen Grotesk, made from the
+  website's file (SIL Open Font License, beside it).
+- The liquid glass of iOS 26 in the design waits for a newer Xcode on the
+  runner; until then the button and the box are plain paper.

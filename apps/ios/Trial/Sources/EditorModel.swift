@@ -12,7 +12,6 @@ enum Saved: String {
 /// Where a page goes when it changes; none for the sample, which stays on the phone.
 struct Home {
     let api: KeeperApi
-    let org: String
     let page: String
 }
 
@@ -113,7 +112,7 @@ final class EditorModel {
             let edits = editor.edits
             saved = .saving
             do {
-                let answer = try await home.api.save(home.org, home.page, update: try editor.changes(since: sent), stateVector: now, schemaVersion: schemaVersion)
+                let answer = try await home.api.save(home.page, update: try editor.changes(since: sent), stateVector: now, schemaVersion: schemaVersion)
                 sent = now
                 sentEdits = edits
                 saved = .yes

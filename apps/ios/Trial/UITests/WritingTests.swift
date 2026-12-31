@@ -7,7 +7,10 @@ final class WritingTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app.launch()
-        app.buttons["Open the sample page"].tap()
+        app.buttons["Try it with sample pages"].tap()
+        let every = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Every kind of block")).firstMatch
+        XCTAssertTrue(every.waitForExistence(timeout: 20))
+        every.tap()
         XCTAssertTrue(field("title").waitForExistence(timeout: 20))
     }
 

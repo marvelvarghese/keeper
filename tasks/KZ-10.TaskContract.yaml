@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-10
+spec:
+  goal: "The iPhone trial app has the design's frame: the side menu, the one button for Home, Meetings and Ask, and the lists of pages."
+  affects:
+    - "apps/android/app/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-10.TaskContract.yaml"
+  doneWhen:
+    - "on a simulator, a pull to the right shows the side menu under the finger, and a pull to the left closes it"
+    - "one button holds Home, Meetings and Ask: by a tap, or by pressing, sliding to a name and letting go"
+    - "a row of All pages slides to the left for Favorite and Trash, with Undo; to the right the finger is the side menu's"
+    - "what is written in the box at the foot becomes a page, and the foot is away while a page is written in"
+    - "every list says when it is loading, empty or could not be fetched"
+  gates: []

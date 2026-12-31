@@ -35,7 +35,8 @@ class FrameTest {
         shown("Recent pages")
     }
 
-    private fun shown(words: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty() }
+    /** On an emulator that has just started, the first screen can take a moment to be there at all: that is waited for too. */
+    private fun shown(words: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(words).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
 
     /** From a tenth to nine tenths of the screen, or back. */
     private fun pull(right: Boolean, at: Float = 0.4f) = rule.onRoot().performTouchInput {
