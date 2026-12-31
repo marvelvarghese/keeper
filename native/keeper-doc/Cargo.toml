@@ -21,6 +21,8 @@ yrs = { version = "0.28", features = ["sync"] }
 uniffi = "0.33"
 serde_json = "1"
 thiserror = "2"
+# What turns the microphone into the chunks the server takes, without the desktop's capture.
+keeper-audio = { path = "../../apps/desktop/src-tauri/keeper-audio", default-features = false }
 
 [profile.release]
 opt-level = "s"

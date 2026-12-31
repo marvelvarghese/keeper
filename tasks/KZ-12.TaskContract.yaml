@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-12
+spec:
+  goal: "Both phone apps can turn what the microphone hears into the chunks the server transcribes, with the desktop's encoder."
+  affects:
+    - ".github/workflows/native.yml"
+    - "apps/android/**"
+    - "apps/desktop/src-tauri/keeper-audio/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "native/**"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-12.TaskContract.yaml"
+  doneWhen:
+    - "sound at any rate becomes WebM files of thirty seconds and a shorter last one, numbered from 0"
+    - "Kotlin and Swift call it, and it builds for Android, the iPhone and its simulator"
+    - "the desktop app's own capture is as it was"
+  gates: []

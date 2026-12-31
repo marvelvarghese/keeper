@@ -9,6 +9,8 @@ on:
       - "native/**"
       - "apps/android/**"
       - "apps/ios/**"
+      # The recorder's encoder is in the crate for the phones too.
+      - "apps/desktop/src-tauri/keeper-audio/**"
       - ".github/workflows/native.yml"
   workflow_dispatch:
 

@@ -58,8 +58,12 @@ is the page's body only.
   Inbox, search and a new note, around KZ-7's editor.
 - KZ-10: The iPhone: the same.
 - KZ-11: Ask, on both.
-- Next, not cut yet: the copy on the phone, comments and share, recording,
-  databases, settings.
+- KZ-12: The microphone's sound as the chunks the server takes, in the crate
+  both apps share.
+- KZ-13: Recording a meeting on both: the notice, the workspace's rules, the
+  chunks kept until they are sent, Stop and the notes.
+- Next, not cut yet: the copy on the phone, comments and share, databases,
+  settings.
 
 ## Sequencing note
 

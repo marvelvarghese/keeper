@@ -57,6 +57,9 @@ abstract class CrateForAndroid : DefaultTask() {
             exec.exec {
                 workingDir = crate.get().asFile
                 environment("${name}_LINKER", clang.resolve("${target}29-clang").path)
+                // libopus (the recorder's) is built with the NDK's cmake toolchain.
+                environment("ANDROID_NDK_HOME", ndk.get())
+                environment("ANDROID_PLATFORM", "android-29")
                 // Newer phones have pages of 16 KB.
                 environment("${name}_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
                 commandLine("cargo", "build", "--locked", "--release", "--lib", "--target", target)

@@ -19,6 +19,7 @@ use yrs::{
 };
 
 mod blocks;
+pub mod voice;
 
 uniffi::setup_scaffolding!();
 

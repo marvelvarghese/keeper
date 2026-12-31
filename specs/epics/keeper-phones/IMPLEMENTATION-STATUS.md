@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11); the rest is not cut yet | #289, #290, KZ-11 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder's sound (KZ-12); the rest is not cut yet | #289, #290, #291 |
 
 ## KZ-2 as built
 
@@ -156,3 +156,13 @@ the code departed from `design.md`.
   its moment, deleting a chat.
 - The sample answers from its titles and says so: no one is asked.
 - **Not tested:** against a real server. No session here can sign in to stage.
+
+## KZ-12 as built
+
+- `voice.rs` in `native/keeper-doc`, over the desktop's `keeper-audio`: 16 kHz
+  mono Opus in WebM, thirty seconds a file, as the browser and the desktop send.
+  `keeper-audio` has a `capture` feature now, on unless asked otherwise: without
+  it there is only the encoder, so a phone does not build the desktop's capture.
+- libopus is built from source for each phone: with the NDK's cmake toolchain,
+  and with `apps/desktop/src-tauri/mobile/cmake` for the iPhone.
+- **Not there:** a screen to record with (KZ-13).
