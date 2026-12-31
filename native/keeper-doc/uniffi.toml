@@ -1,0 +1,7 @@
+[bindings.kotlin]
+package_name = "keeper.document"
+cdylib_name = "keeper_doc"
+
+[bindings.swift]
+module_name = "KeeperDocument"
+ffi_module_name = "KeeperDocumentFFI"

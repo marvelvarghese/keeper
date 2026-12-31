@@ -24,6 +24,7 @@
     "typescript": "^5.8.3"
   },
   "dependencies": {
+    "@blocknote/core": "~0.57.1",
     "@saas/blocks": "workspace:*",
     "@saas/contracts": "workspace:*",
     "yjs": "^13.6.33"

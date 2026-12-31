@@ -6,8 +6,8 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
-| KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, KZ-4's |
-| KZ3 — the editor trial | not started | |
+| KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
+| KZ3 — the editor trial | KZ-5 landed; KZ-6 next | KZ-5's |
 | KZ4 — the native apps | not started | |
 
 ## KZ-2 as built
@@ -56,3 +56,18 @@ the code departed from `design.md`.
 - A slide to the right from rest is the page's: the side menu.
 - **Departure:** Home keeps its rows without a swipe. A page there is one just
   opened, and its star and its trash are one tap further, on the page.
+
+## KZ-5 as built
+
+- `native/keeper-doc`, a Rust crate on `yrs`, called from Kotlin
+  (`apps/android/document`) and Swift (`apps/ios/KeeperDocument`) through
+  UniFFI. `native/README.md` has the rule it keeps to and how it is tested.
+- It reads every block of schema version 9 and changes the text of nine of
+  them, and a to-do's tick. A block it does not know is shown by its kind and
+  left alone; a page written by a newer schema is only read.
+- Held to the website from both sides: 22 edits, among them inside styles and
+  links, over a mention, in Malayalam and across an emoji of eight units, are
+  taken in by BlockNote, and nothing but the edit is different.
+- `.github/workflows/native.yml` runs it from Rust, Kotlin and Swift.
+- **Not there yet:** styles, new blocks, splitting and joining them (KZ-6), and
+  any screen. No phone has run it.

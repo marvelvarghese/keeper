@@ -1,0 +1,61 @@
+# The native phone apps (keeper-phones KZ-5): a page's document, read and
+# changed by the crate both apps share, from Rust, from Kotlin and from Swift.
+# The website's half of the same test is tests/blocks (tests.yml).
+name: Native
+
+on:
+  pull_request:
+    paths:
+      - "native/**"
+      - "apps/android/**"
+      - "apps/ios/**"
+      - ".github/workflows/native.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  document:
+    name: the document, in Rust and Kotlin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: The crate
+        working-directory: native/keeper-doc
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: From Kotlin
+        working-directory: apps/android
+        run: gradle :document:test --no-daemon
+
+  apple:
+    name: the document, in Swift
+    # Only once the crate holds: this account gets one macOS runner at a time.
+    needs: document
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: The crate, for this Mac
+        run: apps/ios/scripts/document.sh --host
+      - name: From Swift
+        working-directory: apps/ios/KeeperDocument
+        run: swift test
