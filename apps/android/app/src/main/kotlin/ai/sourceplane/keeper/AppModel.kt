@@ -56,13 +56,16 @@ class AppModel(val source: Source) : ViewModel() {
     val favorites = Shelf { source.favorites() }
     val meetings = Shelf { source.meetings() }
     val inbox = Shelf { source.inbox() }
+    val asking = Asking(source, viewModelScope)
+    /** The sheet to write a question in. */
+    var wondering by mutableStateOf(false)
 
     init {
         refresh()
     }
 
     fun refresh() {
-        for (shelf in listOf(library, favorites, meetings, inbox)) viewModelScope.launch { shelf.load() }
+        for (shelf in listOf(library, favorites, meetings, inbox, asking.earlier)) viewModelScope.launch { shelf.load() }
     }
 
     fun go(to: Screen) {
@@ -105,6 +108,15 @@ class AppModel(val source: Source) : ViewModel() {
             library.load()
             notice = Notice("Saved as a new page", "Open") { open(made) }
         }
+    }
+
+    /** From a page, a question is about that page, in a conversation of its own. */
+    fun ask(words: String) {
+        wondering = false
+        if (words.isBlank()) return
+        asking.ask(words.trim(), page?.row)
+        page = null
+        screen = Screen.Ask
     }
 
     fun favorite(row: PageRow, on: Boolean) = attempt {

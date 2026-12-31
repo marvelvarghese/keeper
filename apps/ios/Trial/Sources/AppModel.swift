@@ -59,6 +59,9 @@ final class AppModel {
     let favorites: Shelf<PageRow>
     let meetings: Shelf<MeetingRow>
     let inbox: Shelf<InboxRow>
+    let asking: Asking
+    /// The sheet to write a question in.
+    var wondering = false
 
     init(_ source: Source) {
         self.source = source
@@ -66,6 +69,7 @@ final class AppModel {
         favorites = Shelf { try await source.favorites() }
         meetings = Shelf { try await source.meetings() }
         inbox = Shelf { try await source.inbox() }
+        asking = Asking(source)
         refresh()
     }
 
@@ -74,6 +78,7 @@ final class AppModel {
         Task { await favorites.load() }
         Task { await meetings.load() }
         Task { await inbox.load() }
+        Task { await asking.earlier.load() }
     }
 
     func go(_ to: Screen) {
@@ -117,6 +122,16 @@ final class AppModel {
             await self.library.load()
             self.notice = Notice(words: "Saved as a new page", button: "Open") { self.open(made) }
         }
+    }
+
+    /// From a page, a question is about that page, in a conversation of its own.
+    func ask(_ text: String) {
+        wondering = false
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        asking.ask(words, about: page?.row)
+        page = nil
+        screen = .ask
     }
 
     func isFavorite(_ row: PageRow) -> Bool { favorites.rows?.contains { $0.id == row.id } ?? false }

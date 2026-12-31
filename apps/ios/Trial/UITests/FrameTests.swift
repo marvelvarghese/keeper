@@ -94,4 +94,39 @@ final class FrameTests: XCTestCase {
         found.matching(NSPredicate(format: "label BEGINSWITH %@", "Trip ideas")).firstMatch.tap()
         see(app.textViews["first"], "the page")
     }
+
+    func testAQuestionIsAnsweredWithItsSources() {
+        places.tap()
+        app.buttons["place-Ask"].tap()
+        ask("Ask your notes", "Where is the reading list?")
+        let source = app.buttons["source-1"]
+        XCTAssertTrue(source.waitForExistence(timeout: 30), "not there: what it was found in")
+        XCTAssertTrue(app.staticTexts["Where is the reading list?"].exists)
+        source.tap()
+        see(app.textViews["first"], "the page")
+        // Ask has the answer still.
+        places.tap()
+        app.buttons["place-Ask"].tap()
+        see(source, "the answer")
+        app.buttons["New chat"].tap()
+        see(app.staticTexts["Earlier"], "the chats before")
+        row("Where is the reading list?").tap()
+        see(source, "the answer")
+    }
+
+    func testAPageIsAskedAbout() {
+        row("Onboarding plan").tap()
+        ask("Ask about this page", "What is open?")
+        see(app.staticTexts["About Onboarding plan"], "what it is about")
+        XCTAssertTrue(app.buttons["source-1"].waitForExistence(timeout: 30), "not there: what it was found in")
+        XCTAssertFalse(app.buttons["source-2"].exists)
+    }
+
+    private func ask(_ box: String, _ words: String) {
+        see(app.buttons[box], "the box")
+        app.buttons[box].tap()
+        see(app.textViews["note"], "where to write")
+        app.typeText(words)
+        app.buttons["Ask"].tap()
+    }
 }

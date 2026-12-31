@@ -13,9 +13,7 @@ struct PlaceScreen: View {
             case .pages: pages
             case .meetings: meetings
             case .inbox: inbox
-            case .ask:
-                title("Ask")
-                quiet("Asking your notes is not in this app yet. It is on the website. Search is here, in the side menu.")
+            case .ask: EmptyView()
             }
             Color.clear.frame(height: 90).plain()
         }
@@ -128,7 +126,7 @@ extension View {
     }
 }
 
-private struct Line: View {
+struct Line: View {
     let icon: String?
     let symbol: String
     let title: String
@@ -200,8 +198,11 @@ struct SearchScreen: View {
     }
 }
 
-/// What the box at the foot opens: a note, as large as it needs, that becomes a page.
+/// What the box at the foot opens: a note that becomes a page, or a question, as large as it needs.
 struct NoteSheet: View {
+    let words: String
+    let button: String
+    var start = ""
     let onSave: (String) -> Void
     @State private var text = ""
     @FocusState private var typing: Bool
@@ -212,12 +213,12 @@ struct NoteSheet: View {
             HStack {
                 Button("Cancel") { dismiss() }
                 Spacer()
-                Button("Save") { onSave(text) }.bold().disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(button) { onSave(text) }.bold().disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .frame(minHeight: 44)
-            TextEditor(text: $text).focused($typing).font(.title3).scrollContentBackground(.hidden).accessibilityLabel("Write anything").accessibilityIdentifier("note")
+            TextEditor(text: $text).focused($typing).font(.title3).scrollContentBackground(.hidden).accessibilityLabel(words).accessibilityIdentifier("note")
                 .overlay(alignment: .topLeading) {
-                    if text.isEmpty { Text("Write anything").font(.title3).foregroundStyle(Ink.quiet).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false).accessibilityHidden(true) }
+                    if text.isEmpty { Text(words).font(.title3).foregroundStyle(Ink.quiet).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false).accessibilityHidden(true) }
                 }
         }
         .padding(.horizontal, 18).padding(.top, 10)
@@ -225,6 +226,6 @@ struct NoteSheet: View {
         .background(Ink.paper)
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(!text.isEmpty)
-        .onAppear { typing = true }
+        .onAppear { (text, typing) = (start, true) }
     }
 }

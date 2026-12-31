@@ -134,7 +134,11 @@ fun App(app: AppModel) {
                 val waiting = app.meetings.rows.orEmpty().any { it.state == "ready" && !it.notes }
                 Foot(if (page == null) app.screen.place else null, waiting, away && page != null, { place -> app.go(Screen.entries.first { it.place == place }) }) {
                     when {
-                        page != null -> RoundButton(R.drawable.ic_pen, "New note") { app.writing = true }
+                        page != null -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                            FootBox("Ask about this page", Modifier.weight(1f)) { app.wondering = true }
+                            RoundButton(R.drawable.ic_pen, "New note") { app.writing = true }
+                        }
+                        app.screen == Screen.Ask -> FootBox("Ask your notes", Modifier.fillMaxWidth()) { app.wondering = true }
                         app.screen == Screen.Home -> FootBox("Write anything", Modifier.fillMaxWidth()) { app.writing = true }
                         app.screen == Screen.Pages -> WideButton("New page", R.drawable.ic_plus) { app.newPage() }
                     }
@@ -145,7 +149,11 @@ fun App(app: AppModel) {
     }
     if (app.writing) {
         BackHandler { app.writing = false }
-        NoteSheet(app::save)
+        NoteSheet("Write anything", "Save", onSave = app::save)
+    }
+    if (app.wondering) {
+        BackHandler { app.wondering = false }
+        NoteSheet(if (page == null) "Ask your notes" else "Ask about this page", "Ask", app.asking.unsent, app::ask)
     }
 }
 

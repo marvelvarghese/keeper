@@ -41,6 +41,8 @@ enum Ink {
     static let text = either(0x1C1B2E, 0xE9E8F2)
     static let quietText = either(0x5C5A72, 0xA9A7BF)
     static let shadeFill = either(0xF1F0F6, 0x2A2937)
+    /// Links, mentions and what is cited.
+    static let link = Color(uiColor: either(0x3F3B7D, 0xA5A0E6))
     static let side = Color(uiColor: either(0xF4F4F8, 0x1E1D28))
     /// Yellow means one thing: look here.
     static let mark = Color(uiColor: colour(0xE8C33A))

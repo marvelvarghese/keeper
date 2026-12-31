@@ -1,5 +1,6 @@
 import Foundation
 import KeeperDocument
+import KeeperFrame
 
 /// What the server said when it said no.
 struct ApiError: Error {
@@ -139,6 +140,65 @@ final class KeeperApi: Source {
             "update": update.base64EncodedString(), "stateVector": stateVector.base64EncodedString(), "schemaVersion": schemaVersion,
         ]).update
     }
+
+    func chats() async throws -> [ChatRow] {
+        struct All: Decodable {
+            struct One: Decodable { let id: String, title: String, updatedAt: String }
+            let chats: [One]
+        }
+        return try await call(All.self, "GET", "\(org)/chats?limit=30").chats.map { ChatRow(id: $0.id, title: titled($0.title), at: moment($0.updatedAt)) }
+    }
+
+    func chat(_ id: String) async throws -> [Talk] {
+        struct One: Decodable { let messages: [ChatMessage] }
+        return try await call(One.self, "GET", "\(org)/chats/\(id)").messages.map(\.talk)
+    }
+
+    func ask(_ chat: String?, _ words: String, page: String?) async throws -> Asked {
+        struct Made: Decodable {
+            struct One: Decodable { let id: String }
+            let chat: One
+        }
+        struct Taken: Decodable { let question: ChatMessage; let answer: ChatMessage }
+        let id: String
+        if let chat { id = chat } else {
+            id = try await call(Made.self, "POST", "\(org)/chats", ["scope": page.map { ["kind": "page", "pageId": $0] } ?? ["kind": "all"]]).chat.id
+        }
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyy-MM-dd"
+        do {
+            let taken = try await call(Taken.self, "POST", "\(org)/chats/\(id)/messages", ["text": words, "day": day.string(from: Date())])
+            return Asked(chat: id, question: taken.question.talk, answer: taken.answer.talk)
+        } catch let error as ApiError {
+            // The server took no question, so a chat made for it is empty: it is not kept.
+            if chat == nil { _ = try? await call(Nothing.self, "DELETE", "\(org)/chats/\(id)") }
+            throw error
+        }
+    }
+
+    func follow(_ chat: String, _ say: (Live) -> Void) async throws {
+        // As the website's: a browser cannot set `authorization` here, so the server takes the token as a protocol.
+        let url = URL(string: edge.replacingOccurrences(of: "https://", with: "wss://") + "\(org)/chats/\(chat)/live")!
+        let socket = URLSession.shared.webSocketTask(with: url, protocols: ["keeper.v1", "bearer.\(token ?? "")"])
+        socket.maximumMessageSize = 8 << 20
+        socket.resume()
+        defer { socket.cancel(with: .normalClosure, reason: nil) }
+        try await withTaskCancellationHandler {
+            while true {
+                guard case let .string(text) = try await socket.receive(),
+                      let event = try? JSONDecoder().decode(LiveMessage.self, from: Data(text.utf8)).event else { continue }
+                say(event)
+                switch event {
+                case .idle: return
+                case let .whole(talk) where talk.going != .running: return
+                default: continue
+                }
+            }
+        } onCancel: { socket.cancel() }
+    }
+
+    func stop(_ chat: String) async throws { _ = try await call(Nothing.self, "POST", "\(org)/chats/\(chat)/stop") }
 
     private func call<T: Decodable>(_: T.Type, _ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> T {
         var request = URLRequest(url: URL(string: edge + path)!)

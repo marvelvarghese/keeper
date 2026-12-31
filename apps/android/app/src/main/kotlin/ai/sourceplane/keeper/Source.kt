@@ -6,6 +6,13 @@ import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
 import keeper.document.PageDoc
+import keeper.frame.Found
+import keeper.frame.Going
+import keeper.frame.Live
+import keeper.frame.Talk
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import org.json.JSONObject
 
 data class Account(val workspace: String, val displayName: String?, val email: String?)
@@ -17,6 +24,11 @@ data class MeetingRow(val id: String, val pageId: String, val title: String, val
 data class InboxRow(val id: String, val pageId: String, val pageTitle: String, val kind: String, val snippet: String, val at: Instant, val unread: Boolean)
 
 data class Hit(val page: PageRow, val snippet: String)
+
+data class ChatRow(val id: String, val title: String, val at: Instant)
+
+/** A question that was taken, and the answer that is being written. */
+class Asked(val chat: String, val question: Talk, val answer: Talk)
 
 /** Where the app's pages come from: Keeper's test copy, or a sample that stays on the phone. */
 interface Source {
@@ -31,6 +43,13 @@ interface Source {
     suspend fun trash(page: String)
     suspend fun restore(page: String)
     suspend fun open(page: PageRow): EditorModel
+    suspend fun chats(): List<ChatRow>
+    suspend fun chat(id: String): List<Talk>
+    /** In `chat`, or a new one: about one page, or everything the person can open. */
+    suspend fun ask(chat: String?, words: String, page: String?): Asked
+    /** The answer being written, until it is over or the connection is lost. */
+    fun follow(chat: String): Flow<Live>
+    suspend fun stop(chat: String)
 }
 
 /** Invented pages, to try the app without an account. What is written stays until the app closes. */
@@ -92,6 +111,47 @@ class Sample(context: Context) : Source {
     override suspend fun open(page: PageRow) = open.getOrPut(page.id) {
         val state = if (page.id == EVERY) fixtures.getJSONArray("documents").getJSONObject(0).getString("state") else EMPTY
         EditorModel(PageDoc.open(Base64.getDecoder().decode(state), fixtures.getInt("schemaVersion").toUInt()), null)
+    }
+
+    private class Chat(val row: ChatRow, var talks: List<Talk>, val page: String?)
+
+    private var chats = listOf<Chat>()
+
+    override suspend fun chats() = chats.map { it.row }
+    override suspend fun chat(id: String) = chats.first { it.row.id == id }.talks
+
+    override suspend fun ask(chat: String?, words: String, page: String?): Asked {
+        val into = chats.firstOrNull { it.row.id == chat } ?: Chat(ChatRow(UUID.randomUUID().toString(), words, Instant.now()), emptyList(), page).also { chats = listOf(it) + chats }
+        val question = Talk(UUID.randomUUID().toString(), true, words, Going.Done)
+        val answer = Talk(UUID.randomUUID().toString(), false, "", Going.Running)
+        into.talks += listOf(question, answer)
+        return Asked(into.row.id, question, answer)
+    }
+
+    /** No one is asked: it compares the question with the titles, and says so. */
+    override fun follow(chat: String): Flow<Live> = flow {
+        val into = chats.first { it.row.id == chat }
+        val answer = into.talks.last()
+        fun keep(talk: Talk): Live {
+            into.talks = into.talks.dropLast(1) + talk
+            return Live.Whole(talk)
+        }
+        emit(keep(answer.copy(looking = "Looking at the titles")))
+        delay(300)
+        val asked = into.talks[into.talks.size - 2].words.lowercase().split(Regex("""\W+""")).filter { it.length > 3 }
+        val fit = pages.filter { page -> if (into.page != null) page.id == into.page else asked.any { it in page.title.lowercase() } }
+        val words = if (fit.isEmpty()) "These are sample pages, so I only look at titles. None fits your question." else "These are sample pages, so I only look at titles. This fits:\n\n" + fit.withIndex().joinToString("\n") { (i, page) -> "- **${page.title}** [${i + 1}]" }
+        for (word in words.split(Regex("(?<= )"))) {
+            if (into.talks.last().going != Going.Running) return@flow
+            into.talks = into.talks.dropLast(1) + into.talks.last().let { it.copy(words = it.words + word, looking = null, open = true) }
+            emit(Live.More(answer.id, word))
+            delay(40)
+        }
+        emit(keep(answer.copy(words = words, going = Going.Done, found = fit.withIndex().map { (i, page) -> Found(i + 1, page.id, page.title) })))
+    }
+
+    override suspend fun stop(chat: String) {
+        chats.first { it.row.id == chat }.let { it.talks = it.talks.dropLast(1) + it.talks.last().copy(going = Going.Stopped, looking = null) }
     }
 
     companion object {

@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10); the rest is not cut yet | #289, #290 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11); the rest is not cut yet | #289, #290, KZ-11 |
 
 ## KZ-2 as built
 
@@ -138,3 +138,21 @@ the code departed from `design.md`.
   website's file (SIL Open Font License, beside it).
 - The liquid glass of iOS 26 in the design waits for a newer Xcode on the
   runner; until then the button and the box are plain paper.
+
+## KZ-11 as built
+
+- The rules are `keeper.frame`'s `Ask.kt` and `KeeperFrame`'s `Ask.swift`, with
+  the same tests: an answer put together from the live connection's messages,
+  and its Markdown read into paragraphs. What an answer writes may have been
+  told to it by a page, so a link is only its words, a picture its description,
+  and nothing in the text can be pressed.
+- The answer comes on the conversation's socket, as the website's does. Android
+  has no WebSocket of its own: OkHttp is there for this alone.
+- One that drops is opened again up to six times; then what the server kept is
+  read when the chat is opened.
+- A question from a page starts a conversation about that page.
+- **Not there:** applying a change an answer proposes (the app says it is on the
+  website), choosing a teamspace, saved prompts, opening a source at its line or
+  its moment, deleting a chat.
+- The sample answers from its titles and says so: no one is asked.
+- **Not tested:** against a real server. No session here can sign in to stage.
