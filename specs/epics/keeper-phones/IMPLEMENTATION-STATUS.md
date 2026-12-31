@@ -96,3 +96,17 @@ the code departed from `design.md`.
 - While a word is being composed the field is left alone: Malayalam, Hindi and
   Japanese keyboards need that. **Not tried yet:** those keyboards, on a phone.
 - The debug build of each run is kept on GitHub as `keeper-trial-android`.
+
+## KZ-8 as built
+
+- `apps/ios/Trial/KeeperTrial.xcodeproj`, id `ai.sourceplane.keeper.trial`: one
+  text view for each block, on iOS 17 and later. Run
+  `apps/ios/scripts/document.sh` once before opening it.
+- `Editor.swift` is Android's `Editor.kt` again, with the same tests: a change
+  to one belongs in both.
+- A mention is an attachment in the text, so the caret steps over it as one
+  letter. The text view tells of a Backspace before the first letter by itself.
+- The text view's own undo is off: the page's undo is the only one.
+- What is typed in the moment before the caret reaches a new line goes to that
+  line, on both phones.
+- **Not tried yet:** a real iPhone, and Malayalam, Hindi and Japanese keyboards.

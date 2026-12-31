@@ -36,6 +36,7 @@ final class EditorModel {
 
     @ObservationIgnored private let home: Home?
     @ObservationIgnored private var turn = 0
+    @ObservationIgnored private var askedAt = 0.0
     /// What the server is known to have.
     @ObservationIgnored private var sent: Data
     @ObservationIgnored private var sentEdits = 0
@@ -50,6 +51,19 @@ final class EditorModel {
         editor.onChange = { [weak self] in self?.changed() }
     }
 
+    /// After Return the caret needs a moment to reach the new line. What is typed
+    /// meanwhile still comes from the old field: it goes where the caret was asked to be.
+    func typedAhead(from: String, _ words: String) -> Bool {
+        guard let asked = caret, asked.block != from, !words.isEmpty, ProcessInfo.processInfo.systemUptime - askedAt < 1,
+              let was = editor.blocks.first(where: { $0.id == asked.block })?.words as NSString? else { return false }
+        let at = min(asked.at, was.length)
+        let after = at + words.utf16.count
+        editor.typed(asked.block, was.replacingCharacters(in: NSRange(location: at, length: 0), with: words), at: after)
+        if caret == asked { caret = Caret(block: asked.block, at: after, turn: asked.turn) }
+        return true
+    }
+
+    /// A field that comes back on the screen later must not take the caret again.
     func took(_ asked: Caret) { if caret == asked { caret = nil } }
 
     private func changed() {
@@ -57,6 +71,7 @@ final class EditorModel {
         if let asked = editor.caret, asked.turn != turn {
             turn = asked.turn
             caret = asked
+            askedAt = ProcessInfo.processInfo.systemUptime
         }
         canUndo = editor.canUndo
         canRedo = editor.canRedo

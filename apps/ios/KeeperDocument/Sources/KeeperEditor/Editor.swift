@@ -9,6 +9,12 @@ public struct Caret: Equatable, Sendable {
     public let block: String
     public let at: Int
     public let turn: Int
+
+    public init(block: String, at: Int, turn: Int) {
+        self.block = block
+        self.at = at
+        self.turn = turn
+    }
 }
 
 extension Block {

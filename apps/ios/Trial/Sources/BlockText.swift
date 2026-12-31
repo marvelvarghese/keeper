@@ -120,6 +120,7 @@ struct BlockText: UIViewRepresentable {
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            if let block, model.typedAhead(from: block.id, text) { return false }
             // A line ends in the document, not in this field.
             guard text.contains("\n"), let block, block.kind != "codeBlock" else { return true }
             let now = (view.text as NSString).replacingCharacters(in: range, with: text)
