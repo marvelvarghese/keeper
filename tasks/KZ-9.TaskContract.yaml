@@ -6,6 +6,7 @@ spec:
   goal: "The Android trial app has the design's frame: the side menu, the one button for Home, Meetings and Ask, and the lists of pages."
   affects:
     - "apps/android/**"
+    - "apps/ios/Trial/Sources/**"
     - "docs/keeper/STATE.md"
     - "specs/epics/keeper-phones/**"
     - "tasks/KZ-9.TaskContract.yaml"

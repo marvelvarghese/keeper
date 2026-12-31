@@ -37,10 +37,13 @@ struct BlockText: UIViewRepresentable {
     func updateUIView(_ view: Field, context: Context) {
         let coordinator = context.coordinator
         coordinator.block = block
+        coordinator.font = font
+        coordinator.view = view
+        model.shown(coordinator, block.id)
         view.isEditable = model.saved != .readOnly
         view.accessibilityLabel = name
         view.onBackspaceAtStart = { [model, id = block.id] in
-            if !model.typedAhead(from: id, "") { model.editor.backspaceAtStart(id) }
+            if !model.elsewhere(from: id, "") { model.editor.backspaceAtStart(id) }
         }
         coordinator.draw(view, font)
         if let asked = model.caret, asked.block == block.id { coordinator.place(view, asked) }
@@ -75,6 +78,8 @@ struct BlockText: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         private let model: EditorModel
         var block: Block?
+        var font = UIFont.preferredFont(forTextStyle: .body)
+        weak var view: Field?
         private var drawn: (spans: [Span], font: UIFont)?
         /// The words both the view and the document had last. A view that says
         /// something else holds a letter that is still on its way here.
@@ -119,19 +124,46 @@ struct BlockText: UIViewRepresentable {
 
         func place(_ view: Field, _ asked: Caret) {
             // After this drawing: taking the caret changes what is being drawn.
-            let take = { [weak self, weak view] in
+            let later = { [weak self] in
                 DispatchQueue.main.async {
-                    guard let self, let view, view.window != nil, self.model.caret == asked else { return }
-                    self.model.took(asked)
-                    view.becomeFirstResponder()
-                    view.selectedRange = NSRange(location: min(asked.at, view.textStorage.length), length: 0)
+                    guard let self, self.model.caret == asked else { return }
+                    _ = self.take(asked)
                 }
             }
-            if view.window == nil { view.onShown = take } else { take() }
+            if view.window == nil { view.onShown = later } else { later() }
+        }
+
+        var hasCaret: Bool { view?.isFirstResponder == true }
+
+        /// The caret comes here; false when this field is not on the screen yet.
+        func take(_ asked: Caret) -> Bool {
+            guard let view, view.window != nil else { return false }
+            draw(view, font)
+            guard view.isFirstResponder || view.becomeFirstResponder() else { return false }
+            model.took(asked)
+            view.selectedRange = NSRange(location: min(asked.at, view.textStorage.length), length: 0)
+            return true
+        }
+
+        /// Writes at the caret, or with "" takes out what is before it, as the keyboard would.
+        func put(_ words: String) {
+            guard let view, let id = block?.id else { return }
+            let now = view.text as NSString
+            var range = view.selectedRange
+            if words.isEmpty, range.length == 0 {
+                guard range.location > 0 else { return model.editor.backspaceAtStart(id) }
+                range = now.rangeOfComposedCharacterSequence(at: range.location - 1)
+            }
+            let after = range.location + words.utf16.count
+            model.editor.typed(id, now.replacingCharacters(in: range, with: words), at: after)
+            draw(view, font)
+            // A Return or "# " asks for the caret itself.
+            if model.caret == nil { view.selectedRange = NSRange(location: min(after, view.textStorage.length), length: 0) }
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            if let block, model.typedAhead(from: block.id, text) { return false }
+            // A word the keyboard corrects takes the place of another: that is this field's own.
+            if let block, text.isEmpty || range.length == 0, model.elsewhere(from: block.id, text) { return false }
             // A line ends in the document, not in this field.
             guard text.contains("\n"), let block, block.kind != "codeBlock" else { return true }
             let now = (view.text as NSString).replacingCharacters(in: range, with: text)

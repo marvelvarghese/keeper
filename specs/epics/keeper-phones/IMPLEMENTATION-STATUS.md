@@ -108,7 +108,8 @@ the code departed from `design.md`.
   letter. The text view tells of a Backspace before the first letter by itself.
 - The text view's own undo is off: the page's undo is the only one.
 - What is typed in the moment before the caret reaches a new line goes to that
-  line, on both phones.
+  line, on both phones. iOS also gives letters to a field after the caret has
+  left it: `EditorModel.elsewhere` sends each to where the caret is (KZ-9).
 - SwiftUI can draw a field in the middle of a key press. A field whose words
   are not the last ones it told of is left alone, or a fast typist loses letters.
   It can also draw one again with an older block: what is drawn is read from the
