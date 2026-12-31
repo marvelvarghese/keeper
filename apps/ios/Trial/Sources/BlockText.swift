@@ -39,7 +39,9 @@ struct BlockText: UIViewRepresentable {
         coordinator.block = block
         view.isEditable = model.saved != .readOnly
         view.accessibilityLabel = name
-        view.onBackspaceAtStart = { [model, id = block.id] in model.editor.backspaceAtStart(id) }
+        view.onBackspaceAtStart = { [model, id = block.id] in
+            if !model.typedAhead(from: id, "") { model.editor.backspaceAtStart(id) }
+        }
         coordinator.draw(view, font)
         if let asked = model.caret, asked.block == block.id { coordinator.place(view, asked) }
     }
