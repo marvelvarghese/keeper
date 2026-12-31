@@ -72,12 +72,13 @@ class FrameTest {
         rule.waitUntil(5_000) { app.screen == Screen.Ask }
         rule.waitForIdle()
         // Press, slide to a name and let go.
-        val button = rule.onNodeWithContentDescription("Home, Meetings or Ask. A recording waits for notes")
-        button.performTouchInput { down(center) }
+        val from = rule.onNodeWithContentDescription("Home, Meetings or Ask. A recording waits for notes").fetchSemanticsNode().boundsInRoot.center
+        val screen = rule.onRoot()
+        screen.performTouchInput { down(from) }
         rule.mainClock.advanceTimeBy(400)
-        button.performTouchInput { moveBy(Offset(visibleSize.width * 1.5f, 0f), 60) }
-        button.performTouchInput { moveBy(Offset(visibleSize.width * 1.3f, 0f), 60) }
-        button.performTouchInput { up() }
+        screen.performTouchInput { moveTo(Offset(width * 0.4f, from.y), 60) }
+        screen.performTouchInput { moveTo(Offset(width * 0.5f, from.y), 60) }
+        screen.performTouchInput { up() }
         rule.waitUntil(5_000) { app.screen == Screen.Meetings }
         shown("Call with a customer")
     }

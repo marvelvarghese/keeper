@@ -114,3 +114,13 @@ the code departed from `design.md`.
   It can also draw one again with an older block: what is drawn is read from the
   editor at that moment, or the first letter after Return is lost.
 - **Not tried yet:** a real iPhone, and Malayalam, Hindi and Japanese keyboards.
+
+## KZ-9 as built
+
+- `keeper.frame` holds the numbers of the pull, the rows and the button, the
+  same as the website's `lib/phone`, with tests that need no phone.
+- `Source` is either stage's API or `Sample`: invented pages, so the app can be
+  tried, and is tested, without an account.
+- The app keeps nothing between two starts yet, the session included.
+- **Said, not built:** Ask (it says it is on the website), recording,
+  databases, comments, share, settings, a copy of the pages on the phone.
