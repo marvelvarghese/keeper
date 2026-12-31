@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { buildSidebarNav } from "@web-console-next/lib/nav";
 import { headingRead, headingsShown, lineAt, lineHeight } from "@web-console-next/lib/phone/headings";
+import { byEdited, rowAt, rowStaysOpen, ROW_ACTIONS } from "@web-console-next/lib/phone/row";
 import { AT_THE_FOOT, PLACES, awayAfter, footOf, placeOf, placePath, placeUnder, slideFrom } from "@web-console-next/lib/phone/places";
 import { axisOf, menuWidth, opensAt, pulledTo, speedOf } from "@web-console-next/lib/phone/pull";
 import { MENU_SPRING, atRest, stepSpring, type Motion } from "@web-console-next/lib/phone/spring";
@@ -170,5 +171,29 @@ describe("the headings at the edge of a page (KZ-3)", () => {
     expect(headingRead([300, 600, 900], 120)).toBe(0);
     expect(headingRead([-500, 100, 900], 120)).toBe(1);
     expect(headingRead([], 120)).toBe(-1);
+  });
+});
+
+describe("a row slid aside (KZ-4)", () => {
+  it("goes to the left only, and past its buttons with resistance", () => {
+    expect(rowAt(0, 30)).toBe(0);
+    expect(rowAt(0, -60)).toBe(-60);
+    expect(rowAt(-ROW_ACTIONS, 40)).toBe(40 - ROW_ACTIONS);
+    expect(rowAt(0, -ROW_ACTIONS - 40)).toBe(-ROW_ACTIONS - 10);
+  });
+
+  it("stays open past half way or with a flick to the left", () => {
+    expect(rowStaysOpen(-80, 0)).toBe(true);
+    expect(rowStaysOpen(-60, 0)).toBe(false);
+    expect(rowStaysOpen(-20, -0.5)).toBe(true);
+    expect(rowStaysOpen(-140, 0.5)).toBe(false);
+  });
+
+  it("lies under the day of its last edit", () => {
+    const now = new Date(2026, 11, 31, 9, 0);
+    const row = (day: number, hour: number) => ({ updatedAt: new Date(2026, 11, day, hour).toISOString() });
+    const groups = byEdited([row(31, 8), row(31, 0), row(30, 23), row(27, 5), row(25, 0), row(24, 23), row(3, 1)], now);
+    expect(groups.map((g) => [g.label, g.rows.length])).toEqual([["Today", 2], ["Yesterday", 1], ["The last 7 days", 2], ["Earlier", 2]]);
+    expect(byEdited([], now)).toEqual([]);
   });
 });

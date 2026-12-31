@@ -7,7 +7,8 @@ import { ArrowDown, ArrowUp, AudioLines, FileText, Plus, Star, Trash2 } from "lu
 import type { LibrarySort, PublicLibraryPage } from "@saas/contracts/pages";
 import type { LibraryPageResult } from "@saas/sdk";
 import { useFrame } from "@/components/app/frame-context";
-import { usePageActions } from "@/components/pages/use-pages";
+import { useFavorites, usePageActions } from "@/components/pages/use-pages";
+import { usePhone } from "@/components/phone/use-phone";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -30,6 +31,7 @@ import { pagePath } from "@/lib/routes";
 import { useMembers } from "@/lib/use-members";
 import { useSession } from "@/lib/session";
 import { NewPageChevron } from "@/components/pages/new-page-menu";
+import { PhoneList } from "./phone-list";
 
 /**
  * All pages (KG-23): every page the member can open in one table — filter by
@@ -46,6 +48,11 @@ export function LibraryScreen() {
   const actions = usePageActions(orgId, workspace.slug);
   const { toast } = useToast();
   const members = useMembers(orgId);
+  // KZ-4: a phone has a list in place of the table, and selects only when asked to.
+  const phone = usePhone();
+  const [selecting, setSelecting] = React.useState(false);
+  const favorites = useFavorites(orgId);
+  const favoriteIds = React.useMemo(() => new Set((favorites.data ?? []).map((f) => f.page.id)), [favorites.data]);
 
   const [sort, setSort] = React.useState<LibrarySort>("edited");
   const [filter, setFilter] = React.useState<LibraryFilter>("all");
@@ -95,9 +102,7 @@ export function LibraryScreen() {
   const shownIds = shown.map((r) => r.id);
   const chosen = rows.filter((r) => selected.has(r.id));
 
-  const trashSelected = async () => {
-    const pages = chosen;
-    setSelected(new Set());
+  const trashPages = async (pages: PublicLibraryPage[]) => {
     setHidden((h) => new Set([...h, ...pages.map((p) => p.id)]));
     const results = await Promise.all(pages.map((p) => actions.trash(p)));
     const moved = pages.filter((_, i) => results[i]);
@@ -114,9 +119,15 @@ export function LibraryScreen() {
       },
     });
   };
+  const trashSelected = () => {
+    setSelected(new Set());
+    setSelecting(false);
+    return trashPages(chosen);
+  };
   const favoriteSelected = async () => {
     const pages = chosen;
     setSelected(new Set());
+    setSelecting(false);
     await Promise.all(pages.map((p) => actions.setFavorite(p, true)));
     toast(pages.length === 1 ? "Added to favorites" : `Added ${pages.length} pages to favorites`);
   };
@@ -199,12 +210,60 @@ export function LibraryScreen() {
             <Trash2 aria-hidden />
             Move to trash
           </Button>
-          <Button size="sm" variant="quiet" className="h-9 rounded-[10px] px-3.5 font-semibold" onClick={() => setSelected(new Set())}>
+          <Button size="sm" variant="quiet" className="h-9 rounded-[10px] px-3.5 font-semibold" onClick={() => {
+              setSelected(new Set());
+              setSelecting(false);
+            }}
+          >
             Clear
           </Button>
         </div>
       ) : null}
 
+      {phone ? (
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            Sort
+            <select value={sort} onChange={(e) => sortBy(e.target.value as LibrarySort)} className="h-11 rounded-xl border-[1.5px] border-input bg-background px-2.5 text-[15px] text-foreground">
+              <option value="edited">Last edited</option>
+              <option value="title">Title</option>
+            </select>
+          </label>
+          {shown.length > 0 ? (
+            <button
+              type="button"
+              aria-pressed={selecting}
+              className="h-11 px-1 text-[15px] font-semibold text-foreground"
+              onClick={() => {
+                setSelected(new Set());
+                setSelecting((on) => !on);
+              }}
+            >
+              {selecting ? "Done" : "Select"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {phone && q.isLoading ? (
+        <div className="mt-4 space-y-3" aria-busy>
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-11 w-full rounded-xl" />
+          ))}
+        </div>
+      ) : phone ? (
+        <PhoneList
+          pages={shown}
+          slug={workspace.slug}
+          grouped={sort === "edited"}
+          meetingPageIds={meetingPageIds}
+          favorites={favoriteIds}
+          selecting={selecting}
+          selected={selected}
+          onToggle={(id) => setSelected(toggleSelected(selected, id))}
+          onFavorite={(page, on) => void actions.setFavorite(page, on).then(() => toast(on ? "Added to favorites" : "Removed from favorites"))}
+          onTrash={(page) => void trashPages([page])}
+        />
+      ) : (
       <div className="-mx-3 mt-4 overflow-x-auto">
         <table className="w-full min-w-[680px] border-collapse text-[15px]">
           <thead>
@@ -247,6 +306,7 @@ export function LibraryScreen() {
           </tbody>
         </table>
       </div>
+      )}
 
       {q.error ? (
         <p className="mt-6 text-muted-foreground">

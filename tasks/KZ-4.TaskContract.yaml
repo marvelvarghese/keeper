@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-4
+spec:
+  goal: "All pages on a phone is a list whose rows slide aside for Favorite and Trash."
+  affects:
+    - "apps/web-console-next/src/components/library/**"
+    - "apps/web-console-next/src/components/phone/**"
+    - "apps/web-console-next/src/lib/phone/row.ts"
+    - "apps/web-console-next/src/styles/globals.css"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-4.TaskContract.yaml"
+    - "tests/web-console-next/src/phone.test.ts"
+  doneWhen:
+    - "under 768px All pages is a list by the day of the last edit; from 768px up the table is as before"
+    - "a slide to the left shows Favorite and Trash; Trash takes the row away and Undo brings it back"
+    - "the same two buttons are reached by the keyboard and a screen reader without a slide"
+    - "several pages are selected at once with Select"
+    - "a slide to the right still opens the side menu"
+  gates: []

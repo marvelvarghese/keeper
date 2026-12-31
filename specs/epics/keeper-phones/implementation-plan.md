@@ -26,7 +26,7 @@ contract in `tasks/`.
 
 **Tasks**
 - KZ-3: Headings at the edge of a long page.
-- KZ-4: All pages and Home as a phone's lists, with swipes.
+- KZ-4: All pages as a phone's list, with swipes.
 
 ## KZ3 — the editor trial
 

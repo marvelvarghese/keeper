@@ -16,3 +16,12 @@ test("a wide screen keeps its sidebar and has no foot", async ({ page }) => {
   await page.getByRole("button", { name: "Open sidebar" }).click();
   await expect(sidebar).toBeVisible();
 });
+
+test("All pages stays a table", async ({ page }) => {
+  await withFakeApi(page);
+  await page.goto(`/w/${SLUG}/pages`);
+  await expect(page.locator("main table").getByRole("link", { name: "Office move" })).toBeVisible();
+  await expect(page.locator("main").getByRole("columnheader", { name: "Created by" })).toBeVisible();
+  await expect(page.locator("main").getByRole("button", { name: "Select", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: "pictures/desktop-pages.png" });
+});
