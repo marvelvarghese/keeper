@@ -366,7 +366,6 @@ private fun Tools(model: EditorModel, at: Writing, onComment: () -> Unit, onDone
                     }
                 }
             }
-            IconButton(R.drawable.ic_comment, "Comment on this", onComment)
             for ((letter, name, style) in listOf(Triple("B", "Bold", "bold"), Triple("I", "Italic", "italic"), Triple("U", "Underline", "underline"), Triple("S", "Strikethrough", "strike"), Triple("<>", "Code", "code"))) {
                 val on = at.from < at.until && model.editor.hasAll(at.block, at.from, at.until, style)
                 Tool(letter, name, at.from < at.until, on) { model.editor.toggle(at.block, at.from, at.until, style) }
@@ -374,6 +373,7 @@ private fun Tools(model: EditorModel, at: Writing, onComment: () -> Unit, onDone
             Tool("+", "New line below") { model.editor.insertAfter(at.block) }
             Tool("↶", "Undo", model.canUndo) { model.editor.undo() }
             Tool("↷", "Redo", model.canRedo) { model.editor.redo() }
+            IconButton(R.drawable.ic_comment, "Comment on this", onComment)
         }
         TextButton(onDone) { Text("Done") }
     }
