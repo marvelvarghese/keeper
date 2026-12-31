@@ -1,7 +1,7 @@
 //! The other half is tests/blocks/src/native-document.test.ts: read its head first.
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use keeper_doc::{Block, DocError, PageDoc, SCHEMA_VERSION};
+use keeper_doc::{Block, DocError, Edit, PageDoc, Span, SCHEMA_VERSION};
 use serde_json::{json, Value};
 
 const DOCUMENTS: &str = include_str!("../fixtures/documents.json");
@@ -78,12 +78,51 @@ fn makes_the_changes_the_website_checks() {
         edits.push(json!({ "name": name, "document": "every", "block": id, "checked": checked, "update": B64.encode(update) }));
     }
 
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/edits.json");
-    let made = format!("{}\n", serde_json::to_string_pretty(&json!({ "edits": edits })).unwrap());
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(path, &made).unwrap();
+    for (name, id, touched, edit) in block_edits() {
+        let doc = open("every");
+        let made = edit(&doc, id).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let after = doc.blocks();
+        let focus = after.iter().find(|b| b.id == made.block).unwrap_or_else(|| panic!("{name}: the caret is in no block"));
+        assert!(made.at <= focus.length, "{name}: the caret is past the end");
+        let other = open("every");
+        other.apply(made.update.clone()).unwrap();
+        assert_eq!(other.blocks(), after, "{name}");
+        // Undone, the page is as it was; done again, as it became.
+        let back = doc.undo().unwrap();
+        assert_eq!(shape(&doc), shape(&open("every")), "{name}: undone");
+        other.apply(back).unwrap();
+        assert_eq!(other.blocks(), doc.blocks(), "{name}: undone, sent");
+        doc.redo().unwrap();
+        assert_eq!(shape_of(&doc.blocks()), shape_of(&after), "{name}: done again");
+
+        let list: Vec<Value> = after.iter().map(|b| json!([b.id, b.kind, b.depth])).collect();
+        edits.push(json!({ "name": name, "document": "every", "block": id, "touched": touched, "after": list, "focus": [made.block, made.at], "update": B64.encode(made.update) }));
     }
-    assert!(std::fs::read_to_string(path).unwrap() == made, "fixtures/edits.json is not what this version makes: see the head of native-document.test.ts");
+
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/edits.json");
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        let made = serde_json::to_string_pretty(&json!({ "edits": edits })).unwrap();
+        std::fs::write(path, format!("{made}\n")).unwrap();
+    }
+    // The same edits, and each change to the same effect. Not the same bytes: Yjs
+    // writes several styles that begin at one letter in no fixed order.
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let kept = kept["edits"].as_array().unwrap();
+    let told = |edit: &Value| {
+        let mut edit = edit.clone();
+        edit.as_object_mut().unwrap().remove("update");
+        edit
+    };
+    let old = "fixtures/edits.json is not what this version makes: see the head of native-document.test.ts";
+    assert_eq!(kept.iter().map(told).collect::<Vec<_>>(), edits.iter().map(told).collect::<Vec<_>>(), "{old}");
+    for (kept, made) in kept.iter().zip(&edits) {
+        let effect = |edit: &Value| {
+            let doc = open(edit["document"].as_str().unwrap());
+            doc.apply(B64.decode(edit["update"].as_str().unwrap()).unwrap()).unwrap();
+            doc.blocks()
+        };
+        assert_eq!(effect(kept), effect(made), "{}: {old}", made["name"]);
+    }
 }
 
 #[test]
@@ -157,4 +196,120 @@ fn two_people_typing_both_stay() {
     b.apply(from_a).unwrap();
     assert_eq!(words(&a, "last"), "This is the end of it");
     assert_eq!(a.blocks(), b.blocks());
+}
+
+type Made = Result<Edit, DocError>;
+type BlockEdit = (&'static str, &'static str, &'static [&'static str], fn(&PageDoc, &str) -> Made);
+
+/// `(name, block, the blocks whose words may be elsewhere afterwards, the edit)`.
+fn block_edits() -> Vec<BlockEdit> {
+    fn split(doc: &PageDoc, id: &str, at: u32) -> Made {
+        doc.split(id.into(), at, "new".into())
+    }
+    fn into(doc: &PageDoc, id: &str, kind: &str, level: u32) -> Made {
+        doc.turn_into(id.into(), kind.into(), level)
+    }
+    fn styled(doc: &PageDoc, id: &str, at: u32, length: u32, style: &str, value: &str, on: bool) -> Made {
+        doc.style(id.into(), at, length, style.into(), value.into(), on).map(|update| Edit { update, block: id.into(), at })
+    }
+    vec![
+        ("return at the end of a title", "title", &["title", "new"], |d, id| split(d, id, 25)),
+        ("return in the middle, among styles", "styled", &["styled", "new"], |d, id| split(d, id, 9)),
+        ("return between a mention and a date", "atoms", &["atoms", "new"], |d, id| split(d, id, 7)),
+        ("return before the first letter", "h2", &["h2", "new"], |d, id| split(d, id, 0)),
+        ("return in a list", "todo", &["todo", "new"], |d, id| split(d, id, 4)),
+        ("return on a line with others inside", "bullet", &["bullet", "new"], |d, id| split(d, id, 3)),
+        ("return in a column", "in-column", &["in-column", "new"], |d, id| split(d, id, 4)),
+        ("backspace makes a heading text", "h2", &["h2"], |d, id| d.join_back(id.into())),
+        ("backspace joins the line above", "scripts", &["atoms", "scripts"], |d, id| d.join_back(id.into())),
+        ("backspace joins the line it is inside of", "bullet-in", &["bullet", "bullet-in", "bullet-in-in"], |d, id| d.join_back(id.into())),
+        ("a paragraph into a heading", "styled", &["styled"], |d, id| into(d, id, "heading", 3)),
+        ("a heading into another", "title", &["title"], |d, id| into(d, id, "heading", 2)),
+        ("a line with others inside into a to-do", "bullet", &["bullet"], |d, id| into(d, id, "checkListItem", 0)),
+        ("a quote into a callout", "quote", &["quote"], |d, id| into(d, id, "callout", 0)),
+        ("a new block below a picture", "image", &["new"], |d, id| d.insert_after(id.into(), "paragraph".into(), 0, "new".into())),
+        ("a block taken out", "divider", &["divider"], |d, id| d.remove(id.into())),
+        ("a block taken out with what is inside", "toggle", &["toggle", "toggle-in"], |d, id| d.remove(id.into())),
+        ("bold over several styles", "styled", &["styled"], |d, id| styled(d, id, 0, 20, "bold", "", true)),
+        ("bold taken off", "styled", &["styled"], |d, id| styled(d, id, 7, 4, "bold", "", false)),
+        ("a link", "last", &["last"], |d, id| styled(d, id, 4, 3, "link", "https://example.com", true)),
+        ("a colour over a mention", "atoms", &["atoms"], |d, id| styled(d, id, 2, 6, "textColor", "red", true)),
+    ]
+}
+
+/// The page without the ids Yjs gives: what a person sees.
+fn shape(doc: &PageDoc) -> Vec<(String, String, u32, String)> {
+    shape_of(&doc.blocks())
+}
+fn shape_of(blocks: &[Block]) -> Vec<(String, String, u32, String)> {
+    blocks.iter().map(|b| (b.id.clone(), b.kind.clone(), b.depth, format!("{}{:?}", b.props, joined(&b.spans)))).collect()
+}
+/// Spans with neighbours of one look as one: how a text is cut into pieces is not seen.
+fn joined(spans: &[Span]) -> Vec<Span> {
+    let mut out: Vec<Span> = Vec::new();
+    for span in spans.iter().filter(|s| s.atom.is_some() || !s.text.is_empty()) {
+        match out.last_mut() {
+            Some(last) if last.atom.is_none() && span.atom.is_none() && last.marks == span.marks => last.text.push_str(&span.text),
+            _ => out.push(span.clone()),
+        }
+    }
+    out
+}
+
+#[test]
+fn return_and_backspace_as_a_person_types() {
+    let doc = open("every");
+    // A list goes on, and an empty line of it ends it.
+    assert_eq!(doc.split("bullet-in-in".into(), 11, "a".into()).unwrap().block, "a");
+    assert_eq!(block(&doc, "a").kind, "paragraph");
+    let made = doc.split("done".into(), 14, "b".into()).unwrap();
+    assert_eq!((made.block.as_str(), block(&doc, "b").kind.as_str()), ("b", "checkListItem"));
+    assert_eq!(serde_json::from_str::<Value>(&block(&doc, "b").props).unwrap()["checked"], false);
+    assert_eq!(doc.split("b".into(), 0, "c".into()).unwrap().block, "b");
+    assert_eq!(block(&doc, "b").kind, "paragraph");
+    assert!(doc.blocks().iter().all(|b| b.id != "c"));
+    // Backspace in that empty line goes back to the one above, at its end.
+    let made = doc.join_back("b".into()).unwrap();
+    assert_eq!((made.block.as_str(), made.at), ("done", 14));
+    assert!(doc.blocks().iter().all(|b| b.id != "b"));
+}
+
+#[test]
+fn does_not_do_what_would_lose_something() {
+    let doc = open("every");
+    let before = doc.state();
+    // Below a table there is no text to join; the page's first line has none above; a mention is no code.
+    assert!(matches!(doc.join_back("last".into()), Err(DocError::NotEditable)));
+    assert!(matches!(doc.turn_into("atoms".into(), "codeBlock".into(), 0), Err(DocError::NotEditable)));
+    assert!(matches!(doc.turn_into("title".into(), "hologram".into(), 0), Err(DocError::NotEditable)));
+    assert!(matches!(doc.split("image".into(), 0, "x".into()), Err(DocError::NotEditable)));
+    assert!(matches!(doc.split("code".into(), 3, "x".into()), Err(DocError::NotEditable)));
+    assert!(matches!(doc.split("title".into(), 99, "x".into()), Err(DocError::OutOfRange)));
+    assert!(matches!(doc.style("title".into(), 0, 3, "sparkle".into(), "".into(), true), Err(DocError::NotEditable)));
+    assert!(matches!(doc.remove("in-column".into()), Err(DocError::NotEditable)));
+    assert_eq!(doc.state(), before);
+    assert_eq!(doc.undo(), None);
+}
+
+#[test]
+fn undoes_only_what_was_done_here() {
+    let doc = open("every");
+    doc.replace("title".into(), 25, 0, "!".into()).unwrap();
+    let other = PageDoc::open(open("every").state(), SCHEMA_VERSION).unwrap();
+    doc.apply(other.replace("last".into(), 7, 0, ", they said".into()).unwrap()).unwrap();
+    doc.undo().unwrap();
+    assert_eq!(words(&doc, "title"), "Onboarding, third version");
+    assert_eq!(words(&doc, "last"), "The end, they said");
+    assert!(!doc.can_undo() && doc.can_redo());
+}
+
+#[test]
+fn sends_what_was_not_sent_yet() {
+    let doc = open("every");
+    let sent = doc.state_vector();
+    doc.replace("last".into(), 0, 0, "And ".into()).unwrap();
+    doc.split("last".into(), 7, "new".into()).unwrap();
+    let server = open("every");
+    server.apply(doc.changes_since(sent).unwrap()).unwrap();
+    assert_eq!(server.blocks(), doc.blocks());
 }

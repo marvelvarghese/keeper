@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
-| KZ3 — the editor trial | KZ-5 landed; KZ-6 next | KZ-5's |
+| KZ3 — the editor trial | KZ-5 and KZ-6 landed; the screens next | #285, KZ-6's |
 | KZ4 — the native apps | not started | |
 
 ## KZ-2 as built
@@ -71,3 +71,15 @@ the code departed from `design.md`.
 - `.github/workflows/native.yml` runs it from Rust, Kotlin and Swift.
 - **Not there yet:** styles, new blocks, splitting and joining them (KZ-6), and
   any screen. No phone has run it.
+
+## KZ-6 as built
+
+- `native/keeper-doc/src/blocks.rs`: Return, Backspace at the start, turning a
+  block into another kind, a new block, taking one out; styles; undo and redo
+  of what was done on this phone only.
+- Yjs moves nothing, so what goes elsewhere is copied, whole: each style and
+  each property as it is in the document, known here or not.
+- **Departures from the website's editor:** Return in a line that has others
+  inside it makes the new line the first of those, instead of moving them;
+  a mention cannot be turned into code, which would lose it.
+- 21 more edits in the fixtures, read back by BlockNote.

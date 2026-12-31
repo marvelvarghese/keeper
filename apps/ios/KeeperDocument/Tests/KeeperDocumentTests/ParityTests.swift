@@ -13,6 +13,16 @@ final class ParityTests: XCTestCase {
         let documents: [One]
     }
 
+    /// `after` holds a block as [id, kind, depth].
+    enum Cell: Decodable, Equatable {
+        case text(String)
+        case number(Int)
+        init(from decoder: Decoder) throws {
+            let box = try decoder.singleValueContainer()
+            if let number = try? box.decode(Int.self) { self = .number(number) } else { self = .text(try box.decode(String.self)) }
+        }
+    }
+
     struct Edits: Decodable {
         struct Replace: Decodable {
             let at: UInt32
@@ -25,6 +35,7 @@ final class ParityTests: XCTestCase {
             let block: String
             let replace: Replace?
             let checked: Bool?
+            let after: [[Cell]]?
             let update: Data
         }
         let edits: [One]
@@ -59,7 +70,7 @@ final class ParityTests: XCTestCase {
 
     func testMakesEachEditAsTheWebsiteCheckedIt() throws {
         XCTAssertGreaterThan(edits.edits.count, 20)
-        for edit in edits.edits {
+        for edit in edits.edits where edit.after == nil {
             let mine = try open(edit.document)
             let sent: Data
             if let replace = edit.replace {
@@ -75,6 +86,31 @@ final class ParityTests: XCTestCase {
             try theirs.apply(update: sent)
             XCTAssertEqual(theirs.blocks(), mine.blocks(), edit.name)
         }
+    }
+
+    func testTakesInTheEditsOfWholeBlocks() throws {
+        for edit in edits.edits {
+            guard let after = edit.after else { continue }
+            let doc = try open(edit.document)
+            try doc.apply(update: edit.update)
+            XCTAssertEqual(doc.blocks().map { [.text($0.id), .text($0.kind), .number(Int($0.depth))] }, after, edit.name)
+        }
+    }
+
+    func testSplitsJoinsStylesAndUndoes() throws {
+        let doc = try open("every")
+        let before = doc.blocks().map(\.id)
+        let split = try doc.split(block: "todo", at: 4, newId: "new")
+        XCTAssertEqual(split.block, "new")
+        _ = try doc.joinBack(block: "new")
+        let joined = try doc.joinBack(block: "new")
+        XCTAssertEqual(joined.block, "todo")
+        XCTAssertEqual(joined.at, 4)
+        _ = try doc.style(block: "todo", at: 0, length: 4, style: "bold", value: "", on: true)
+        XCTAssertEqual(doc.blocks().first { $0.id == "todo" }?.spans.first?.marks.map(\.name), ["bold"])
+        while doc.canUndo() { _ = doc.undo() }
+        XCTAssertEqual(doc.blocks().map(\.id), before)
+        XCTAssertEqual(words(doc, "todo"), "Send the export")
     }
 
     func testLeavesWhatItDoesNotKnow() throws {

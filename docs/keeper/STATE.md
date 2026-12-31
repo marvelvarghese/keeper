@@ -617,3 +617,6 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2026-12-31, Claude Code. keeper-phones KZ-5: `native/keeper-doc`, a page's
   document for both native apps, held to the website's editor by one set of
   fixtures. Next: KZ-6, the editor's first blocks on a screen.
+- 2026-12-31, Claude Code. keeper-phones KZ-6: Return, Backspace, kinds of
+  block, styles and undo in `native/keeper-doc`. Next: KZ-7 and KZ-8, the
+  screen to write on, on Android and the iPhone.

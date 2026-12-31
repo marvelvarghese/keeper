@@ -33,7 +33,7 @@ interface Documents {
   documents: Array<{ name: string; state: string; blocks: Loose[] }>;
 }
 interface Edits {
-  edits: Array<{ name: string; document: string; block: string; replace?: { at: number; remove: number; text: string }; checked?: boolean; update: string }>;
+  edits: Array<{ name: string; document: string; block: string; replace?: { at: number; remove: number; text: string }; checked?: boolean; touched?: string[]; after?: Array<[string, string, number]>; focus?: [string, number]; update: string }>;
 }
 
 // BlockNote's generic schema signature does not survive exactOptionalPropertyTypes.
@@ -195,7 +195,7 @@ describe("a change made by a native app", () => {
   it("is there to be checked", () => expect(present).toBe(true));
   const { edits } = present ? (JSON.parse(readFileSync(EDITS, "utf8")) as Edits) : { edits: [] };
 
-  it.each(edits.filter((e) => e.document === "every").map((e) => [e.name, e] as const))("%s: only that is different", (_name, edit) => {
+  it.each(edits.filter((e) => e.document === "every" && !e.after).map((e) => [e.name, e] as const))("%s: only that is different", (_name, edit) => {
     const before = documents.documents.find((d) => d.name === edit.document)!;
     const doc = new Y.Doc();
     Y.applyUpdate(doc, Buffer.from(before.state, "base64"));
@@ -230,6 +230,58 @@ describe("a change made by a native app", () => {
       // And what was typed has one look.
       expect(new Set(now.slice(at, at + words.length).map((c) => c.look)).size).toBeLessThanOrEqual(1);
     } else expect(find(after).props.checked).toBe(edit.checked);
+  });
+
+  // Blocks made, joined, turned and taken out.
+  it.each(edits.filter((e) => e.after).map((e) => [e.name, e] as const))("%s: the blocks are where they should be, and nothing is lost", (_name, edit) => {
+    const before = documents.documents.find((d) => d.name === edit.document)!.blocks;
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Buffer.from(documents.documents.find((d) => d.name === edit.document)!.state, "base64"));
+    Y.applyUpdate(doc, Buffer.from(edit.update, "base64"));
+    const after = read(doc);
+
+    // BlockNote sees the same blocks, in the same order and as deep, as the app does.
+    const list = (blocks: Loose[], depth = 0): Array<[string, string, number]> => blocks.flatMap((b) => [[b.id, b.type, depth], ...list(b.children, depth + 1)] as Array<[string, string, number]>);
+    expect(list(after)).toEqual(edit.after);
+
+    // The others are to the letter what they were.
+    const own = (blocks: Loose[]) => {
+      const found = new Map<string, unknown>();
+      each(blocks, ({ id, type, props, content }) => {
+        if (!edit.touched!.includes(id)) found.set(id, { type, props, content });
+      });
+      return found;
+    };
+    expect(own(after)).toEqual(own(before));
+
+    // And the words of the ones it was about are all there, in order, each with its look:
+    // but for what was taken out, and the one style that was put on or taken off.
+    const line = (blocks: Loose[]) => {
+      const units: Array<{ unit: string; look: string }> = [];
+      each(blocks, (b) => edit.touched!.includes(b.id) && Array.isArray(b.content) && units.push(...flat(b.content)));
+      return units;
+    };
+    const words = (units: Array<{ unit: string }>) => units.map((u) => u.unit).join("");
+    if (edit.name.startsWith("a block taken out")) return;
+    expect(words(line(after))).toBe(words(line(before)));
+    if (!/bold|a link|a colour/.test(edit.name)) expect(line(after)).toEqual(line(before));
+  });
+
+  it("puts a style where it was asked for, and nowhere else", () => {
+    const looks = (name: string) => {
+      const edit = edits.find((e) => e.name === name)!;
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, Buffer.from(documents.documents[0]!.state, "base64"));
+      Y.applyUpdate(doc, Buffer.from(edit.update, "base64"));
+      let line: ReturnType<typeof flat> = [];
+      each(read(doc), (b) => b.id === edit.block && (line = flat(b.content)));
+      return line;
+    };
+    const bold = (units: ReturnType<typeof flat>) => units.map((u) => (u.look.includes('"bold":true') ? "b" : ".")).join("");
+    expect(bold(looks("bold over several styles")).slice(0, 24)).toBe("b".repeat(20) + bold(looks("bold taken off")).slice(20, 24));
+    expect(bold(looks("bold taken off")).slice(0, 16)).toBe("................");
+    expect(looks("a link").map((u) => (u.look.includes("https://example.com") ? "l" : ".")).join("")).toBe("....lll");
+    expect(looks("a colour over a mention").slice(0, 10).map((u) => (u.unit === "\uFFFC" ? "@" : u.look.includes('"textColor":"red"') ? "r" : ".")).join("")).toBe("..rr@rrr.@");
   });
 
   it.each(edits.filter((e) => e.document === "future").map((e) => [e.name, e] as const))("%s: what nobody knows yet is still there", (_name, edit) => {
