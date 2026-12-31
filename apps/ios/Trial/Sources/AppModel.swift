@@ -1,0 +1,150 @@
+import Foundation
+import KeeperDocument
+import KeeperFrame
+
+enum Screen: String, CaseIterable {
+    case home = "Home", meetings = "Meetings", ask = "Ask", pages = "All pages", inbox = "Inbox"
+    var place: Place? { Place(rawValue: rawValue) }
+}
+
+/// A list from the source: the last one stays while a new one is on its way, or when it does not come.
+@MainActor @Observable
+final class Shelf<Row> {
+    var rows: [Row]?
+    private(set) var problem: String?
+    @ObservationIgnored private let read: () async throws -> [Row]
+
+    init(_ read: @escaping () async throws -> [Row]) { self.read = read }
+
+    func load() async {
+        do {
+            rows = try await read()
+            problem = nil
+        } catch { problem = said(error) }
+    }
+}
+
+func said(_ error: Error) -> String {
+    if let error = error as? ApiError {
+        if error.code == "sign_in_paused" { return "Too many tries. Wait an hour and try again." }
+        return error.message.isEmpty ? "The server said no (\(error.status))." : error.message
+    }
+    return error is DocError || error is DecodingError ? "This could not be read." : "No connection. Check the internet and try again."
+}
+
+struct OpenPage: Identifiable {
+    let row: PageRow
+    let model: EditorModel
+    var id: String { row.id }
+}
+
+/// A line at the foot for a moment, with one thing to press.
+struct Notice: Identifiable {
+    let id = UUID()
+    let words: String
+    var button: String?
+    var act: () -> Void = {}
+}
+
+/// Android's is `AppModel.kt`.
+@MainActor @Observable
+final class AppModel {
+    @ObservationIgnored let source: Source
+    private(set) var screen = Screen.home
+    private(set) var page: OpenPage?
+    var writing = false
+    var searching = false
+    var notice: Notice?
+    let library: Shelf<PageRow>
+    let favorites: Shelf<PageRow>
+    let meetings: Shelf<MeetingRow>
+    let inbox: Shelf<InboxRow>
+
+    init(_ source: Source) {
+        self.source = source
+        library = Shelf { try await source.library() }
+        favorites = Shelf { try await source.favorites() }
+        meetings = Shelf { try await source.meetings() }
+        inbox = Shelf { try await source.inbox() }
+        refresh()
+    }
+
+    func refresh() {
+        Task { await library.load() }
+        Task { await favorites.load() }
+        Task { await meetings.load() }
+        Task { await inbox.load() }
+    }
+
+    func go(_ to: Screen) {
+        page = nil
+        screen = to
+        refresh()
+    }
+
+    func open(_ row: PageRow) {
+        guard row.kind != "database" else { return notice = Notice(words: "Databases open on the web for now") }
+        attempt {
+            self.page = OpenPage(row: row, model: try await self.source.open(row))
+            self.searching = false
+        }
+    }
+
+    func open(id: String, title: String) {
+        open(library.rows?.first { $0.id == id } ?? PageRow(id: id, title: title, icon: nil, updatedAt: Date()))
+    }
+
+    func back() {
+        page = nil
+        refresh()
+    }
+
+    func newPage() {
+        attempt {
+            let made = try await self.source.create(title: "", words: "")
+            await self.library.load()
+            self.page = OpenPage(row: made, model: try await self.source.open(made))
+        }
+    }
+
+    /// What was written in the box, as a page of its own.
+    func save(_ text: String) {
+        writing = false
+        let (title, words) = note(of: text)
+        guard !title.isEmpty else { return }
+        attempt {
+            let made = try await self.source.create(title: title, words: words)
+            await self.library.load()
+            self.notice = Notice(words: "Saved as a new page", button: "Open") { self.open(made) }
+        }
+    }
+
+    func isFavorite(_ row: PageRow) -> Bool { favorites.rows?.contains { $0.id == row.id } ?? false }
+
+    func favorite(_ row: PageRow, _ on: Bool) {
+        attempt {
+            try await self.source.favorite(row.id, on)
+            await self.favorites.load()
+        }
+    }
+
+    func trash(_ row: PageRow) {
+        attempt {
+            try await self.source.trash(row.id)
+            self.library.rows?.removeAll { $0.id == row.id }
+            await self.favorites.load()
+            self.notice = Notice(words: "Moved to the trash", button: "Undo") {
+                self.attempt {
+                    try await self.source.restore(row.id)
+                    await self.library.load()
+                }
+            }
+        }
+    }
+
+    private func attempt(_ work: @escaping () async throws -> Void) {
+        Task {
+            do { try await work() } catch { notice = Notice(words: said(error)) }
+        }
+    }
+}

@@ -10,6 +10,7 @@
 		4B4545504552000000000008 = {isa = PBXFileReference; lastKnownFileType = text.json; name = documents.json; path = "../../../native/keeper-doc/fixtures/documents.json"; sourceTree = SOURCE_ROOT; };
 		4B4545504552000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KeeperTrial.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B4545504552000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KeeperTrialUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4B45455045520000000000F0 = {isa = PBXFileSystemSynchronizedRootGroup; path = Resources; sourceTree = "<group>"; };
 		4B4545504552000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
 		4B4545504552000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
 		4B4545504552000000000010 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (4B454550455200000000000C, ); runOnlyForDeploymentPostprocessing = 0; };
@@ -18,12 +19,12 @@
 		4B4545504552000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		4B454550455200000000000F = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		4B4545504552000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		4B4545504552000000000002 = {isa = PBXGroup; children = (4B4545504552000000000003, 4B4545504552000000000004, 4B4545504552000000000008, 4B4545504552000000000005, ); sourceTree = "<group>"; };
+		4B4545504552000000000002 = {isa = PBXGroup; children = (4B4545504552000000000003, 4B45455045520000000000F0, 4B4545504552000000000004, 4B4545504552000000000008, 4B4545504552000000000005, ); sourceTree = "<group>"; };
 		4B4545504552000000000005 = {isa = PBXGroup; children = (4B4545504552000000000006, 4B4545504552000000000007, ); name = Products; sourceTree = "<group>"; };
 		4B454550455200000000000D = {
 			isa = PBXNativeTarget; name = KeeperTrial; productName = KeeperTrial; productReference = 4B4545504552000000000006; productType = "com.apple.product-type.application";
 			buildConfigurationList = 4B4545504552000000000016; buildPhases = (4B454550455200000000000F, 4B4545504552000000000010, 4B4545504552000000000011, ); buildRules = (); dependencies = ();
-			fileSystemSynchronizedGroups = (4B4545504552000000000003, ); packageProductDependencies = (4B454550455200000000000B, );
+			fileSystemSynchronizedGroups = (4B4545504552000000000003, 4B45455045520000000000F0, ); packageProductDependencies = (4B454550455200000000000B, );
 		};
 		4B454550455200000000000E = {
 			isa = PBXNativeTarget; name = KeeperTrialUITests; productName = KeeperTrialUITests; productReference = 4B4545504552000000000007; productType = "com.apple.product-type.bundle.ui-testing";

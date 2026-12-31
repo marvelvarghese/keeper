@@ -11,36 +11,49 @@ private let kinds: [(name: String, kind: String, level: Int)] = [
 struct PageScreen: View {
     let model: EditorModel
     let title: String
-    let onBack: () -> Void
+    let onMenu: () -> Void
+    /// How far down the reader is.
+    let onScroll: (Double) -> Void
 
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(model.blocks, id: \.id) { block in
-                            BlockRow(model: model, block: block, number: number(of: block)).id(block.id)
-                        }
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(model.blocks, id: \.id) { block in
+                        BlockRow(model: model, block: block, number: number(of: block)).id(block.id)
                     }
-                    .padding(.vertical, 12)
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: model.caret) { _, asked in
-                    // A new line made below the last one on the screen is brought into view, or it could not take the caret.
-                    if let asked { scroll.scrollTo(asked.block) }
-                }
+                .padding(.top, 12)
+                .padding(.bottom, model.writing == nil ? 110 : 24)
+                .background(GeometryReader { inside in
+                    Color.clear.preference(key: Down.self, value: -inside.frame(in: .named("page")).minY)
+                })
             }
-            .background(Ink.paper)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let writing = model.writing, model.saved != .readOnly { Tools(model: model, at: writing) }
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Back", action: onBack) }
-                ToolbarItem(placement: .topBarTrailing) { Text(model.saved.rawValue).font(.footnote).foregroundStyle(Ink.quiet) }
+            .coordinateSpace(.named("page"))
+            .onPreferenceChange(Down.self) { down in MainActor.assumeIsolated { onScroll(down) } }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: model.caret) { _, asked in
+                // A new line made below the last one on the screen is brought into view, or it could not take the caret.
+                if let asked { scroll.scrollTo(asked.block) }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 4) {
+                IconButton(symbol: "line.3.horizontal", name: "Menu", act: onMenu)
+                Text(title).font(.headline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(model.saved.rawValue).font(.footnote).foregroundStyle(Ink.quiet).padding(.trailing, 14)
+            }
+            .padding(.leading, 6).frame(height: 52).background(Ink.paper)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let writing = model.writing, model.saved != .readOnly { Tools(model: model, at: writing) }
+        }
+        .background(Ink.paper)
+    }
+
+    private struct Down: PreferenceKey {
+        static let defaultValue = 0.0
+        static func reduce(value: inout Double, nextValue: () -> Double) { value = nextValue() }
     }
 
     /// "3." is counted, never stored: the lines of its list before it, as deep as it.
@@ -109,7 +122,7 @@ private struct BlockRow: View {
     private func fontOf(_ level: Int) -> UIFont {
         func sized(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont { UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: size, weight: weight)) }
         switch block.kind {
-        case "heading": return sized(level == 1 ? 28 : level == 2 ? 23 : 19, .bold)
+        case "heading": return Titles.font(level == 1 ? 34 : level == 2 ? 24 : 20)
         case "codeBlock": return UIFontMetrics.default.scaledFont(for: .monospacedSystemFont(ofSize: 15, weight: .regular))
         default: return sized(17, .regular)
         }
