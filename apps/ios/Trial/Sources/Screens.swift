@@ -13,6 +13,9 @@ struct PlaceScreen: View {
             case .pages: pages
             case .meetings: meetings
             case .inbox: inbox
+            case .settings:
+                title("Settings")
+                SettingsRows(app: app)
             case .ask: EmptyView()
             }
             Color.clear.frame(height: 90).plain()

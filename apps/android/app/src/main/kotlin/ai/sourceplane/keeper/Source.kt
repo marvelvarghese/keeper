@@ -101,11 +101,32 @@ interface Source {
     suspend fun rows(database: String, view: DataView, cursor: String?, days: Triple<String, LocalDate, LocalDate>?): Rows
     suspend fun setValue(row: String, property: Property, value: Value?)
     suspend fun addRow(database: String, title: String, values: Map<Property, Value>)
+    /** The person's own name, for everyone in the workspace. */
+    suspend fun rename(name: String?)
+    suspend fun members(): List<Member>
+    suspend fun habits(): Habits
+    suspend fun keep(habits: Habits)
+    suspend fun trashed(): List<PageRow>
+    suspend fun signOut()
 }
 
 /** Invented pages, to try the app without an account. What is written stays until the app closes. */
 class Sample(context: Context) : Source {
-    override val account = Account("Example workspace", "Ada Example", null)
+    override var account = Account("Example workspace", "Ada Example", null)
+        private set
+    private var habits = Habits(false, true, null)
+
+    override suspend fun rename(name: String?) {
+        account = account.copy(displayName = name)
+    }
+
+    override suspend fun members() = listOf(Member(ada.id, account.displayName ?: "Ada Example", ada.email, "Owner"), Member(grace.id, grace.name, grace.email, "Builder"))
+    override suspend fun habits() = habits
+    override suspend fun keep(habits: Habits) {
+        this.habits = habits
+    }
+    override suspend fun trashed() = gone.values.toList()
+    override suspend fun signOut() = Unit
     private val fixtures = JSONObject(context.assets.open("documents.json").bufferedReader().readText())
     private val now = Instant.now()
     private fun page(id: String, title: String, icon: String?, hours: Long, under: String? = null) = PageRow(id, title, icon, now.minus(hours, ChronoUnit.HOURS), under)

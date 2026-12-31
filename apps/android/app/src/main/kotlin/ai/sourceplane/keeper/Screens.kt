@@ -101,6 +101,10 @@ fun Place(app: AppModel, onMenu: () -> Unit) {
                 Screen.Pages -> pages(app, today)
                 Screen.Meetings -> meetings(app, today)
                 Screen.Inbox -> inbox(app)
+                Screen.Settings -> {
+                    title("Settings")
+                    settings(app)
+                }
                 Screen.Ask -> Unit
             }
         }

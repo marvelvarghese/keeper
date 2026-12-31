@@ -122,6 +122,41 @@ final class FrameTests: XCTestCase {
         XCTAssertFalse(app.buttons["source-2"].exists)
     }
 
+    func testSettingsAreChangedAndTheTrashGivesBack() {
+        app.buttons["Menu"].tap()
+        see(shade, "the menu")
+        row("All pages").tap()
+        see(row("Weekly review"), "a page")
+        row("Weekly review").swipeLeft(velocity: .slow)
+        see(app.buttons["Trash"], "the way to the trash")
+        app.buttons["Trash"].tap()
+        app.buttons["Menu"].tap()
+        see(app.buttons["Settings"], "the way to settings")
+        app.buttons["Settings"].tap()
+        see(app.staticTexts["Your meetings"], "the settings")
+        row("Name").tap()
+        let name = app.alerts.textFields.firstMatch
+        see(name, "where to write the name")
+        name.tap()
+        name.typeText(" L.")
+        app.alerts.buttons["Save"].tap()
+        see(row("Name, Ada Example L."), "the new name")
+        let itself = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Write the notes by itself'")).firstMatch
+        see(itself, "a switch")
+        itself.switches.firstMatch.exists ? itself.switches.firstMatch.tap() : itself.tap()
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: itself)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 10), .completed)
+        app.swipeUp()
+        let back = app.buttons["Put back Weekly review"]
+        see(back, "the page in the trash")
+        back.tap()
+        gone(back, "the page in the trash")
+        app.swipeUp()
+        app.buttons["Sign out"].tap()
+        app.alerts.buttons["Sign out"].tap()
+        see(app.buttons["Try it with sample pages"], "the way in")
+    }
+
     func testADatabaseIsReadAndWrittenIn() {
         app.buttons["Menu"].tap()
         see(shade, "the menu")

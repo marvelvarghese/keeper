@@ -210,6 +210,29 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
         call("POST", "$org/databases/$database/rows", JSONObject().put("title", title).put("values", JSONObject(values.entries.associate { it.key.id to jsonOf(it.value) })))
     }
 
+    override suspend fun rename(name: String?) {
+        call("PATCH", "/v1/auth/profile", JSONObject().put("displayName", name ?: JSONObject.NULL))
+        account = account.copy(displayName = name)
+    }
+
+    override suspend fun members() = call("GET", "$org/members").getJSONArray("members").rows { it }.filter { it.optString("subjectType") == "user" }.map { one ->
+        val role = one.optJSONArray("roles")?.rows { it }?.firstOrNull { it.optString("scopeKind") == "organization" }?.text("role") ?: "member"
+        Member(one.getString("id"), one.text("displayName") ?: one.text("email") ?: "Someone", one.text("email"), role.replace('_', ' ').replaceFirstChar { it.uppercase() })
+    }
+
+    override suspend fun habits() = call("GET", "$org/meeting-prefs").getJSONObject("prefs").let { Habits(it.optBoolean("autoEnhance"), it.optBoolean("hideNumbers"), it.text("noticeText")) }
+
+    override suspend fun keep(habits: Habits) {
+        call("PATCH", "$org/meeting-prefs", JSONObject().put("autoEnhance", habits.writeNotes).put("hideNumbers", habits.hideNumbers).put("noticeText", habits.notice ?: JSONObject.NULL))
+    }
+
+    override suspend fun trashed() = call("GET", "$org/trash?limit=100").getJSONArray("pages").rows { page(it) }
+
+    override suspend fun signOut() {
+        call("POST", "/v1/auth/logout")
+        token = null
+    }
+
     override suspend fun readInbox(id: String) {
         call("PATCH", "$org/inbox/$id", JSONObject().put("read", true))
     }

@@ -112,7 +112,7 @@ class TrialModel : ViewModel() {
 private fun Trial(trial: TrialModel = viewModel()) {
     val context = LocalContext.current.applicationContext
     val app = trial.app
-    if (app != null) App(app) else SignIn(onSample = { trial.app = AppModel(Sample(context)) }, onSignedIn = { trial.app = AppModel(it) })
+    if (app != null) App(app) else SignIn(onSample = { trial.app = AppModel(Sample(context)) { trial.app = null } }, onSignedIn = { trial.app = AppModel(it) { trial.app = null } })
 }
 
 /** The whole app: the page over the side menu, the foot, and what comes over them. */
@@ -138,6 +138,7 @@ fun App(app: AppModel) {
         Box(Modifier.weight(1f).then(if (recording.shown) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { Screens(app) }
     }
     RuleDialog(recording)
+    ChangeDialog(app)
     recording.problem?.let { AlertDialog({ recording.problem = null }, { TextButton({ recording.problem = null }) { Text("OK") } }, text = { Text(it) }) }
 }
 
