@@ -94,6 +94,11 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
         if (caret == asked) caret = null
     }
 
+    /** What was written on the server meanwhile comes into the page; what was typed here stays. */
+    suspend fun refresh() {
+        if (home != null) editor.takeIn(home.api.state(home.page))
+    }
+
     /** Once the typing rests. What did not get through is in the next try: the server takes the same change twice as once. */
     private fun later(after: Long = 800) {
         if (saving?.isActive == true && saved == Saved.Saving) return

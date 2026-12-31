@@ -122,6 +122,32 @@ final class FrameTests: XCTestCase {
         XCTAssertFalse(app.buttons["source-2"].exists)
     }
 
+    func testAMeetingIsRecordedAndItsNotesWritten() {
+        places.tap()
+        app.buttons["place-Meetings"].tap()
+        see(app.buttons["Record now"], "the way to record")
+        app.buttons["Record now"].tap()
+        let recording = app.staticTexts["recording"]
+        see(recording, "that it is recording")
+        see(app.textViews["first"], "the meeting's page")
+        // The clock goes, on every screen.
+        let later = XCTNSPredicateExpectation(predicate: NSPredicate(format: "NOT label ENDSWITH '0:00'"), object: recording)
+        XCTAssertEqual(XCTWaiter.wait(for: [later], timeout: 20), .completed)
+        places.tap()
+        app.buttons["place-Meetings"].tap()
+        see(row("New meeting"), "its row")
+        XCTAssertTrue(recording.exists)
+        XCTAssertFalse(app.buttons["Record now"].exists)
+        app.buttons["Stop"].tap()
+        gone(recording, "that it is recording")
+        see(app.buttons["Record now"], "the way to record")
+        row("New meeting").tap()
+        see(app.buttons["Write the notes"], "the way to its notes")
+        app.buttons["Write the notes"].tap()
+        gone(app.buttons["Write the notes"], "the way to its notes")
+        XCTAssertEqual((app.textViews["first"].value as? String)?.hasPrefix("These are sample notes"), true)
+    }
+
     private func ask(_ box: String, _ words: String) {
         see(app.buttons[box], "the box")
         app.buttons[box].tap()

@@ -3,14 +3,18 @@ package ai.sourceplane.keeper
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import android.content.Context
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
+import keeper.document.Chunk
 import keeper.document.PageDoc
 import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
 import keeper.frame.Talk
+import keeper.frame.Verdict
+import keeper.frame.noticeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
@@ -26,12 +30,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** What the server said when it said no. */
-class ApiError(val status: Int, val code: String, message: String) : Exception(message)
+class ApiError(val status: Int, val code: String, message: String, /** A rule's own words, when one refused. */ val detail: String? = null) : Exception(message)
 
 class LoadedDoc(val state: ByteArray, val schemaVersion: Int)
 
 /** The few calls the app makes, on Keeper's test copy. */
-class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpool.workers.dev") : Source {
+class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpool.workers.dev", private val web: String = "https://keeper-web-console-next-stage.cookpool.workers.dev") : Source {
     private var token: String? = null
     private var org = ""
     override var account = Account("", null, null)
@@ -53,9 +57,38 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     override suspend fun library() = call("GET", "$org/pages?all=1&sort=edited&limit=100").getJSONArray("pages").rows(::page)
     override suspend fun favorites() = call("GET", "$org/favorites").getJSONArray("favorites").rows { page(it.getJSONObject("page")) }
 
-    override suspend fun meetings() = call("GET", "$org/meetings").getJSONArray("meetings").rows {
-        MeetingRow(it.getString("id"), it.getString("pageId"), titled(it.text("title")), it.getString("state"), Instant.parse(it.text("startedAt") ?: it.getString("createdAt")), it.text("notesAt") != null)
+    override suspend fun meetings() = call("GET", "$org/meetings").getJSONArray("meetings").rows(::meetingOf)
+    override suspend fun meeting(id: String) = meetingOf(call("GET", "$org/meetings/$id").getJSONObject("meeting"))
+    override suspend fun startMeeting() = meetingOf(call("POST", "$org/meetings", JSONObject()).getJSONObject("meeting"))
+    override fun microphone(context: Context) = PhoneMicrophone(context)
+    override suspend fun recordingRule(meeting: String) = verdictOf(call("GET", "$org/meetings/$meeting/recording-check"))
+    override suspend fun confirmRule(meeting: String, rule: Verdict) = verdictOf(call("POST", "$org/meetings/$meeting/recording-check", JSONObject().put("ruleId", rule.ruleId).put("version", rule.version)))
+
+    override suspend fun recordingNotice(meeting: String): String {
+        val said = call("GET", "$org/meeting-prefs")
+        val token = call("POST", "$org/meetings/$meeting/participant-link").getString("token")
+        return noticeText(said.optJSONObject("workspace")?.text("noticeText"), said.getJSONObject("prefs").text("noticeText"), "$web/r/$token")
     }
+
+    override suspend fun sendChunk(meeting: String, chunk: Chunk) {
+        // The microphone alone: who spoke is told apart by the voices, from the whole of it.
+        send("PUT", "$org/meetings/$meeting/audio/${chunk.seq}?sources=1", chunk.bytes, "audio/webm", mapOf("x-audio-duration-ms" to "${chunk.durationMs}"))
+    }
+
+    override suspend fun stopMeeting(meeting: String) {
+        call("POST", "$org/meetings/$meeting/stop", JSONObject().put("day", LocalDate.now().toString()))
+    }
+
+    override suspend fun writeNotes(meeting: String) {
+        // A model writes them while this waits.
+        send("POST", "$org/meetings/$meeting/enhance", JSONObject().put("day", LocalDate.now().toString()).toString().toByteArray(), "application/json", wait = 180_000)
+    }
+
+    private fun meetingOf(from: JSONObject) = MeetingRow(
+        from.getString("id"), from.getString("pageId"), titled(from.text("title")), from.getString("state"), Instant.parse(from.text("startedAt") ?: from.getString("createdAt")), from.text("notesAt") != null,
+    )
+
+    private fun verdictOf(check: JSONObject) = check.optJSONObject("rule")?.let { Verdict(it.getString("ruleId"), it.getString("action"), it.text("message"), it.getString("version")) }
 
     override suspend fun inbox() = call("GET", "$org/inbox?filter=all").getJSONArray("items").rows {
         InboxRow(it.getString("id"), it.getString("pageId"), titled(it.text("pageTitle")), it.getString("kind"), it.optString("snippet"), Instant.parse(it.getString("createdAt")), it.text("readAt") == null)
@@ -83,6 +116,9 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     override suspend fun restore(page: String) {
         call("POST", "$org/pages/$page/restore")
     }
+
+    /** The page as the server has it. */
+    suspend fun state(page: String): ByteArray = call("GET", "$org/pages/$page/doc").getString("state").decoded()
 
     override suspend fun open(page: PageRow): EditorModel {
         val doc = call("GET", "$org/pages/${page.id}/doc")
@@ -146,25 +182,28 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
         )
     }
 
-    private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun call(method: String, path: String, body: JSONObject? = null) = send(method, path, body?.toString()?.toByteArray(), "application/json")
+
+    private suspend fun send(method: String, path: String, body: ByteArray?, type: String, headers: Map<String, String> = emptyMap(), wait: Int = 30_000): JSONObject = withContext(Dispatchers.IO) {
         val connection = URL(edge + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
             connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
+            connection.readTimeout = wait
             connection.setRequestProperty("accept", "application/json")
             token?.let { connection.setRequestProperty("authorization", "Bearer $it") }
+            for ((name, value) in headers) connection.setRequestProperty(name, value)
             if (body != null) {
                 connection.doOutput = true
-                connection.setRequestProperty("content-type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+                connection.setRequestProperty("content-type", type)
+                connection.outputStream.use { it.write(body) }
             }
             val status = connection.responseCode
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.bufferedReader()?.readText().orEmpty()
             val answer = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
             if (status >= 400) {
                 val error = answer.optJSONObject("error")
-                throw ApiError(status, error?.optString("code").orEmpty(), error?.optString("message").orEmpty())
+                throw ApiError(status, error?.optString("code").orEmpty(), error?.optString("message").orEmpty(), error?.optJSONObject("details")?.optJSONObject("rule")?.text("message"))
             }
             answer.optJSONObject("data") ?: JSONObject()
         } finally {

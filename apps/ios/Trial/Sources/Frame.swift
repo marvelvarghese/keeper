@@ -15,6 +15,26 @@ struct Whole: View {
     private var writing: Bool { app.page?.model.writing != nil }
 
     var body: some View {
+        let recording = app.recording
+        VStack(spacing: 0) {
+            if recording.shown { RecordingStrip(recording: recording) { app.tellOthers() } }
+            screens
+        }
+        .alert(recording.rule?.words.title ?? "", isPresented: .constant(recording.rule != nil), presenting: recording.rule) { rule in
+            if let go = rule.words.go {
+                Button(go) { recording.accept() }
+                Button("Cancel", role: .cancel) { recording.cancel() }
+            } else {
+                Button("OK") { recording.cancel() }
+            }
+        } message: { Text($0.words.text) }
+        .alert("Recording", isPresented: Binding { recording.problem != nil } set: { if !$0 { recording.problem = nil } }) {
+            Button("OK") {}
+        } message: { Text(recording.problem ?? "") }
+        .sheet(item: $app.sharing) { ShareSheet(words: $0).presentationDetents([.medium, .large]) }
+    }
+
+    private var screens: some View {
         GeometryReader { screen in
             let width = menuWidth(screen.size.width)
             let part = max(0, min(1, x / width))
@@ -85,11 +105,15 @@ struct Whole: View {
                 Foot(here: app.page == nil ? app.screen.place : nil, waiting: app.meetings.rows?.contains(where: \.waits) ?? false, away: away && app.page != nil) { place in
                     app.go(Screen.allCases.first { $0.place == place }!)
                 } beside: {
-                    if app.page != nil {
+                    if let waits = app.unwritten {
+                        WideButton(words: app.composing ? "Writing the notes" : "Write the notes", symbol: "square.and.pencil") { app.writeNotes(waits) }
+                    } else if app.page != nil {
                         FootBox(words: "Ask about this page") { app.wondering = true }
                         RoundButton(symbol: "square.and.pencil", name: "New note") { app.writing = true }
                     } else if app.screen == .home {
                         FootBox(words: "Write anything") { app.writing = true }
+                    } else if app.screen == .meetings, app.recording.phase == .idle {
+                        WideButton(words: "Record now", symbol: "mic") { app.recording.begin() }
                     } else if app.screen == .ask {
                         FootBox(words: "Ask your notes") { app.wondering = true }
                     } else if app.screen == .pages {
