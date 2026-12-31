@@ -10,8 +10,10 @@ spec:
     - "specs/epics/keeper-meetings/design.md"
     - "specs/epics/keeper-phones/**"
     - "tasks/KZ-1.TaskContract.yaml"
+    - "tests/identity-worker/src/sign-in-codes.test.ts"
   doneWhen:
     - "specs/epics/keeper-phones holds the design, the plan, the risks and the status"
     - "keeper-meetings design §8 points to the decision that replaces its choice for the phones"
     - "the roadmap lists the epic and reserves its key"
+    - "the sign-in test that failed for everyone from 31 December, by its fixed date, passes on any day"
   gates: []
