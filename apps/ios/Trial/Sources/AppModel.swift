@@ -106,9 +106,13 @@ final class AppModel {
         refresh()
         Task { [weak self] in
             // Often while something waits or there is no connection, seldom otherwise.
+            var quiet = 0
             while let source = self?.source, source.reach != .out {
-                try? await Task.sleep(for: .seconds(source.waiting > 0 || source.reach == .off ? 10 : 120))
+                try? await Task.sleep(for: .seconds(10))
                 let away = source.reach == .off
+                quiet += 1
+                if source.waiting == 0, !away, quiet < 12 { continue }
+                quiet = 0
                 await self?.catchUp()
                 if away, source.reach == .on { self?.refresh() }
             }
