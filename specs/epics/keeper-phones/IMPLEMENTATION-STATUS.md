@@ -83,3 +83,16 @@ the code departed from `design.md`.
   inside it makes the new line the first of those, instead of moving them;
   a mention cannot be turned into code, which would lose it.
 - 21 more edits in the fixtures, read back by BlockNote.
+
+## KZ-7 as built
+
+- `apps/android/app`, id `ai.sourceplane.keeper.trial`: one text field for each
+  block. It opens the sample page (the fixtures, kept on the phone) or, signed
+  in, a page of stage. It never talks to prod.
+- `Editor.kt` finds what the keyboard did by comparing the field's text before
+  and after, with the caret to tell which of two same letters was typed.
+- A keyboard says nothing when Backspace is pressed before the first letter, so
+  each field starts with a zero-width mark; it is never in the document.
+- While a word is being composed the field is left alone: Malayalam, Hindi and
+  Japanese keyboards need that. **Not tried yet:** those keyboards, on a phone.
+- The debug build of each run is kept on GitHub as `keeper-trial-android`.

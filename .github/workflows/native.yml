@@ -63,7 +63,7 @@ jobs:
       - name: Rust for the phones, and the NDK
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
-          sdkmanager --install "ndk;27.2.12479018" "platforms;android-36"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "platforms;android-36"
       - name: Build
         working-directory: apps/android
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon

@@ -620,3 +620,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2026-12-31, Claude Code. keeper-phones KZ-6: Return, Backspace, kinds of
   block, styles and undo in `native/keeper-doc`. Next: KZ-7 and KZ-8, the
   screen to write on, on Android and the iPhone.
+- 2026-12-31, Claude Code. keeper-phones KZ-7: a trial app for Android
+  (`apps/android/app`): the sample page, or a page of stage. Next: KZ-8.

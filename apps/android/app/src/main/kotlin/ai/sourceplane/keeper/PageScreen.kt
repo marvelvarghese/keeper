@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import keeper.document.Block
 import keeper.document.Span
+import keeper.editor.Editor
 import keeper.editor.words
 import org.json.JSONObject
 
@@ -203,6 +204,8 @@ private fun Field(model: EditorModel, block: Block, style: TextStyle, onWriting:
             }
             val text = next.text.replace(START, "")
             val shift = if (next.text.startsWith(START)) 0 else 1
+            val held = value.text.removePrefix(START)
+            if (text != held && model.typedAhead(block.id, Editor.difference(held, text, next.selection.end + shift - 1).third)) return@BasicTextField
             val selection = TextRange((next.selection.start + shift).coerceIn(1, text.length + 1), (next.selection.end + shift).coerceIn(1, text.length + 1))
             value = next.copy(text = START + text, selection = selection)
             onWriting(Writing(block.id, selection.min - 1, selection.max - 1))
