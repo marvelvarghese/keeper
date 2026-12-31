@@ -36,7 +36,7 @@ class ParityTest {
 
     @Test
     fun `makes each edit as the website checked it`() {
-        for (edit in edits) {
+        for (edit in edits.filter { it["after"] == null }) {
             val id = edit["block"].asString
             val name = edit["name"].asString
             open(edit["document"].asString).use { mine ->
@@ -51,6 +51,33 @@ class ParityTest {
                     assertEquals(mine.blocks(), theirs.blocks(), name)
                 }
             }
+        }
+    }
+
+    @Test
+    fun `takes in the edits of whole blocks`() {
+        for (edit in edits.filter { it["after"] != null }) {
+            open(edit["document"].asString).use { doc ->
+                doc.apply(Base64.getDecoder().decode(edit["update"].asString))
+                val want = edit["after"].asJsonArray.map { it.asJsonArray }.map { Triple(it[0].asString, it[1].asString, it[2].asInt) }
+                assertEquals(want, doc.blocks().map { Triple(it.id, it.kind, it.depth.toInt()) }, edit["name"].asString)
+            }
+        }
+    }
+
+    @Test
+    fun `splits, joins, styles and undoes`() {
+        open("every").use { doc ->
+            val before = doc.blocks()
+            val split = doc.split("todo", 4u, "new")
+            assertEquals("new" to 0u, split.block to split.at)
+            val joined = doc.joinBack("new").let { doc.joinBack("new") }
+            assertEquals("todo" to 4u, joined.block to joined.at)
+            doc.style("todo", 0u, 4u, "bold", "", true)
+            assertEquals(listOf("bold"), doc.blocks().first { it.id == "todo" }.spans.first().marks.map { it.name })
+            while (doc.canUndo()) doc.undo()
+            assertEquals(before.map { it.id to it.kind }, doc.blocks().map { it.id to it.kind })
+            assertEquals("Send the export", words(doc, "todo"))
         }
     }
 

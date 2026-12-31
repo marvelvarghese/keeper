@@ -10,14 +10,20 @@
 use std::sync::{Arc, Mutex};
 
 use yrs::block::ClientID;
-use yrs::types::{text::YChange, ToJson};
-use yrs::updates::decoder::Decode;
+use yrs::types::{text::YChange, Attrs, ToJson};
+use yrs::undo::UndoManager;
+use yrs::updates::{decoder::Decode, encoder::Encode};
 use yrs::{
     Any, Doc, Number, OffsetKind, Options, Out, ReadTxn, StateVector, Text, Transact, TransactionMut, Update, Xml,
-    XmlElementRef, XmlFragment, XmlFragmentRef, XmlOut, XmlTextPrelim, XmlTextRef,
+    XmlElementPrelim, XmlElementRef, XmlFragment, XmlFragmentRef, XmlOut, XmlTextPrelim, XmlTextRef,
 };
 
+mod blocks;
+
 uniffi::setup_scaffolding!();
+
+/// Marks what was done here, for undo: what others change is not undone.
+const ME: &str = "me";
 
 /// The Yjs fragment that holds a page (`PAGE_DOC_FRAGMENT`).
 const FRAGMENT: &str = "document";
@@ -90,9 +96,22 @@ pub struct Block {
 /// One open page.
 #[derive(uniffi::Object)]
 pub struct PageDoc {
-    doc: Mutex<Doc>,
+    inner: Mutex<Inner>,
     /// The highest version that ever wrote the page.
     written_by: u32,
+}
+
+struct Inner {
+    doc: Doc,
+    undo: UndoManager<()>,
+}
+
+/// What an edit did: the change to send, and where the caret goes.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Edit {
+    pub update: Vec<u8>,
+    pub block: String,
+    pub at: u32,
 }
 
 #[uniffi::export]
@@ -105,8 +124,8 @@ impl PageDoc {
 
     /// The page from top to bottom, each block before the ones inside it.
     pub fn blocks(&self) -> Vec<Block> {
-        let doc = self.doc.lock().unwrap();
-        let txn = doc.transact();
+        let inner = self.inner.lock().unwrap();
+        let txn = inner.doc.transact();
         let mut out = Vec::new();
         if let Some(root) = txn.get_xml_fragment(FRAGMENT) {
             for child in root.children(&txn) {
@@ -126,7 +145,7 @@ impl PageDoc {
     /// Puts `text` in place of `remove` UTF-16 units at `at`. Text typed inside
     /// a style takes that style. Returns the change, to send to the server.
     pub fn replace(&self, block: String, at: u32, remove: u32, text: String) -> Result<Vec<u8>, DocError> {
-        self.edit(&block, |txn, content| {
+        self.change(&block, |txn, content| {
             if !TEXT_KINDS.contains(&content.tag().as_ref()) {
                 return Err(DocError::NotEditable);
             }
@@ -136,7 +155,7 @@ impl PageDoc {
 
     /// Ticks a to-do, or takes the tick off.
     pub fn set_checked(&self, block: String, checked: bool) -> Result<Vec<u8>, DocError> {
-        self.edit(&block, |txn, content| {
+        self.change(&block, |txn, content| {
             if content.tag().as_ref() != "checkListItem" {
                 return Err(DocError::NotEditable);
             }
@@ -147,15 +166,88 @@ impl PageDoc {
 
     /// Takes in a change of someone else's.
     pub fn apply(&self, update: Vec<u8>) -> Result<(), DocError> {
-        let doc = self.doc.lock().unwrap();
+        let inner = self.inner.lock().unwrap();
         let update = Update::decode_v1(&update).map_err(|_| DocError::Unreadable)?;
-        let mut txn = doc.transact_mut();
+        let mut txn = inner.doc.transact_mut();
         txn.apply_update(update).map_err(|_| DocError::Unreadable)
     }
 
     /// The whole document, to keep on the phone.
     pub fn state(&self) -> Vec<u8> {
-        self.doc.lock().unwrap().transact().encode_state_as_update_v1(&StateVector::default())
+        self.inner.lock().unwrap().doc.transact().encode_state_as_update_v1(&StateVector::default())
+    }
+
+    /// What this copy of the page has, for the server to answer with only what it lacks.
+    pub fn state_vector(&self) -> Vec<u8> {
+        self.inner.lock().unwrap().doc.transact().state_vector().encode_v1()
+    }
+
+    /// Everything that a copy with `state_vector` lacks: what was not sent yet.
+    pub fn changes_since(&self, state_vector: Vec<u8>) -> Result<Vec<u8>, DocError> {
+        let since = StateVector::decode_v1(&state_vector).map_err(|_| DocError::Unreadable)?;
+        Ok(self.inner.lock().unwrap().doc.transact().encode_state_as_update_v1(&since))
+    }
+
+    /// Return at `at`: what is after it goes into a new block, `new_id`, below.
+    /// The blocks inside this one stay inside it, so with any the new one is the first of them.
+    /// On a list's empty line it ends the list instead, and makes no block.
+    pub fn split(&self, block: String, at: u32, new_id: String) -> Result<Edit, DocError> {
+        self.edit(&block, |txn, place| blocks::split(txn, place, at, &new_id))
+    }
+
+    /// Backspace at the start: a heading, a list's line and the like turn to
+    /// plain text first; plain text joins the block above it.
+    pub fn join_back(&self, block: String) -> Result<Edit, DocError> {
+        self.edit(&block, blocks::join_back)
+    }
+
+    /// Makes it another kind of text: `level` is a heading's.
+    pub fn turn_into(&self, block: String, kind: String, level: u32) -> Result<Edit, DocError> {
+        self.edit(&block, |txn, place| {
+            blocks::turn_into(txn, &place, &kind, level)?;
+            Ok((place.id, 0))
+        })
+    }
+
+    /// A new, empty block of text below `block` and what is inside it.
+    pub fn insert_after(&self, block: String, kind: String, level: u32, new_id: String) -> Result<Edit, DocError> {
+        self.edit(&block, |txn, place| {
+            blocks::insert(txn, &place.group, place.index + 1, &new_id, &kind, level)?;
+            Ok((new_id.clone(), 0))
+        })
+    }
+
+    /// Takes a block out, with what is inside it. Its place in the page goes to the one above.
+    pub fn remove(&self, block: String) -> Result<Edit, DocError> {
+        self.edit(&block, blocks::remove)
+    }
+
+    /// Puts a style on `length` units at `at`, or takes it off. For `textColor`
+    /// and `backgroundColor` the value is the colour's name, for `link` the address.
+    pub fn style(&self, block: String, at: u32, length: u32, style: String, value: String, on: bool) -> Result<Vec<u8>, DocError> {
+        self.change(&block, |txn, content| blocks::style(txn, content, at, length, &style, &value, on))
+    }
+
+    /// Takes back the last thing done here, and gives the change to send; nothing when there is none.
+    pub fn undo(&self) -> Option<Vec<u8>> {
+        self.step(|undo| undo.can_undo() && undo.undo_blocking())
+    }
+
+    pub fn redo(&self) -> Option<Vec<u8>> {
+        self.step(|undo| undo.can_redo() && undo.redo_blocking())
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.inner.lock().unwrap().undo.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.inner.lock().unwrap().undo.can_redo()
+    }
+
+    /// What is typed from now on is undone apart from what came before.
+    pub fn pause_undo(&self) {
+        self.inner.lock().unwrap().undo.reset();
     }
 }
 
@@ -169,19 +261,40 @@ impl PageDoc {
         let doc = Doc::with_options(options);
         let update = Update::decode_v1(&state).map_err(|_| DocError::Unreadable)?;
         doc.transact_mut().apply_update(update).map_err(|_| DocError::Unreadable)?;
-        Ok(Arc::new(Self { doc: Mutex::new(doc), written_by: schema_version }))
+        let mut undo = UndoManager::new();
+        undo.expand_scope(&doc, &doc.get_or_insert_xml_fragment(FRAGMENT));
+        undo.include_origin(ME);
+        Ok(Arc::new(Self { inner: Mutex::new(Inner { doc, undo }), written_by: schema_version }))
     }
 
-    /// Runs one change of one block and returns only that change.
-    fn edit(&self, block: &str, change: impl FnOnce(&mut TransactionMut, &XmlElementRef) -> Result<(), DocError>) -> Result<Vec<u8>, DocError> {
+    /// Runs one change of one block's content and returns only that change.
+    fn change(&self, block: &str, change: impl FnOnce(&mut TransactionMut, &XmlElementRef) -> Result<(), DocError>) -> Result<Vec<u8>, DocError> {
         if !self.writable() {
             return Err(DocError::TooNew);
         }
-        let doc = self.doc.lock().unwrap();
-        let mut txn = doc.transact_mut();
+        let inner = self.inner.lock().unwrap();
+        let mut txn = inner.doc.transact_mut_with(ME);
         let content = txn.get_xml_fragment(FRAGMENT).and_then(|root| find(&txn, &root, block)).ok_or(DocError::NoSuchBlock)?;
         change(&mut txn, &content)?;
         Ok(txn.encode_update_v1())
+    }
+
+    /// Runs one change of the blocks around `block`.
+    fn edit(&self, block: &str, change: impl FnOnce(&mut TransactionMut, blocks::Place) -> Result<(String, u32), DocError>) -> Result<Edit, DocError> {
+        if !self.writable() {
+            return Err(DocError::TooNew);
+        }
+        let inner = self.inner.lock().unwrap();
+        let mut txn = inner.doc.transact_mut_with(ME);
+        let place = txn.get_xml_fragment(FRAGMENT).and_then(|root| blocks::place(&txn, &root, block)).ok_or(DocError::NoSuchBlock)?;
+        let (block, at) = change(&mut txn, place)?;
+        Ok(Edit { update: txn.encode_update_v1(), block, at })
+    }
+
+    fn step(&self, take: impl FnOnce(&mut UndoManager<()>) -> bool) -> Option<Vec<u8>> {
+        let mut inner = self.inner.lock().unwrap();
+        let before = inner.doc.transact().state_vector();
+        take(&mut inner.undo).then(|| inner.doc.transact().encode_state_as_update_v1(&before))
     }
 }
 
