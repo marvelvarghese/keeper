@@ -73,6 +73,9 @@ final class WritingTests: XCTestCase {
         app.typeText(lines.map { "\n" + $0 }.joined())
         wait("each line has its words") { lines.allSatisfy { written($0).exists } }
         XCTAssertEqual(words("title"), "Onboarding, third version")
+        // A Backspace right after Return joins the lines again.
+        app.typeText("\n" + XCUIKeyboardKey.delete.rawValue + " and why not")
+        wait("the last line goes on") { written("When it is done and why not").exists }
     }
 
     func testBackspaceAtTheStart() {

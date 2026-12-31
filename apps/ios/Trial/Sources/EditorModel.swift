@@ -50,14 +50,24 @@ final class EditorModel {
         editor.onChange = { [weak self] in self?.changed() }
     }
 
-    /// After Return the caret needs a moment to reach the new line. What is typed
-    /// meanwhile still comes from the old field: it goes where the caret was asked to be.
+    /// After Return the caret needs a moment to reach the new line, on a slow
+    /// phone a long one. What is typed meanwhile still comes from the old
+    /// field: it goes where the caret was asked to be, a Return or a Backspace too.
     func typedAhead(from: String, _ words: String) -> Bool {
-        guard let asked = caret, asked.block != from, !words.isEmpty, ProcessInfo.processInfo.systemUptime - askedAt < 1,
+        // Five seconds without the caret arriving: it never will, and the field is itself again.
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let asked = caret, asked.block != from, now - askedAt < 5,
               let was = editor.blocks.first(where: { $0.id == asked.block })?.words as NSString? else { return false }
+        askedAt = now
         let at = min(asked.at, was.length)
-        let after = at + words.utf16.count
-        editor.typed(asked.block, was.replacingCharacters(in: NSRange(location: at, length: 0), with: words), at: after)
+        if words.isEmpty, at == 0 {
+            editor.backspaceAtStart(asked.block)
+            return true
+        }
+        // A Backspace takes a whole letter, however many units it has.
+        let taken = words.isEmpty ? was.rangeOfComposedCharacterSequence(at: at - 1) : NSRange(location: at, length: 0)
+        let after = taken.location + words.utf16.count
+        editor.typed(asked.block, was.replacingCharacters(in: taken, with: words), at: after)
         if caret == asked { caret = Caret(block: asked.block, at: after, turn: asked.turn) }
         return true
     }
