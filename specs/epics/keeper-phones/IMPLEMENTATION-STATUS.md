@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
-| KZ2 — reading and lists on the web | not started | |
+| KZ2 — reading and lists on the web | KZ-3 landed; KZ-4 next | KZ-3's |
 | KZ3 — the editor trial | not started | |
 | KZ4 — the native apps | not started | |
 
@@ -29,3 +29,18 @@ the code departed from `design.md`.
   own scrolling against the pull is only tested in Chromium.
 - **Not tested:** a real phone, and the app's shell (built from `apps/desktop`), which
   loads the same website.
+
+## KZ-3 as built
+
+- `components/pages/heading-rail.tsx`, with its rules in
+  `lib/phone/headings.ts`. It reads the headings from the page as shown, not
+  from the document, so what a closed toggle or the other notes of a meeting
+  hide has no line. It never writes to the document: the highlighter is an
+  animation on the element.
+- From three headings up, on phones and wide screens. When they would lie
+  closer than 9px, level 3 goes first, then level 2, then every second one.
+- On a phone it goes while writing, as the foot does.
+- **Not there:** on a database, on an old version being looked at, and on the
+  public site of a page.
+- A test reads `globals.css` for colours written the wrong way
+  (`rgb(var(--foreground))`, which is no colour at all).

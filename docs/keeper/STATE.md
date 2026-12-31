@@ -610,3 +610,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2026-12-31, Claude Code. keeper-phones KZ-2: under 768px the page moves
   aside for the side menu, and one button replaces the tab bar. Browser tests
   in `browser-tests/phone`. Next: KZ-3, headings at the edge of a long page.
+- 2026-12-31, Claude Code. keeper-phones KZ-3: a line for each heading at the
+  right edge of a long page. Next: KZ-4, lists with swipes.
