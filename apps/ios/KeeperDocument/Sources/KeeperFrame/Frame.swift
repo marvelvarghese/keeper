@@ -31,15 +31,20 @@ public func awayAfter(_ away: Bool, from: Double, to: Double) -> Bool {
     return abs(to - from) <= 5 ? away : to > from
 }
 
+public struct Day<Row> {
+    public let day: String
+    public var rows: [Row]
+}
+
 /// Rows, newest first, under the day they are from, in the reader's own time.
-public func byDay<T>(_ rows: [T], now: Date, calendar: Calendar = .current, at: (T) -> Date) -> [(day: String, rows: [T])] {
-    var groups: [(day: String, rows: [T])] = []
+public func byDay<T>(_ rows: [T], now: Date, calendar: Calendar = .current, at: (T) -> Date) -> [Day<T>] {
+    var groups: [Day<T>] = []
     let today = calendar.startOfDay(for: now)
     func back(_ days: Int) -> Date { calendar.date(byAdding: .day, value: -days, to: today)! }
     for row in rows {
         let when = at(row)
         let day = when >= today ? "Today" : when >= back(1) ? "Yesterday" : when >= back(6) ? "The last 7 days" : "Earlier"
-        if groups.last?.day == day { groups[groups.count - 1].rows.append(row) } else { groups.append((day, [row])) }
+        if groups.last?.day == day { groups[groups.count - 1].rows.append(row) } else { groups.append(Day(day: day, rows: [row])) }
     }
     return groups
 }
