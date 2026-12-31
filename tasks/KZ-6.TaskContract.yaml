@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-6
+spec:
+  goal: "The native apps' document has the edits a person writes with: Return, Backspace, kinds of block, styles and undo."
+  affects:
+    - "apps/android/document/**"
+    - "apps/ios/KeeperDocument/**"
+    - "docs/keeper/STATE.md"
+    - "native/keeper-doc/**"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-6.TaskContract.yaml"
+    - "tests/blocks/src/native-document.test.ts"
+  doneWhen:
+    - "each of the edits, taken in by the website's editor, leaves every other block as it was and loses no word or style"
+    - "undo takes back only what was done on this phone"
+    - "an edit that would lose something, such as a mention turned into code, is refused"
+    - "what was not sent yet, words taken out included, is given to send"
+  gates: []

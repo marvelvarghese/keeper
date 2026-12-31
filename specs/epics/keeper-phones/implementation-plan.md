@@ -43,7 +43,9 @@ text, save. It decides everything after it.
 **Tasks**
 - KZ-5: The document on the iPhone and Android: read, change one block's text,
   save, with the parity test.
-- KZ-6: The editor's first blocks on both phones.
+- KZ-6: Return, Backspace, kinds of block, styles and undo in the document.
+- KZ-7: The trial app for Android: the screen to write on, with the first blocks.
+- KZ-8: The trial app for the iPhone, the same.
 
 ## KZ4 — the native apps
 
