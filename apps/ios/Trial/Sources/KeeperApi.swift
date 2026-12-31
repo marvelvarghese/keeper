@@ -19,6 +19,8 @@ final class KeeperApi: Source {
     private var token: String?
     private var org = ""
     private var slug: String?
+    /// Each view's own filter, as the server wrote it: a calendar asks with it and its days.
+    private var filters: [String: Any] = [:]
     private(set) var account = Account()
 
     private struct Answer<T: Decodable>: Decodable { let data: T }
@@ -275,6 +277,78 @@ final class KeeperApi: Source {
 
     func address(_ page: String) -> String? { slug.map { "\(web)/w/\($0)/p/\(page)" } }
 
+    private struct Shape: Decodable {
+        struct Property: Decodable {
+            struct Config: Decodable {
+                struct Option: Decodable { let id: String, name: String, color: String? }
+                let options: [Option]?
+                let numberFormat: String?
+            }
+            let id: String, name: String, type: String
+            let config: Config?
+        }
+        struct View: Decodable {
+            struct Config: Decodable {
+                let filter: Anything?
+                let visible: [String]?
+                let groupBy: String?, dateProperty: String?
+                let hideEmptyGroups: Bool?
+            }
+            let id: String, name: String, type: String
+            let config: Config?
+        }
+        let id: String, title: String
+        let properties: [Property]
+        let views: [View]
+    }
+
+    func database(_ id: String) async throws -> Database {
+        struct Said: Decodable { let database: Shape }
+        let all = try await call(Said.self, "GET", "\(org)/databases/\(id)").database
+        for view in all.views { filters[view.id] = view.config?.filter?.json }
+        return Database(id: all.id, title: titled(all.title), properties: all.properties.map { one in
+            Property(one.id, one.name, one.type, options: (one.config?.options ?? []).map { Option($0.id, $0.name, $0.color ?? "") }, format: one.config?.numberFormat)
+        }, views: all.views.map { one in
+            DataView(one.id, one.name, one.type, shown: one.config?.visible, groupBy: one.config?.groupBy, hideEmpty: one.config?.hideEmptyGroups ?? false, dateBy: one.config?.dateProperty)
+        })
+    }
+
+    func rows(_ database: String, _ view: DataView, from: String?, _ days: Within?) async throws -> Rows {
+        struct Said: Decodable {
+            struct Row: Decodable { let id: String, title: String, icon: String?, values: [String: Anything] }
+            struct Linked: Decodable { let title: String? }
+            let rows: [Row]
+            let nextCursor: String?
+            let related: [String: Linked]?
+        }
+        var asked: [String: Any] = ["limit": 100, "viewId": view.id]
+        asked["cursor"] = from
+        if let days {
+            let within: [String: Any] = ["property": days.property, "op": "within", "value": ["start": days.first, "end": days.last]]
+            asked["filter"] = ["and": [filters[view.id], within].compactMap { $0 }]
+        }
+        let got = try await call(Said.self, "POST", "\(org)/databases/\(database)/query", asked)
+        return Rows(rows: got.rows.map { DataRow(id: $0.id, title: $0.title, icon: $0.icon, values: $0.values.compactMapValues(\.value)) }, next: got.nextCursor, names: (got.related ?? [:]).mapValues { titled($0.title ?? "") })
+    }
+
+    func setValue(_ row: String, _ property: Property, _ value: Value?) async throws {
+        _ = try await call(Nothing.self, "PATCH", "\(org)/pages/\(row)/values", [property.id: value.map(json) ?? NSNull()])
+    }
+
+    func addRow(_ database: String, _ title: String, _ values: [String: Value]) async throws {
+        _ = try await call(Nothing.self, "POST", "\(org)/databases/\(database)/rows", ["title": title, "values": values.mapValues(json)])
+    }
+
+    private func json(_ value: Value) -> Any {
+        switch value {
+        case let .words(text): return text
+        case let .number(number): return number
+        case let .flag(on): return on
+        case let .many(ids): return ids
+        case let .day(start, until): return until.map { ["start": start, "end": $0] } ?? ["start": start]
+        }
+    }
+
     func readInbox(_ id: String) async throws { _ = try await call(Nothing.self, "PATCH", "\(org)/inbox/\(id)", ["read": true]) }
 
     private struct Loaded: Decodable { let state: Data; let schemaVersion: UInt32 }
@@ -374,6 +448,28 @@ final class KeeperApi: Source {
         }
         if let nothing = Nothing() as? T { return nothing }
         return try JSONDecoder().decode(Answer<T>.self, from: data).data
+    }
+}
+
+/// What the server says in a shape of its own choosing.
+private struct Anything: Decodable {
+    let json: Any?
+
+    init(from decoder: Decoder) throws {
+        let one = try decoder.singleValueContainer()
+        if one.decodeNil() { json = nil } else if let on = try? one.decode(Bool.self) { json = on } else if let number = try? one.decode(Double.self) { json = number } else if let text = try? one.decode(String.self) { json = text } else if let all = try? one.decode([Anything].self) { json = all.map { $0.json ?? NSNull() } } else { json = try one.decode([String: Anything].self).mapValues { $0.json ?? NSNull() } }
+    }
+
+    /// A value by its shape: the server gives a computed one in the shape of its result.
+    var value: Value? {
+        switch json {
+        case let on as Bool: .flag(on)
+        case let number as Double: .number(number)
+        case let text as String: text.isEmpty ? nil : .words(text)
+        case let all as [Any]: all.isEmpty ? nil : .many(all.map { "\($0)" })
+        case let all as [String: Any]: (all["start"] as? String).map { .day($0, until: all["end"] as? String) }
+        default: nil
+        }
     }
 }
 

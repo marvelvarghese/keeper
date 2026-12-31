@@ -51,6 +51,9 @@ class AppModel(val source: Source) : ViewModel() {
         private set
     var page by mutableStateOf<OpenPage?>(null)
         private set
+    /** The database that is open, under `page` when one of its rows is. */
+    var base by mutableStateOf<Base?>(null)
+        private set
     var writing by mutableStateOf(false)
     var notice by mutableStateOf<Notice?>(null)
     val library = Shelf { source.library() }
@@ -80,6 +83,7 @@ class AppModel(val source: Source) : ViewModel() {
 
     fun go(to: Screen) {
         page = null
+        base = null
         screen = to
         refresh()
     }
@@ -87,7 +91,8 @@ class AppModel(val source: Source) : ViewModel() {
     /** `inside`: from a page, which Back returns to. */
     fun open(row: PageRow) = attempt {
         if (row.kind == "database") {
-            notice = Notice("Databases open on the web for now")
+            page = null
+            base = Base(source, viewModelScope, row)
             return@attempt
         }
         page = OpenPage(row, source.open(row), null)
@@ -110,8 +115,9 @@ class AppModel(val source: Source) : ViewModel() {
     fun openById(id: String, title: String) = open(library.rows?.firstOrNull { it.id == id } ?: PageRow(id, title, null, java.time.Instant.now()))
 
     fun back(): Boolean {
-        val now = page ?: return false
-        page = now.under
+        val now = page
+        if (now != null) page = now.under else if (base != null) base = null else return false
+        base?.load()
         refresh()
         return true
     }
@@ -140,6 +146,7 @@ class AppModel(val source: Source) : ViewModel() {
         if (words.isBlank()) return
         asking.ask(words.trim(), page?.row)
         page = null
+        base = null
         screen = Screen.Ask
     }
 

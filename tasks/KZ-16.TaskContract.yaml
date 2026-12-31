@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-16
+spec:
+  goal: "A database opens in both phone apps as a table, a board, a list or a calendar, and its rows are read, changed and added."
+  affects:
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-16.TaskContract.yaml"
+  doneWhen:
+    - "a view shows its own rows, properties and grouping, and a kind that is not drawn says where it is"
+    - "a row's text, number, choice, date, checkbox and link are changed on its sheet"
+    - "what was typed wrong is said and not sent, and a refused change is taken back"
+    - "a row's page opens from its sheet, and Back returns to the database"
+  gates: []

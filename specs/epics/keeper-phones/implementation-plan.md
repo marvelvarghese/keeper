@@ -64,7 +64,8 @@ is the page's body only.
   chunks kept until they are sent, Stop and the notes.
 - KZ-14: Comments on both: read, answered, resolved, and opened from the inbox.
 - KZ-15: Share on both: who can open a page, inviting, and publishing.
-- Next, not cut yet: databases, settings, the copy on the phone.
+- KZ-16: Databases on both: table, board, list and calendar, and a row.
+- Next, not cut yet: settings, the copy on the phone.
 
 ## Sequencing note
 

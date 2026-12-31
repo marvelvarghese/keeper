@@ -122,6 +122,43 @@ final class FrameTests: XCTestCase {
         XCTAssertFalse(app.buttons["source-2"].exists)
     }
 
+    func testADatabaseIsReadAndWrittenIn() {
+        app.buttons["Menu"].tap()
+        see(shade, "the menu")
+        row("All pages").tap()
+        see(row("Launch tasks"), "the database")
+        row("Launch tasks").tap()
+        see(app.buttons["Print the poster"], "its first row")
+        app.buttons["Board"].tap()
+        see(app.staticTexts["Doing"], "a column")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Print the poster'")).firstMatch.tap()
+        see(app.buttons["Stage: Doing"], "its stage")
+        app.buttons["Stage: Doing"].tap()
+        app.buttons["To do"].tap()
+        see(app.buttons["Stage: To do"], "its new stage")
+        app.buttons["Paid: Empty"].tap()
+        see(app.buttons["Paid: Yes"], "that it is paid")
+        app.buttons["Price: $240.00"].tap()
+        let price = app.alerts.textFields.firstMatch
+        see(price, "where to type the price")
+        price.tap()
+        price.typeText("5")
+        app.alerts.buttons["Save"].tap()
+        see(app.buttons["Price: $2,405.00"], "the new price")
+        app.buttons["Open page"].tap()
+        see(app.textViews["first"], "the row's page")
+        app.buttons["Back"].tap()
+        see(app.buttons["Board"], "the database")
+        app.buttons["Month"].tap()
+        see(app.buttons["Month after"], "the calendar")
+        see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Print the poster'")).firstMatch, "what is on today")
+        app.buttons["New row"].tap()
+        see(app.textViews["note"], "where to name it")
+        app.typeText("Send the letters")
+        app.buttons["Add"].tap()
+        see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Send the letters'")).firstMatch, "the new row, on that day")
+    }
+
     func testAPageIsSharedAndPublished() {
         row("Onboarding plan").tap()
         see(app.buttons["Share"], "the way to share")

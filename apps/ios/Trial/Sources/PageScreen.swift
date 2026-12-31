@@ -12,6 +12,8 @@ struct PageScreen: View {
     let model: EditorModel
     let title: String
     let comments: Comments
+    /// From a row, back to its database.
+    var onBack: (() -> Void)?
     let onShare: () -> Void
     let onMenu: () -> Void
     /// How far down the reader is.
@@ -41,7 +43,7 @@ struct PageScreen: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 4) {
-                IconButton(symbol: "line.3.horizontal", name: "Menu", act: onMenu)
+                if let onBack { IconButton(symbol: "chevron.left", name: "Back", act: onBack) } else { IconButton(symbol: "line.3.horizontal", name: "Menu", act: onMenu) }
                 Text(title).font(.headline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Text(model.saved.rawValue).font(.footnote).foregroundStyle(Ink.quiet)
                 IconButton(symbol: "person.badge.plus", name: "Share") {
