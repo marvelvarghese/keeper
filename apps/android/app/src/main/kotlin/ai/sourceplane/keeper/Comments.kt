@@ -159,7 +159,8 @@ fun CommentsSheet(app: AppModel, model: EditorModel) {
             delay(30_000)
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)).clickable(onClickLabel = "Close") { comments.shown = false }) {
+    Box(Modifier.fillMaxSize()) {
+        Behind { comments.shown = false }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.86f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(colours.background).pointerInput(Unit) { detectTapGestures {} }.imePadding().navigationBarsPadding(),
