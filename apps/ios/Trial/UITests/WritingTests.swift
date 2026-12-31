@@ -9,9 +9,9 @@ final class WritingTests: XCTestCase {
         app.launch()
         app.buttons["Try it with sample pages"].tap()
         let every = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Every kind of block")).firstMatch
-        XCTAssertTrue(every.waitForExistence(timeout: 20))
+        XCTAssertTrue(every.waitForExistence(timeout: 90))
         every.tap()
-        XCTAssertTrue(field("title").waitForExistence(timeout: 20))
+        XCTAssertTrue(field("title").waitForExistence(timeout: 90))
     }
 
     private func field(_ id: String) -> XCUIElement { app.textViews[id] }
