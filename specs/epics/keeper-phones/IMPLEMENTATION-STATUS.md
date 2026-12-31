@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, KZ-2's |
+| KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | not started | |
 | KZ3 — the editor trial | not started | |
 | KZ4 — the native apps | not started | |
@@ -27,5 +27,5 @@ the code departed from `design.md`.
   pnpm workspace. The pictures it takes are an artifact of the run. Chromium
   gets real touches; for WebKit the pointer events are made, so the browser's
   own scrolling against the pull is only tested in Chromium.
-- **Not tested:** a real phone, and the app's shell (`apps/mobile`), which
+- **Not tested:** a real phone, and the app's shell (built from `apps/desktop`), which
   loads the same website.
