@@ -103,7 +103,6 @@ final class AppModel {
             }
         }
         recording.onEnded = { [weak self] in self?.follow($0) }
-        refused = source.refused()
         refresh()
         Task { [weak self] in
             // Often while something waits or there is no connection, seldom otherwise.
@@ -131,6 +130,7 @@ final class AppModel {
     }
 
     func refresh() {
+        refused = source.refused()
         Task {
             await library.load()
             await favorites.load()

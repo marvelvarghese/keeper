@@ -8,6 +8,9 @@ struct KeeperTrialApp: App {
     @State private var looked = false
 
     init() {
+        #if DEBUG
+        Pretend.begin()
+        #endif
         if let letters = Bundle.main.url(forResource: "FamiljenGrotesk-Bold", withExtension: "ttf") {
             CTFontManagerRegisterFontsForURL(letters as CFURL, .process, nil)
         }

@@ -31,6 +31,7 @@ final class KeeperApi: Source {
     private(set) var waiting = 0
     @ObservationIgnored private var kept: Kept!
     @ObservationIgnored private var sending = false
+    @ObservationIgnored private var ended = false
     /// Pages that were opened, to not send for one that sends for itself.
     @ObservationIgnored private var opened: [String: EditorModel] = [:]
     private var signedIn: Bool { !org.isEmpty }
@@ -241,7 +242,11 @@ final class KeeperApi: Source {
 
     func refused() -> [Refused] { signedIn ? kept.refused() : [] }
     func forget(_ one: Refused) { kept.forget(one) }
-    func end() { if signedIn { kept.end() } }
+    func end() {
+        ended = true
+        reach = .out
+        if signedIn { kept.end() }
+    }
 
     private struct Pages: Decodable { let pages: [Page] }
     private struct Stars: Decodable {
@@ -579,7 +584,7 @@ final class KeeperApi: Source {
     func signOut() async throws {
         defer {
             token = nil
-            kept.end()
+            end()
             Phone.wipe()
         }
         _ = try await call(Nothing.self, "POST", "/v1/auth/logout")
@@ -714,6 +719,7 @@ final class KeeperApi: Source {
     }
 
     private func ask(_ method: String, _ path: String, _ body: Data?, _ kind: String, _ headers: [String: String] = [:], wait: Double = 60) async throws -> Data {
+        if ended { throw ApiError(status: 401, code: "ended", message: "") }
         var request = URLRequest(url: URL(string: edge + path)!)
         request.timeoutInterval = wait
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }

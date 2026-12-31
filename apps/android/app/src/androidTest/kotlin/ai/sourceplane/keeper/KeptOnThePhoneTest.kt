@@ -2,6 +2,9 @@ package ai.sourceplane.keeper
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -48,9 +51,15 @@ private class Pretend(private val port: Int = 0) {
                 thread(isDaemon = true) {
                     one.use {
                         val from = it.getInputStream().buffered()
-                        val (method, path) = line(from).split(' ')
+                        val asked = line(from).split(' ')
+                        if (asked.size < 3) return@use
+                        val (method, path) = asked
                         var length = 0
-                        while (true) line(from).ifEmpty { null }?.let { header -> if (header.startsWith("content-length:", ignoreCase = true)) length = header.substringAfter(':').trim().toInt() } ?: break
+                        while (true) {
+                            val header = line(from)
+                            if (header.isEmpty()) break
+                            if (header.startsWith("content-length:", ignoreCase = true)) length = header.substringAfter(':').trim().toInt()
+                        }
                         val body = ByteArray(length).also { bytes -> java.io.DataInputStream(from).readFully(bytes) }
                         val (status, said) = answer(method, path.substringBefore('?'), if (length == 0) JSONObject() else JSONObject(String(body)))
                         val bytes = said.toString().toByteArray()
@@ -127,8 +136,11 @@ class KeptOnThePhoneTest {
     private var left = false
     private val phone get() = Phone(rule.activity.applicationContext as Context)
 
+    private var shown by mutableStateOf<AppModel?>(null)
+
     @Before
     fun open() {
+        rule.setContent { Ink { shown?.let { App(it) } } }
         phone.wipe()
         server.start()
     }
@@ -152,6 +164,7 @@ class KeptOnThePhoneTest {
     private fun again() {
         val api = api()
         assertTrue(api.resume())
+        rule.runOnUiThread { app.source.end() }
         rule.runOnUiThread { app = AppModel(api) { left = true } }
         rule.waitUntil(20_000) { app.library.rows != null }
     }
@@ -220,7 +233,7 @@ class KeptOnThePhoneTest {
         rule.runOnUiThread { app.go(Screen.Settings) }
         rule.waitUntil(20_000) { app.refused.isNotEmpty() }
         assertEquals("Plan" to "First line, and more", app.refused.single().let { it.title to it.words })
-        rule.setContent { Ink { App(app) } }
+        rule.runOnUiThread { shown = app }
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Not taken by the server").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Send it somewhere or put it away").performClick()
         rule.onNodeWithText("First line, and more").assertExists()
@@ -237,7 +250,7 @@ class KeptOnThePhoneTest {
         again()
         assertEquals("Ada Example", app.source.account.displayName)
         assertEquals(listOf("Plan"), app.library.rows!!.map { it.title })
-        rule.setContent { Ink { App(app) } }
+        rule.runOnUiThread { shown = app }
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("No connection").fetchSemanticsNodes().isNotEmpty() }
         rule.runOnUiThread { app.leave() }
         rule.waitUntil(20_000) { left }

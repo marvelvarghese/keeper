@@ -82,6 +82,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         private set
 
     private val signedIn get() = org.isNotEmpty()
+    @Volatile private var ended = false
 
     /** Someone is signed in here since before: false when not. */
     fun resume(): Boolean {
@@ -133,7 +134,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
 
     private val sending = Mutex()
     /** Pages that were opened, to not send for one that sends for itself. */
-    private val open = java.util.concurrent.ConcurrentHashMap<String, EditorModel>()
+    private val opened = java.util.concurrent.ConcurrentHashMap<String, EditorModel>()
 
     /** Kept first, then sent. The server's no is the caller's; no connection is nobody's trouble. */
     private suspend fun change(act: Act, page: String, title: String, method: String, path: String, body: JSONObject? = null) {
@@ -184,7 +185,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         }
         if (reach != Reach.On) return@withContext news
         for (id in kept.unsent()) {
-            if (open[id]?.owes == true) continue
+            if (opened[id]?.owes == true) continue
             val mine = kept.page(id) ?: continue
             try {
                 val doc = PageDoc.open(mine.state, mine.version.toUInt())
@@ -211,12 +212,12 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         val starred = stars.map { it.getString("id") }.toSet()
         val all = (pages + stars).associateBy { it.getString("id") }.values
         val (fetch, drop) = worthKeeping(all.map { Candidate(it.getString("id"), it.getString("updatedAt"), it.getString("id") in starred) }, kept.all(), System.currentTimeMillis())
-        for (id in drop) if (open[id]?.owes != true) kept.drop(id)
+        for (id in drop) if (opened[id]?.owes != true) kept.drop(id)
         for (id in fetch) {
             val row = all.first { it.getString("id") == id }
             try {
                 val doc = call("GET", "$org/pages/$id/doc")
-                if (open[id]?.owes == true) continue
+                if (opened[id]?.owes == true) continue
                 val state = doc.getString("state").decoded()
                 val version = doc.getInt("schemaVersion")
                 val had = kept.page(id)
@@ -242,6 +243,8 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     override fun refused(): List<Refused> = if (signedIn) kept.refused() else emptyList()
     override fun forget(one: Refused) = kept.forget(one)
     override fun end() {
+        ended = true
+        reach = Reach.Out
         if (signedIn) kept.end()
     }
 
@@ -419,7 +422,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         } finally {
             token = null
             withContext(NonCancellable + Dispatchers.IO) {
-                kept.end()
+                end()
                 phone.wipe()
             }
         }
@@ -479,7 +482,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
 
     /** From the server, with what was written here and is not there yet; without a connection, as this phone has it. */
     override suspend fun open(page: PageRow): EditorModel {
-        open[page.id]?.takeIf { it.owes }?.let { return it }
+        opened[page.id]?.takeIf { it.owes }?.let { return it }
         val mine = withContext(Dispatchers.IO) { kept.page(page.id) }
         val got = if (mine != null && kept.ops.any { it.act == Act.Create && it.page == page.id }) null else try {
             call("GET", "$org/pages/${page.id}/doc")
@@ -499,8 +502,8 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         val home = Home(this, page.id, page.title, version, if (got != null) "${page.updatedAt}" else mine!!.seen)
         home.keep(doc.state(), sent, owes)
         return EditorModel(doc, home, sent, owes).also {
-            if (open.size > 50) open.values.removeAll { one -> !one.owes }
-            open[page.id] = it
+            if (opened.size > 50) opened.values.removeAll { one -> !one.owes }
+            opened[page.id] = it
         }
     }
 
@@ -583,6 +586,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     private suspend fun call(method: String, path: String, body: JSONObject? = null) = send(method, path, body?.toString()?.toByteArray(), "application/json")
 
     private suspend fun send(method: String, path: String, body: ByteArray?, type: String, headers: Map<String, String> = emptyMap(), wait: Int = 30_000): JSONObject = withContext(Dispatchers.IO) {
+        if (ended) throw ApiError(401, "ended", "")
         val connection = URL(edge + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method

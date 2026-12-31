@@ -75,12 +75,18 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
     /** The sheet to write a question in. */
     var wondering by mutableStateOf(false)
 
+    /** Writing that the server did not take. */
+    var refused by mutableStateOf(source.refused())
+        private set
+    private val syncing = Mutex()
+
     init {
         refresh()
         viewModelScope.launch { keepUp() }
     }
 
     fun refresh() {
+        refused = source.refused()
         for (shelf in listOf(meetings, inbox, asking.earlier)) viewModelScope.launch { shelf.load() }
         viewModelScope.launch {
             library.load()
@@ -228,8 +234,6 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
     /** Something done here has not reached the server. */
     val unsaved get() = source.waiting > 0
 
-    var refused by mutableStateOf(source.refused())
-        private set
     /** One of those, to read, pass on or put away. */
     var reading by mutableStateOf<Refused?>(null)
 
@@ -238,8 +242,6 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
         refused = source.refused()
         reading = null
     }
-
-    private val syncing = Mutex()
 
     /** What waits here goes to the server, and what is worth having comes. */
     private suspend fun catchUp() {

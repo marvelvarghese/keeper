@@ -34,8 +34,8 @@ enum Phone {
         try? files.createDirectory(at: root, withIntermediateDirectories: true)
         var leftOut = URLResourceValues()
         leftOut.isExcludedFromBackup = true
-        var folder = root
-        try? folder.setResourceValues(leftOut)
+        var place = root
+        try? place.setResourceValues(leftOut)
         SecItemDelete(entry as CFDictionary)
         SecItemAdd(entry.merging([kSecValueData: Data(token.utf8), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
         try? JSONEncoder().encode(session).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
