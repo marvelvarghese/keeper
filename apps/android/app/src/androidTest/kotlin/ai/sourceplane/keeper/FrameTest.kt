@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import keeper.editor.words
 import keeper.frame.Going
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
