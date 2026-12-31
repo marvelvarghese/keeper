@@ -1,0 +1,15 @@
+{
+  "name": "keeper-phone-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3",
+    "yjs": "13.6.33"
+  }
+}

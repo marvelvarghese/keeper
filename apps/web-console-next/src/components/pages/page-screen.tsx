@@ -50,7 +50,7 @@ import { NotePostsDialog } from "@/components/meetings/note-posts";
 import { SeriesFiling, useMeetingSeries } from "@/components/meetings/series-filing";
 import { FollowUpDialog } from "@/components/meetings/follow-up";
 import { NotesViewFootnote, NotesViewSwitch, useNotesView } from "@/components/meetings/notes-view";
-import { PhoneLiveCard, PhoneMeetingTabs, useHideTabBar } from "@/components/meetings/phone-meeting";
+import { PhoneLiveCard, PhoneMeetingTabs, useHideFoot } from "@/components/meetings/phone-meeting";
 import { CoverPicker } from "./cover-picker";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { useFiling } from "@/components/meetings/use-filing";
@@ -368,8 +368,8 @@ function LoadedPage({
   }, []);
   // The transcript opens by itself when it becomes ready while the page is open.
   const meetingState = meeting?.state;
-  // KP-19: no tab bar on a phone while the meeting records.
-  useHideTabBar(meetingState === "recording");
+  // KZ-2: on a phone the meeting's bar is the foot of its page.
+  useHideFoot(isMeetingPage);
   const lastState = React.useRef(meetingState);
   React.useEffect(() => {
     if (lastState.current && lastState.current !== "ready" && meetingState === "ready") setTranscriptOpen(true);

@@ -4,9 +4,11 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthUser } from "@saas/contracts/auth";
+import { CHAT_TEXT_MAX_LENGTH } from "@saas/contracts/chat";
 import type { PublicLibraryPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import { markUnsent, unsentRegistry } from "@/components/app/use-device-sync";
+import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { usePageActions } from "@/components/pages/use-pages";
 import { Button } from "@/components/ui/button";
@@ -53,19 +55,24 @@ function quoted(words: readonly string[]): string {
  * the member picks. The page is always shown before the note is saved.
  *
  * Opens from the sidebar's "New note", Home's write field and quick find.
- * Cmd/Ctrl+Enter saves.
+ * Cmd/Ctrl+Enter saves. On a phone it is also where a question is written
+ * (KZ-2): Write or Ask, over the same words.
  */
 export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter();
   const { client } = useSession();
   const qc = useQueryClient();
-  const { workspace } = useFrame();
+  const { workspace, openChat } = useFrame();
   const orgId = workspace.id;
   const { toast } = useToast();
   const actions = usePageActions(orgId, workspace.slug);
   const createMeeting = useCreateMeeting(orgId, workspace.slug);
 
   const [text, setText] = React.useState("");
+  // KZ-2: a phone's Write and Ask; a wide screen has the chat beside it.
+  const canAsk = useMeetingPrefs(orgId).data?.workspace?.aiChat !== false;
+  const [chosenAsk, setAsk] = React.useState(false);
+  const ask = chosenAsk && canAsk;
   const [choice, setChoice] = React.useState<Choice | null>(null);
   const [otherId, setOtherId] = React.useState<string | null>(null);
   const [filter, setFilter] = React.useState("");
@@ -78,6 +85,7 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   React.useEffect(() => {
     if (!open) return;
     setText("");
+    setAsk(false);
     setChoice(null);
     setOtherId(null);
     setFilter("");
@@ -179,10 +187,19 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     }
   };
 
+  const question = text.trim();
+  const canSend = question !== "" && question.length <= CHAT_TEXT_MAX_LENGTH;
+  const send = () => {
+    if (!canSend) return;
+    onOpenChange(false);
+    openChat({ question, scope: { kind: "all" } });
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      void save();
+      if (ask) send();
+      else void save();
     }
   };
 
@@ -230,9 +247,36 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               Cancel
             </Button>
           </DialogClose>
-          <DialogTitle className="mr-auto text-[15px] font-semibold text-muted-foreground max-md:mr-0 max-md:flex-1 max-md:text-center max-md:text-base max-md:font-bold max-md:text-foreground">
+          <DialogTitle
+            className={cn(
+              "mr-auto text-[15px] font-semibold text-muted-foreground",
+              canAsk ? "max-md:sr-only" : "max-md:mr-0 max-md:flex-1 max-md:text-center max-md:text-base max-md:font-bold max-md:text-foreground",
+            )}
+          >
             New note
           </DialogTitle>
+          {canAsk ? (
+            <div role="radiogroup" aria-label="Write or ask" className="mx-auto flex gap-0.5 rounded-full bg-selected p-1 md:hidden">
+              {[false, true].map((on) => (
+                <button
+                  key={String(on)}
+                  type="button"
+                  role="radio"
+                  aria-checked={ask === on}
+                  onClick={() => {
+                    setAsk(on);
+                    field.current?.focus();
+                  }}
+                  className={cn(
+                    "h-9 rounded-full px-4 text-[15px] font-semibold",
+                    ask === on ? "bg-background text-foreground shadow-[0_1px_2px_rgba(28,27,46,0.18)]" : "text-muted-foreground",
+                  )}
+                >
+                  {on ? "Ask" : "Write"}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <Button
             variant="quiet"
             size={null}
@@ -257,15 +301,15 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
         <textarea
           ref={field}
-          aria-label="Your note"
+          aria-label={ask ? "Your question" : "Your note"}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Write anything: a thought, a link, something to do."
+          placeholder={ask ? "Ask anything you have written down." : "Write anything: a thought, a link, something to do."}
           className="block h-[190px] w-full resize-none bg-transparent px-[26px] pb-[18px] pt-1.5 text-[21px] leading-normal text-foreground outline-none placeholder:text-faint max-md:min-h-0 max-md:flex-1"
         />
 
-        <fieldset className="border-t px-3 pb-2.5 pt-4">
+        <fieldset hidden={ask} className="border-t px-3 pb-2.5 pt-4">
           <legend className="sr-only">Save to</legend>
           <p className="px-3.5 pb-1.5 text-[15px] font-bold" aria-hidden>
             Save to
@@ -338,7 +382,7 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         ) : null}
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t pb-3.5 pl-[26px] pr-3.5 pt-3 max-md:pb-[calc(env(safe-area-inset-bottom)+14px)]">
-          <label className="flex min-w-0 flex-1 basis-[260px] items-center gap-3 text-[15px]">
+          <label className={cn("flex min-w-0 flex-1 basis-[260px] items-center gap-3 text-[15px]", ask && "hidden")}>
             <input
               type="checkbox"
               role="switch"
@@ -358,11 +402,11 @@ export function CaptureDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           <Button
             size={null}
             className="ml-auto h-12 rounded-full px-[22px] text-[15px] font-bold max-md:h-[52px] max-md:w-full max-md:text-base"
-            onClick={() => void save()}
-            disabled={!canSave}
+            onClick={() => (ask ? send() : void save())}
+            disabled={ask ? !canSend : !canSave}
             loading={busy}
           >
-            {saveLabel}
+            {ask ? "Ask" : saveLabel}
           </Button>
         </div>
       </DialogContent>

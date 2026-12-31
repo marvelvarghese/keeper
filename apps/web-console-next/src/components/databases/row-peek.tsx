@@ -173,7 +173,7 @@ export function RowPeek({
       data-row-peek=""
       tabIndex={-1}
       aria-label={shownTitle ? `${shownTitle} (row)` : "Row"}
-      className="fixed bottom-0 right-0 top-11 z-30 flex w-full flex-col border-l border-border bg-background shadow-float outline-none md:w-[min(50vw,760px)]"
+      className="fixed bottom-0 right-0 top-11 z-30 max-md:top-[52px] flex w-full flex-col border-l border-border bg-background shadow-float outline-none md:w-[min(50vw,760px)]"
     >
       <div className="flex h-11 shrink-0 items-center gap-1 px-3">
         <button

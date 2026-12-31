@@ -129,7 +129,7 @@ export function LibraryScreen() {
           <p className="text-base text-muted-foreground">Everything you can open in {workspace.name}</p>
           <h1 className="text-[38px] font-bold leading-[1.04] tracking-[-0.025em] sm:text-[50px]">All pages</h1>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 max-md:hidden">
           <Button className="h-11 rounded-full px-5 text-[15px] font-bold" onClick={() => void actions.create(null)}>
             <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} aria-hidden />
             New page

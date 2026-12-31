@@ -1,0 +1,200 @@
+import type { Page, Route } from "@playwright/test";
+import type { PublicMeeting, PublicTodo } from "@saas/contracts/meetings";
+import type { PublicLibraryPage, PublicPage } from "@saas/contracts/pages";
+import { docState, LONG_PAGE, SHORT_PAGE } from "./docs";
+
+/** A made-up workspace, answered in the browser: no request leaves it. */
+const EDGE = /^https:\/\/keeper-api-edge-stage\./;
+const hex = (n: number) => n.toString(16).padStart(32, "0");
+const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+
+export const ORG = `org_${hex(1)}`;
+export const SLUG = "field-notes";
+const ADA = `usr_${hex(1)}`;
+
+function page(n: number, title: string, icon: string | null, more: Partial<PublicPage> = {}): PublicPage {
+  return {
+    id: `pg_${hex(n)}`,
+    orgId: ORG,
+    parentId: null,
+    kind: "page",
+    databaseId: null,
+    title,
+    icon,
+    cover: null,
+    position: `a${n}`,
+    createdBy: ADA,
+    updatedBy: ADA,
+    createdAt: at(24 * n),
+    updatedAt: at(n * n * 3),
+    trashedAt: null,
+    trashedRoot: null,
+    hasChildren: false,
+    teamspaceId: null,
+    ...more,
+  };
+}
+
+export const LONG = page(1, "Onboarding, third version", "🧭");
+export const SHORT = page(2, "Pricing notes", null);
+export const CALL = page(3, "Customer call with Tomás", null);
+const OTHERS = [
+  page(4, "Roadmap for spring", "🌱"),
+  page(5, "Interview guide", null),
+  page(6, "What we learned from the first hundred people who tried it", null),
+  page(7, "Office move", "📦"),
+];
+export const PAGES = [LONG, SHORT, CALL, ...OTHERS];
+
+const MEETING: PublicMeeting = {
+  id: `mtg_${hex(1)}`,
+  pageId: CALL.id,
+  title: CALL.title,
+  state: "ready",
+  templateId: null,
+  startedAt: at(3),
+  endedAt: at(2),
+  language: null,
+  createdBy: ADA,
+  recordedBy: ADA,
+  notesAt: null,
+  calendarEvent: null,
+  createdAt: at(3),
+  updatedAt: at(2),
+};
+
+const TODOS: PublicTodo[] = ["Send Tomás the export", "Read the interview notes"].map((text, i) => ({
+  id: `todo_${hex(i + 1)}`,
+  text,
+  origin: "member",
+  source: null,
+  dueDay: null,
+  doneAt: null,
+  createdAt: at(5),
+}));
+
+/** What the app asked for and this file does not know: a 404, as a server without it answers. */
+export const unknown = new Set<string>();
+
+export interface Seen {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+export async function withFakeApi(browserPage: Page): Promise<{ seen: Seen[] }> {
+  const seen: Seen[] = [];
+  const favorites = new Set([LONG.id]);
+  const trashed = new Set<string>();
+  const live = () => PAGES.filter((p) => !trashed.has(p.id));
+
+  const answer = (method: string, url: URL, body: unknown): unknown => {
+    const path = url.pathname.replace(/^\/v1/, "");
+    const q = url.searchParams;
+    if (path === "/organizations") return { organizations: [{ id: ORG, name: "Field Notes", slug: SLUG, createdAt: at(900), role: "owner" }] };
+    if (path === "/auth/profile") return { user: { id: ADA, email: "ada@example.com", displayName: "Ada", lastOrgSlug: SLUG } };
+    if (path === "/shared-with-me") return { workspaces: [] };
+    if (path === "/auth/joinable-workspaces") return { workspaces: [] };
+    const inOrg = `/organizations/${ORG}`;
+    if (!path.startsWith(inOrg)) return undefined;
+    const rest = path.slice(inOrg.length);
+    const one = /^\/pages\/(pg_[0-9a-f]{32})(\/[a-z-]+)?$/.exec(rest);
+    if (rest === "/pages" && method === "GET") {
+      if (q.get("all")) return { pages: live().map((p): PublicLibraryPage => ({ ...p, root: { id: p.id, title: p.title } })) };
+      return { pages: q.get("parent") === "root" || !q.get("parent") ? live() : [] };
+    }
+    if (one) {
+      const found = PAGES.find((p) => p.id === one[1]);
+      if (!found) return undefined;
+      const now = { ...found, trashedAt: trashed.has(found.id) ? at(0) : null };
+      if (!one[2]) {
+        if (method === "DELETE") trashed.add(found.id);
+        return method === "DELETE" ? { page: { ...now, trashedAt: at(0) } } : { page: now, breadcrumb: [] };
+      }
+      if (one[2] === "/restore") {
+        trashed.delete(found.id);
+        return { page: { ...now, trashedAt: null } };
+      }
+      if (one[2] === "/doc") {
+        if (method === "GET") return { state: docState(found.id === LONG.id ? LONG_PAGE : SHORT_PAGE), seq: 3, schemaVersion: 9 };
+        return { seq: 4, update: "AAA=" };
+      }
+      if (one[2] === "/backlinks") return { pages: [] };
+      if (one[2] === "/comments") return { threads: [] };
+      if (one[2] === "/access") return { level: "full", grants: [], restricted: false };
+    }
+    if (rest === "/favorites") return { favorites: live().filter((p) => favorites.has(p.id)).map((p, i) => ({ page: p, position: `a${i}`, createdAt: at(9) })) };
+    if (rest.startsWith("/favorites/")) {
+      const id = rest.split("/")[2]!;
+      if (method === "PUT") favorites.add(id);
+      else favorites.delete(id);
+      return method === "PUT" ? { favorite: { page: PAGES.find((p) => p.id === id), position: "a9", createdAt: at(0) } } : { pageId: id, removed: true };
+    }
+    if (rest === "/recents") return { recents: live().slice(0, 5).map((p, i) => ({ page: p, visitedAt: at(i + 1) })) };
+    if (rest === "/trash") return { pages: PAGES.filter((p) => trashed.has(p.id)) };
+    if (rest === "/shared") return { pages: [] };
+    if (rest === "/teamspaces") return { teamspaces: [] };
+    if (rest === "/templates") return { templates: [] };
+    if (rest === "/inbox") return { items: [], unreadCount: 2, nextCursor: null };
+    if (rest === "/reminders") return { reminders: [] };
+    if (rest === "/members") return { members: [] };
+    if (rest === "/todos") return { todos: TODOS.map((t) => ({ ...t, dueDay: q.get("day") })) };
+    if (rest === "/meeting-people") return { offered: false, waiting: 0 };
+    if (rest === "/meeting-templates") return { templates: [] };
+    if (rest === "/chat-prompts") return { prompts: [], canShare: true };
+    if (rest === "/meeting-prefs")
+      return {
+        prefs: { autoRecord: "off", defaultTemplateId: null, dayBrief: true, language: null, autoEnhance: false, transcriptDays: null, noticeOffer: false, noticeText: null, hideNumbers: false },
+        workspace: { transcriptDays: null, aiChat: true, aiNotes: true, chatDepth: null, canEdit: true },
+        events: [],
+      };
+    if (rest === "/day")
+      return {
+        enabled: true,
+        brief: { sentences: [[{ text: "Two meetings today, and the pricing notes changed last night." }]], source: "template", writtenAt: at(1) },
+        changes: [],
+        next: null,
+        yesterday: [],
+      };
+    if (rest === "/meetings" && method === "GET") {
+      if (q.get("pageId")) return { meetings: q.get("pageId") === CALL.id ? [MEETING] : [], nextCursor: null };
+      return { meetings: [MEETING], nextCursor: null };
+    }
+    if (rest === `/meetings/${MEETING.id}`) return { meeting: MEETING };
+    if (rest === `/meetings/${MEETING.id}/transcript`) return { segments: [], nextCursor: null };
+    if (rest === "/chats" && method === "GET") return { chats: [], nextCursor: null };
+    if (rest === "/chats" && method === "POST")
+      return { chat: { id: `chat_${hex(1)}`, title: "", scope: (body as { scope?: unknown })?.scope ?? { kind: "all" }, createdAt: at(0), updatedAt: at(0) } };
+    return undefined;
+  };
+
+  const handle = async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    let body: unknown = null;
+    try {
+      body = request.postDataJSON();
+    } catch {
+      // Not JSON: a file or bytes.
+    }
+    seen.push({ method: request.method(), path: url.pathname, body });
+    const data = answer(request.method(), url, body);
+    const meta = { requestId: "req_fake", cursor: null };
+    if (data === undefined) {
+      unknown.add(`${request.method()} ${url.pathname}${url.search}`);
+      return route.fulfill({ status: 404, headers: cors, json: { error: { code: "not_found", message: "Not found", details: {} }, meta } });
+    }
+    return route.fulfill({ status: 200, headers: cors, json: { data, meta } });
+  };
+
+  await browserPage.context().route(/.*/, (route) => {
+    const url = route.request().url();
+    if (EDGE.test(url)) return handle(route);
+    if (url.startsWith("http://127.0.0.1:3001/") || url.startsWith("data:") || url.startsWith("blob:")) return route.continue();
+    return route.abort();
+  });
+  await browserPage.addInitScript(() => localStorage.setItem("keeper.next.token", "a-made-up-token"));
+  return { seen };
+}

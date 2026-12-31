@@ -8,7 +8,9 @@ import { CHAT_TEXT_MAX_LENGTH, type ChatDepth, type ChatScope, type PublicChat }
 import type { ChatAsk } from "@/components/app/frame-context";
 import { useFrame } from "@/components/app/frame-context";
 import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
+import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
 import { usePage } from "@/components/pages/use-pages";
+import { PlaceNav } from "@/components/phone/place-nav";
 import { useTeamspaces } from "@/components/teamspaces/use-teamspaces";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -19,6 +21,7 @@ import { cn } from "@/lib/cn";
 import { qk } from "@/lib/query-keys";
 import { formatAgo } from "@/lib/relative-time";
 import { sidebarTeamspaces } from "@/lib/teamspaces";
+import type { PlaceId } from "@/lib/phone/places";
 import { DEPTHS, readDepth, writeDepth } from "@/lib/chat/depth";
 import { promptScope } from "@/lib/chat/prompts";
 import { Answer } from "./answer";
@@ -42,12 +45,14 @@ function subscribeOnline(onChange: () => void): () => void {
  * The chat (KH-3, design §7): beside the screen, over it on a narrower one,
  * all of it on a phone. It stays while the member moves between pages. What it
  * asks over is said above the input, and is the page on screen until chosen.
+ * On a phone it is one of the three places at the foot (KZ-2).
  */
-export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId: string | null; ask: ChatAsk | null; onAskTaken: () => void; onClose: () => void }) {
+export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: { pageId: string | null; ask: ChatAsk | null; onAskTaken: () => void; onClose: () => void; onPlace: (place: PlaceId) => void }) {
   const { workspace } = useFrame();
   const orgId = workspace.id;
   const chat = useChat(orgId);
   const teamspaces = useTeamspaces(orgId).data;
+  const waiting = useWaitingForNotesCount(orgId) > 0;
   const [history, setHistory] = React.useState(false);
   const [text, setText] = React.useState("");
   const [chosen, setChosen] = React.useState<ChatScope | null>(null);
@@ -146,7 +151,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
       }}
       className={cn(
         "flex flex-col bg-background text-sm outline-none",
-        "max-md:fixed max-md:inset-0 max-md:z-50 max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)]",
+        "max-md:fixed max-md:inset-0 max-md:z-50 max-md:animate-rise-in max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)]",
         "md:max-xl:fixed md:max-xl:inset-y-[10px] md:max-xl:right-[10px] md:max-xl:z-40 md:max-xl:shadow-float",
         "md:w-[380px] md:overflow-hidden md:rounded-[26px] md:border md:border-[var(--card-edge)]",
         "xl:my-[10px] xl:mr-[10px] xl:shrink-0",
@@ -245,7 +250,10 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
             {chat.failure}
           </p>
         ) : null}
-        <div hidden={off && !chat.running} className="rounded-[14px] border border-input bg-background p-1.5 focus-within:border-ring">
+        <div className="app-foot-row !items-end">
+        <PlaceNav current="ask" waiting={waiting} onPlace={onPlace} className="md:hidden" />
+        <span className="w-[54px] shrink-0 md:hidden" aria-hidden />
+        <div hidden={off && !chat.running} className="min-w-0 flex-1 rounded-[14px] border border-input bg-background p-1.5 focus-within:border-ring max-md:rounded-[22px]">
           <div className="flex items-center gap-1">
             <ScopePicker orgId={orgId} pageId={pageId} scope={scope} onChange={setChosen} />
             {fixed ? null : <DepthPicker depth={depth} onChange={chooseDepth} />}
@@ -293,6 +301,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose }: { pageId:
               </button>
             )}
           </div>
+        </div>
         </div>
       </form>
     </aside>

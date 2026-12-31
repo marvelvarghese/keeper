@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-2
+spec:
+  goal: "Under 768px the page moves aside with the finger to show the side menu, and one button reaches Home, Meetings and Ask."
+  affects:
+    - ".github/workflows/phone.yml"
+    - "apps/web-console-next/**"
+    - "browser-tests/phone/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-core/IMPLEMENTATION-STATUS.md"
+    - "specs/epics/keeper-phones/IMPLEMENTATION-STATUS.md"
+    - "tasks/KZ-2.TaskContract.yaml"
+    - "tests/web-console-next/src/phone.test.ts"
+  doneWhen:
+    - "a pull to the right moves the page with the finger and shows the side menu; a pull back, a tap on the page or Escape closes it"
+    - "Home, Meetings and Ask are reached by a tap, or a press and slide, on one button, and there is no tab bar"
+    - "the foot steps away while reading down or writing, and a meeting's page keeps its own bar"
+    - "words written in the box are saved as a note or asked as a question"
+    - "from 768px up the sidebar and the screens are as before"
+    - "the Phone workflow passes in Chromium as an Android phone, in WebKit as an iPhone, and at a desktop's width"
+  gates: []

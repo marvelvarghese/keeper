@@ -15,6 +15,7 @@ import { useFrame } from "./frame-context";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 import { InboxPanel } from "./inbox-panel";
 import { useInbox } from "@/lib/use-inbox";
+import { AT_THE_FOOT } from "@/lib/phone/places";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   note: SquarePen,
@@ -90,7 +91,8 @@ function Row({
 }
 
 /**
- * The sidebar's contents, the same docked and in the phone's drawer.
+ * The sidebar's contents, the same docked and in a phone's side menu, where
+ * New note, Chat, Home and Meetings are at the foot instead (KZ-2).
  *
  *   workspace switcher
  *   New note, Search, Chat, Home
@@ -109,9 +111,9 @@ export function Sidebar({
   pages?: React.ReactNode;
   /** The Meetings row with what opens under it (KG-33, components/meetings/sidebar-meetings.tsx). */
   meetings?: (row: React.ReactNode) => React.ReactNode;
-  /** Collapse the docked sidebar; leave unset in the drawer. */
+  /** Collapse the docked sidebar. */
   onCollapse?: () => void;
-  /** Called when a row leaves the sidebar (the drawer closes itself on it). */
+  /** Called when a row leaves the sidebar (a phone's side menu closes on it). */
   onNavigate?: () => void;
 }) {
   const { workspace, openSearch, openCapture, openChat, openSettings } = useFrame();
@@ -147,7 +149,7 @@ export function Sidebar({
               type="button"
               onClick={onCollapse}
               aria-label="Close sidebar"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-[opacity,background-color] hover:bg-hover hover:text-foreground focus-visible:opacity-100 active:bg-selected group-hover/sidebar:opacity-100"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 max-md:hidden transition-[opacity,background-color] hover:bg-hover hover:text-foreground focus-visible:opacity-100 active:bg-selected group-hover/sidebar:opacity-100"
             >
               <ChevronsLeft className="h-4 w-4" aria-hidden />
             </button>
@@ -161,7 +163,7 @@ export function Sidebar({
         <ul className="space-y-0.5">
           {nav.top.map((item) => {
             const row = <Row item={item} onAction={onAction} onNavigate={onNavigate} />;
-            return <li key={item.id}>{item.id === "meetings" && meetings ? meetings(row) : row}</li>;
+            return <li key={item.id} className={AT_THE_FOOT.has(item.id) ? "max-md:hidden" : undefined}>{item.id === "meetings" && meetings ? meetings(row) : row}</li>;
           })}
         </ul>
         {pages}
