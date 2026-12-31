@@ -33,6 +33,8 @@ final class EditorModel {
     private(set) var saved: Saved
     var writing: Writing?
 
+    /// The fields on the screen, by their block.
+    @ObservationIgnored private let fields = NSMapTable<NSString, BlockText.Coordinator>.strongToWeakObjects()
     @ObservationIgnored private let home: Home?
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var askedAt = 0.0
@@ -50,10 +52,28 @@ final class EditorModel {
         editor.onChange = { [weak self] in self?.changed() }
     }
 
+    func field(_ block: String) -> BlockText.Coordinator? { fields.object(forKey: block as NSString) }
+    func shown(_ field: BlockText.Coordinator, _ block: String) { fields.setObject(field, forKey: block as NSString) }
+
+    /// What the keyboard gave to the field of `from`: a letter, a Return, or
+    /// "" for a Backspace. iOS goes on giving letters to a field for a while
+    /// after the caret has left it, so where the caret is decides. False: it is
+    /// that field's own.
+    func elsewhere(from: String, _ words: String) -> Bool {
+        if let asked = caret, asked.block != from, let field = field(asked.block), field.take(asked) {
+            field.put(words)
+            return true
+        }
+        if typedAhead(from: from, words) { return true }
+        guard let at = writing, at.block != from, let field = field(at.block), field.hasCaret else { return false }
+        field.put(words)
+        return true
+    }
+
     /// After Return the caret needs a moment to reach the new line, on a slow
     /// phone a long one. What is typed meanwhile still comes from the old
     /// field: it goes where the caret was asked to be, a Return or a Backspace too.
-    func typedAhead(from: String, _ words: String) -> Bool {
+    private func typedAhead(from: String, _ words: String) -> Bool {
         // Five seconds without the caret arriving: it never will, and the field is itself again.
         let now = ProcessInfo.processInfo.systemUptime
         guard let asked = caret, asked.block != from, now - askedAt < 5,
