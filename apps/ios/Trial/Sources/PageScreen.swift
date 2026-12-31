@@ -86,7 +86,7 @@ private struct BlockRow: View {
             }
             HStack(alignment: .top, spacing: 8) {
                 if block.kind == "callout", let emoji = props["emoji"] as? String { Text(emoji) }
-                BlockText(model: model, id: id, code: block.kind == "codeBlock", font: font, name: nameOf(level))
+                BlockText(model: model, id: id, block: block, font: font, name: nameOf(level))
             }
             .padding(boxed ? 12 : 0)
             .background(boxed ? Ink.shade : .clear, in: RoundedRectangle(cornerRadius: 10))
