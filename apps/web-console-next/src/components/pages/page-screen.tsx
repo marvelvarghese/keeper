@@ -57,6 +57,7 @@ import { useFiling } from "@/components/meetings/use-filing";
 import { isUnfiled } from "@/lib/meetings/filing";
 import { MoveToDialog, useCanMove } from "@/components/teamspaces/move-to-dialog";
 import { ExportDialog } from "./export-dialog";
+import { HeadingRail } from "./heading-rail";
 import { ShareButton } from "./share-dialog";
 import { usePageAccess } from "./use-sharing";
 import { IconPicker } from "./icon-picker";
@@ -415,6 +416,7 @@ function LoadedPage({
       {onFollowUp ? <FollowUpDialog page={page} open={followUpOpen} onOpenChange={setFollowUpOpen} /> : null}
       <div className="flex min-h-full">
         <div ref={pageColumn} className={cn("min-w-0 flex-1", meeting && "flex flex-col")}>
+          {!isDatabase && !preview ? <HeadingRail scope={notesScope} /> : null}
           {hasCover ? <PageCover page={page} editable={editable} /> : null}
           <Column hasCover={hasCover} className={meeting ? "flex flex-1 flex-col pb-0" : undefined}>
             {trashed ? <TrashedBanner page={page} /> : null}

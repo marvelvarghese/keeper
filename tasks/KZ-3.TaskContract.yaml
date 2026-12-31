@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-3
+spec:
+  goal: "A page with three headings or more shows them as lines at its right edge, to jump along."
+  affects:
+    - "apps/web-console-next/src/components/pages/heading-rail.tsx"
+    - "apps/web-console-next/src/components/pages/page-screen.tsx"
+    - "apps/web-console-next/src/lib/phone/headings.ts"
+    - "apps/web-console-next/src/styles/globals.css"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/IMPLEMENTATION-STATUS.md"
+    - "tasks/KZ-3.TaskContract.yaml"
+    - "tests/web-console-next/src/phone.test.ts"
+  doneWhen:
+    - "a thumb sliding along the lines shows the headings' names and moves the page to each"
+    - "with a mouse the names show on pointing and a click goes there; the keyboard has one stop and the arrows"
+    - "a jump sends no change of the page to the server"
+    - "a page with fewer than three headings has no lines"
+  gates: []

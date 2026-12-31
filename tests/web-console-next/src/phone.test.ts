@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { buildSidebarNav } from "@web-console-next/lib/nav";
+import { headingRead, headingsShown, lineAt, lineHeight } from "@web-console-next/lib/phone/headings";
 import { AT_THE_FOOT, PLACES, awayAfter, footOf, placeOf, placePath, placeUnder, slideFrom } from "@web-console-next/lib/phone/places";
 import { axisOf, menuWidth, opensAt, pulledTo, speedOf } from "@web-console-next/lib/phone/pull";
 import { MENU_SPRING, atRest, stepSpring, type Motion } from "@web-console-next/lib/phone/spring";
@@ -113,5 +115,60 @@ describe("Home, Meetings and Ask at the foot", () => {
   it("leaves the side menu what is not at the foot", () => {
     const { top, bottom } = buildSidebarNav("acme", { canInvite: true });
     expect([...top, ...bottom].filter((i) => !AT_THE_FOOT.has(i.id)).map((i) => i.label)).toEqual(["Search", "Inbox", "Settings", "Invite members"]);
+  });
+});
+
+describe("the colours in globals.css", () => {
+  const css = readFileSync(new URL("../../../apps/web-console-next/src/styles/globals.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // `--background: 255 255 255` goes inside rgb(); `--foreground: #1c1b2e` does not.
+  const parts = new Set<string>();
+  const whole = new Set<string>();
+  for (const [, name, value] of css.matchAll(/(--[a-z-]+):\s*([^;]+);/g)) {
+    if (/^\d+ \d+ \d+$/.test(value!.trim())) parts.add(name!);
+    else if (/^(#|rgba?\()/.test(value!.trim())) whole.add(name!);
+  }
+
+  it("are read as they are written", () => {
+    expect(parts.has("--background") && whole.has("--foreground")).toBe(true);
+    const inRgb = [...css.matchAll(/rgb\(\s*var\((--[a-z-]+)\)/g)].map((m) => m[1]!);
+    expect(inRgb.filter((name) => !parts.has(name))).toEqual([]);
+    const bare = [...css.matchAll(/(?<!rgb\(\s*)var\((--[a-z-]+)\)/g)].map((m) => m[1]!);
+    expect(bare.filter((name) => parts.has(name))).toEqual([]);
+  });
+});
+
+describe("the headings at the edge of a page (KZ-3)", () => {
+  const page = (levels: number[]) => levels.map((level, i) => ({ level, text: `h${i}` }));
+
+  it("are not there for fewer than three", () => {
+    expect(headingsShown(page([1, 2]), 500)).toEqual([]);
+    expect(headingsShown(page([1, 2, 3]), 500)).toHaveLength(3);
+  });
+
+  it("lose the smallest first when they would lie too close", () => {
+    const long = page(Array.from({ length: 60 }, (_, i) => (i % 6 === 0 ? 1 : i % 3 === 0 ? 2 : 3)));
+    expect(headingsShown(long, 600)).toHaveLength(60);
+    expect(headingsShown(long, 400).every((h) => h.level <= 2)).toBe(true);
+    expect(headingsShown(long, 120).every((h) => h.level === 1)).toBe(true);
+  });
+
+  it("never lie closer than a thumb can tell apart", () => {
+    const flat = page(Array.from({ length: 400 }, () => 2));
+    const shown = headingsShown(flat, 400);
+    expect(shown.length * 9).toBeLessThanOrEqual(400);
+    expect(shown.length).toBeGreaterThan(30);
+    expect(lineHeight(3, 400)).toBe(20);
+    expect(lineHeight(400, 400)).toBe(9);
+  });
+
+  it("take the line under the thumb, and the ends past them", () => {
+    expect([90, 100, 119, 121, 159, 400].map((y) => lineAt(y, 100, 60, 3))).toEqual([0, 0, 0, 1, 2, 2]);
+    expect(lineAt(10, 0, 0, 3)).toBe(-1);
+  });
+
+  it("know the one being read", () => {
+    expect(headingRead([300, 600, 900], 120)).toBe(0);
+    expect(headingRead([-500, 100, 900], 120)).toBe(1);
+    expect(headingRead([], 120)).toBe(-1);
   });
 });
