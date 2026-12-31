@@ -19,8 +19,8 @@ struct PageScreen: View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(model.blocks, id: \.id) { block in
-                        BlockRow(model: model, block: block, number: number(of: block)).id(block.id)
+                    ForEach(model.rows) { row in
+                        BlockRow(model: model, id: row.id, block: row.block, number: number(of: row.block))
                     }
                 }
                 .padding(.top, 12)
@@ -32,9 +32,9 @@ struct PageScreen: View {
             .coordinateSpace(.named("page"))
             .onPreferenceChange(Down.self) { down in MainActor.assumeIsolated { onScroll(down) } }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: model.caret) { _, asked in
-                // A new line made below the last one on the screen is brought into view, or it could not take the caret.
-                if let asked { scroll.scrollTo(asked.block) }
+            .onChange(of: model.caret?.block ?? model.writing?.block) { _, block in
+                // A new line made below the last one on the screen is brought into view.
+                if let row = model.rows.first(where: { $0.block.id == block }) { scroll.scrollTo(row.id) }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -71,6 +71,7 @@ struct PageScreen: View {
 
 private struct BlockRow: View {
     let model: EditorModel
+    let id: String
     let block: Block
     let number: Int
 
@@ -98,7 +99,7 @@ private struct BlockRow: View {
             }
             HStack(alignment: .top, spacing: 8) {
                 if block.kind == "callout", let emoji = props["emoji"] as? String { Text(emoji) }
-                BlockText(model: model, block: block, font: font, name: nameOf(level))
+                BlockText(model: model, id: id, code: block.kind == "codeBlock", font: font, name: nameOf(level))
             }
             .padding(boxed ? 12 : 0)
             .background(boxed ? Ink.shade : .clear, in: RoundedRectangle(cornerRadius: 10))

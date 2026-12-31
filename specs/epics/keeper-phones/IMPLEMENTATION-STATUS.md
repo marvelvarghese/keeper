@@ -109,7 +109,10 @@ the code departed from `design.md`.
 - The text view's own undo is off: the page's undo is the only one.
 - What is typed in the moment before the caret reaches a new line goes to that
   line, on both phones. iOS also gives letters to a field after the caret has
-  left it: `EditorModel.elsewhere` sends each to where the caret is (KZ-9).
+  left it, so on the iPhone the caret does not leave: with Return the field
+  goes down with it and the line above gets a new one (`EditorModel.trade`,
+  KZ-9). The text can still not be selected across blocks: one text view for
+  the whole page would give both, and is the next thing to weigh.
 - SwiftUI can draw a field in the middle of a key press. A field whose words
   are not the last ones it told of is left alone, or a fast typist loses letters.
   It can also draw one again with an older block: what is drawn is read from the
