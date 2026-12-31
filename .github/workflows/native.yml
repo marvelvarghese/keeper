@@ -117,3 +117,21 @@ jobs:
           print(max(phones)[1])')
           xcodebuild test -project KeeperTrial.xcodeproj -scheme KeeperTrial -destination "id=$phone" -derivedDataPath DerivedData \
             | grep --line-buffered -E "Test Case|error:|Executed|\*\* "
+      # The test only says that the app went away: why is in the Mac's own report.
+      - name: If the app crashed, where
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for report in ~/Library/Logs/DiagnosticReports/KeeperTrial*.ips; do
+            echo "== $report"
+            tail -n +2 "$report" | python3 -c '
+          import json, sys
+          one = json.load(sys.stdin)
+          print(one.get("exception"), one.get("termination"), one.get("asi"))
+          images = one.get("usedImages", [])
+          for thread in one.get("threads", []):
+              if not thread.get("triggered"): continue
+              for frame in thread["frames"][:25]: print(images[frame["imageIndex"]].get("name"), frame.get("symbol"), frame.get("sourceFile"), frame.get("sourceLine"))'
+            break
+          done
+          xcrun simctl spawn booted log show --last 15m --style compact --predicate 'process == "KeeperTrial" AND messageType >= 16' 2>/dev/null | tail -40 || true
