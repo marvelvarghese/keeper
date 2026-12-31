@@ -19,7 +19,7 @@ final class WritingTests: XCTestCase {
     private func caret(in id: String, atStart: Bool = false) {
         let view = field(id)
         view.coordinate(withNormalizedOffset: CGVector(dx: atStart ? 0 : 0.98, dy: atStart ? 0.2 : 0.9)).tap()
-        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10), "a tap in \(id) does not start writing\n\(app.debugDescription)")
     }
 
     private func scroll(to element: XCUIElement) {
