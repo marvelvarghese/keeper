@@ -68,7 +68,7 @@ final class AppModel {
     let comments: Comments
     let sharing: Sharing
     /// Words to pass on, on the share sheet.
-    var sharing: ShareSheet.Words?
+    var passing: ShareSheet.Words?
     private(set) var composing = false
 
     init(_ source: Source) {
@@ -184,7 +184,7 @@ final class AppModel {
     }
 
     func tellOthers() {
-        attempt { if let words = try await self.recording.notice() { self.sharing = ShareSheet.Words(text: words) } }
+        attempt { if let words = try await self.recording.notice() { self.passing = ShareSheet.Words(text: words) } }
     }
 
     /// After Stop the server writes out what was said: its row changes when that is done.

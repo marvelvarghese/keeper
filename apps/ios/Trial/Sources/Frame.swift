@@ -31,7 +31,7 @@ struct Whole: View {
         .alert("Recording", isPresented: Binding { recording.problem != nil } set: { if !$0 { recording.problem = nil } }) {
             Button("OK") {}
         } message: { Text(recording.problem ?? "") }
-        .sheet(item: $app.sharing) { ShareSheet(words: $0).presentationDetents([.medium, .large]) }
+        .sheet(item: $app.passing) { ShareSheet(words: $0).presentationDetents([.medium, .large]) }
     }
 
     private var screens: some View {
