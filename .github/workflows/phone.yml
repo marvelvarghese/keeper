@@ -1,0 +1,64 @@
+# The app at a phone's size, in real browsers (keeper-phones KZ-2):
+# browser-tests/phone, against a made-up API. It reports; it deploys nothing.
+name: Phone
+
+on:
+  pull_request:
+    paths:
+      - "apps/web-console-next/**"
+      - "browser-tests/phone/**"
+      - "packages/blocks/**"
+      - "packages/contracts/**"
+      - "packages/sdk/**"
+      - ".github/workflows/phone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browsers:
+    name: the app on a phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --filter "@saas/web-console-next..."
+      - name: Build the app
+        run: pnpm --filter @saas/web-console-next exec next build
+      - name: Install the browsers
+        working-directory: browser-tests/phone
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium webkit
+      - name: Test
+        working-directory: browser-tests/phone
+        run: |
+          npm run typecheck
+          npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-pictures
+          path: browser-tests/phone/pictures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: phone-traces
+          path: browser-tests/phone/test-results
+          if-no-files-found: ignore

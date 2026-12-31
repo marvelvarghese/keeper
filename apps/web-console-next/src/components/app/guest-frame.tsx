@@ -49,7 +49,7 @@ export function GuestSidebar({ onCollapse, onNavigate }: { onCollapse?: () => vo
               type="button"
               onClick={onCollapse}
               aria-label="Close sidebar"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-[opacity,background-color] hover:bg-hover hover:text-foreground focus-visible:opacity-100 active:bg-selected group-hover/sidebar:opacity-100"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 max-md:hidden transition-[opacity,background-color] hover:bg-hover hover:text-foreground focus-visible:opacity-100 active:bg-selected group-hover/sidebar:opacity-100"
             >
               <ChevronsLeft className="h-4 w-4" aria-hidden />
             </button>

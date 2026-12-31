@@ -124,7 +124,7 @@ export function MeetingsScreen() {
           <Button variant="secondary" className={WEEK_BUTTON + " w-10 px-0"} aria-label="Next week" onClick={() => setMonday(shiftWeek(monday, 1))}>
             <ChevronRight aria-hidden />
           </Button>
-          <Button variant="secondary" className="ml-2 h-10 rounded-full border-[1.5px] px-4 font-semibold" onClick={() => void createMeeting()}>
+          <Button variant="secondary" className="ml-2 h-10 rounded-full border-[1.5px] px-4 font-semibold max-md:hidden" onClick={() => void createMeeting()}>
             <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
             Record now
           </Button>

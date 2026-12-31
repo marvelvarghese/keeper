@@ -156,7 +156,8 @@ file is its record until one is written.
   line in the highlighter. The landing page keeps `.mz`.
 - **A phone's tabs** (`app/tab-bar.tsx`, under 768px): Home, Meetings, New
   note as the ink pill, Pages, Find. The drawer keeps the page tree and
-  Settings. New note's Save spans the width on a phone.
+  Settings. New note's Save spans the width on a phone. (Replaced on
+  2026-12-31 by keeper-phones KZ-2: the side menu and one button.)
 - **Departures:** the canvas's account avatar on phone Home is not added
   (Settings stays in the drawer); the sign-in screens keep their own words
   and the code flow, not the canvas's Google and GitHub buttons, which need

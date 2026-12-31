@@ -220,7 +220,7 @@
  * before first paint by the inline script in the root layout (from
  * localStorage) and afterwards by the frame. Styling it here, rather than from
  * React state, is what keeps a reload from flashing the sidebar open.
- * Under 768px the sidebar is a drawer, so the docked one never shows.
+ * Under 768px the sidebar lies under the page instead (KZ-2).
  */
 @layer components {
   /* Inside the sidebar (docked or the phone's drawer) the page tree's hover
@@ -230,14 +230,207 @@
     --selected: var(--sidebar-current);
   }
 
-  /* KP-19: while a meeting records, the phone's tab bar steps aside. */
-  html[data-recording] .app-tabbar {
+  /*
+   * A phone (keeper-phones KZ-2). The sidebar lies under the page, and the
+   * page is a card a finger moves aside; components/phone/use-side-menu.ts
+   * moves the two and sets [data-menu] on the frame while any of the menu
+   * shows. `pan-y` leaves reading up and down to the browser and gives the
+   * pull sideways to the app; the scroller itself has to say so too.
+   */
+  @media (max-width: 767.98px) {
+    .app-sidebar {
+      position: absolute;
+      inset: 0 auto 0 0;
+      display: flex;
+      flex-direction: column;
+      width: min(82.5%, 360px);
+      visibility: hidden;
+      transform-origin: left;
+    }
+    .app-card {
+      background: rgb(var(--background));
+    }
+    .app-card,
+    .app-card main,
+    .app-sidebar,
+    .app-sidebar nav {
+      touch-action: pan-y pinch-zoom;
+    }
+    .app-frame[data-menu] {
+      background: rgb(var(--sidebar));
+    }
+    .app-frame[data-menu] .app-sidebar {
+      visibility: visible;
+      will-change: transform, opacity;
+    }
+    .app-frame[data-menu] .app-card {
+      overflow: hidden;
+      box-shadow:
+        0 0 0 1px var(--border),
+        -14px 0 44px -10px rgba(28, 27, 46, 0.24);
+      will-change: transform;
+    }
+    .app-frame[data-menu] .app-veil {
+      display: block;
+    }
+    /* The strip beside a notch or under the status bar goes with the menu. */
+    html:has(.app-frame[data-menu]) {
+      background: rgb(var(--sidebar));
+    }
+  }
+  .app-veil {
     display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    background: rgba(28, 27, 46, 0.07);
+    touch-action: none;
   }
 
-  .app-sidebar {
+  /* The foot of a phone's screen: over the page's lower edge, which fades under
+     it. It is put away while a page is read down, while something is being
+     written (nothing between the words and the keyboard), and on a meeting's
+     page, which has a bar of its own. */
+  .app-foot {
+    position: absolute;
+    inset: auto 0 0 0;
+    z-index: 25;
+    padding: 34px 14px 14px;
+    background: linear-gradient(transparent, rgb(var(--background)) 46%);
+    pointer-events: none;
+    transition:
+      transform 350ms cubic-bezier(0.3, 1.1, 0.5, 1),
+      opacity 160ms;
+  }
+  .app-foot-row {
+    position: relative;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    container-type: inline-size;
+    min-height: 54px;
+  }
+  .app-foot-row > * {
+    pointer-events: auto;
+  }
+  .app-foot-row > :not(.place-nav) {
+    transition:
+      opacity 200ms,
+      transform 300ms;
+  }
+  .app-foot-row:has(> .place-nav[data-open]) > :not(.place-nav) {
+    opacity: 0;
+    transform: scale(0.95);
+    pointer-events: none;
+  }
+  .app-foot[data-away] {
+    transform: translateY(100%);
+  }
+  .app-foot[data-away]:not(:focus-within) {
+    visibility: hidden;
+    transition:
+      transform 350ms cubic-bezier(0.3, 1.1, 0.5, 1),
+      visibility 0s 350ms;
+  }
+  html[data-own-foot] .app-foot,
+  .app-card:has(main :is(input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]):focus) .app-foot {
     display: none;
   }
+  .phone-float {
+    box-shadow:
+      0 0 0 1px var(--border),
+      0 8px 24px -8px rgba(28, 27, 46, 0.28);
+  }
+  .dark .phone-float {
+    box-shadow:
+      0 0 0 1px var(--card-edge),
+      0 8px 24px -8px rgba(0, 0, 0, 0.6);
+  }
+
+  /* Home, Meetings and Ask: a round button that opens over the row it is in. */
+  .place-nav {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    z-index: 3;
+    width: 54px;
+    height: 54px;
+    overflow: hidden;
+    border-radius: 27px;
+    background: rgb(var(--background));
+    box-shadow:
+      0 0 0 1px var(--border),
+      0 8px 24px -8px rgba(28, 27, 46, 0.28);
+    transition: width 440ms cubic-bezier(0.22, 1.22, 0.42, 1);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .place-nav[data-open] {
+    width: 100cqw;
+  }
+  .place-nav-button {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    width: 54px;
+    height: 54px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 27px;
+    color: var(--foreground);
+    transition: opacity 160ms;
+  }
+  .place-nav[data-open] .place-nav-button {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .place-nav-row {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    gap: 4px;
+    width: 100cqw;
+    height: 54px;
+    padding: 5px;
+    opacity: 0;
+    transition: opacity 220ms;
+  }
+  .place-nav[data-open] .place-nav-row {
+    opacity: 1;
+  }
+  .place-nav-row > button {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 22px;
+    font-size: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .place-nav-row > [aria-current] {
+    background: var(--selected);
+  }
+  .place-nav-row > [data-under] {
+    background: rgb(var(--primary));
+    color: rgb(var(--primary-foreground));
+  }
+  .place-nav-dot {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #e5cf52;
+    box-shadow: 0 0 0 2px rgb(var(--background));
+  }
+
   .app-sidebar-open {
     display: inline-flex;
   }
@@ -276,7 +469,7 @@
     }
     /* The top bar floats over the card's top edge, so a screen's content
        starts where the canvas puts it; it fills in once the page scrolls. */
-    .app-card > .app-topbar {
+    .app-card .app-topbar {
       position: absolute;
       inset: 0 0 auto 0;
       z-index: 10;
@@ -285,7 +478,7 @@
   /* KP-24: with the transcript open on a wide screen it runs from the card's
      top edge, as the canvas draws it, and the top bar ends beside it. */
   @media (min-width: 1024px) {
-    .app-card:has(.app-transcript) > .app-topbar {
+    .app-card:has(.app-transcript) .app-topbar {
       right: 340px;
     }
   }

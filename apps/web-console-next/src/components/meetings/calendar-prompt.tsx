@@ -92,7 +92,7 @@ export function CalendarPrompt() {
       role="region"
       aria-label="Meeting starting"
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-50 w-[min(360px,calc(100vw-2rem))] rounded-lg border bg-popover p-4 text-popover-foreground shadow-float"
+      className="fixed bottom-4 right-4 z-50 max-md:bottom-[84px] w-[min(360px,calc(100vw-2rem))] rounded-lg border bg-popover p-4 text-popover-foreground shadow-float"
     >
       <div className="flex items-start gap-3">
         <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-destructive" aria-hidden />

@@ -86,7 +86,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             ) : null}
           </ToastPrimitive.Root>
         ))}
-        <ToastPrimitive.Viewport className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)] outline-none" />
+        <ToastPrimitive.Viewport className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)] max-md:pb-[calc(env(safe-area-inset-bottom)+80px)] outline-none" />
       </ToastPrimitive.Provider>
     </Ctx.Provider>
   );

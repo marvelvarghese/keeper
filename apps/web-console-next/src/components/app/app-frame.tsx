@@ -4,7 +4,6 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { SettingsDialog } from "@/components/settings/settings-dialog";
 import {
   readLastWorkspaceSlug,
@@ -26,7 +25,6 @@ import { FrameProvider, type ChatAsk, type Frame } from "./frame-context";
 import { LaunchAction } from "./launch-action";
 import { CaptureDialog } from "@/components/capture/capture-dialog";
 import { SearchDialog } from "./search-dialog";
-import { TabBar } from "./tab-bar";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
 import { SidebarMeetings } from "@/components/meetings/sidebar-meetings";
 import { SidebarPages, SidebarTree } from "@/components/pages/sidebar-pages";
@@ -39,15 +37,18 @@ import { useOutbox } from "./use-outbox";
 import { useUnsynced } from "./use-unsynced";
 import { CalendarPrompt } from "@/components/meetings/calendar-prompt";
 import { DesktopCallListener } from "@/components/meetings/desktop-calls";
+import { Foot } from "@/components/phone/foot";
+import { PHONE, useSideMenu } from "@/components/phone/use-side-menu";
+import { awayAfter, placeOf, placePath, slideFrom, type PlaceId } from "@/lib/phone/places";
+import { reducedMotion } from "@/lib/phone/spring";
 
 // KH-3: its own chunk: the Markdown parser comes with it.
 const ChatPanel = dynamic(() => import("@/components/chat/chat-panel").then((m) => m.ChatPanel), { ssr: false });
 
-const PHONE = "(max-width: 767px)";
-
 /**
  * The app's frame, around every screen under `/w/<workspace>`: the sidebar
- * (docked, collapsible, a drawer under 768px), the top bar, and the two things
+ * (docked, collapsible; under 768px it lies under the page, which moves aside
+ * for it, KZ-2), the top bar, a phone's foot, and the two things
  * that open over any screen: quick find, the chat (KH-3, beside the screen), New note (KP-10) and Settings.
  *
  * It also owns the entry checks. No session: sign in, then come back. A
@@ -126,31 +127,25 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     });
   }, [workspace, profile.data, client]);
 
-  // --- Sidebar: docked state on <html>, drawer state here -------------------
-  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  // --- Sidebar: docked state on <html>; on a phone, a menu under the page ----
+  const menu = useSideMenu();
+  const { show: showMenu, hide: hideMenu, open: menuOpen } = menu;
   const setDocked = React.useCallback((state: SidebarState) => {
     writeSidebarState(state);
     if (state === "collapsed") document.documentElement.setAttribute(SIDEBAR_ATTRIBUTE, "collapsed");
     else document.documentElement.removeAttribute(SIDEBAR_ATTRIBUTE);
   }, []);
   const openSidebar = React.useCallback(() => {
-    if (window.matchMedia(PHONE).matches) setDrawerOpen(true);
+    if (window.matchMedia(PHONE).matches) showMenu();
     else setDocked("open");
-  }, [setDocked]);
+  }, [setDocked, showMenu]);
   const toggleSidebar = React.useCallback(() => {
-    if (window.matchMedia(PHONE).matches) setDrawerOpen((open) => !open);
+    if (window.matchMedia(PHONE).matches) (menuOpen ? hideMenu : showMenu)();
     else setDocked(readSidebarState() === "collapsed" ? "open" : "collapsed");
-  }, [setDocked]);
-  // A phone turned sideways, a window dragged wider: the drawer has no place
-  // above 768px.
-  React.useEffect(() => {
-    const phone = window.matchMedia(PHONE);
-    const onChange = () => {
-      if (!phone.matches) setDrawerOpen(false);
-    };
-    phone.addEventListener("change", onChange);
-    return () => phone.removeEventListener("change", onChange);
-  }, []);
+  }, [setDocked, showMenu, hideMenu, menuOpen]);
+  // Whatever opened another screen (the tree, a new page, a link elsewhere),
+  // the page comes back over the menu with it.
+  React.useEffect(() => hideMenu(), [pathname, hideMenu]);
 
   // --- Settings: its open section is in the address -------------------------
   const section = parseSettingsParam(search?.get(SETTINGS_PARAM));
@@ -202,12 +197,51 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleSidebar, openSettings, setSection, settingsOpen]);
 
-  // --- The top bar's border appears once the page has scrolled --------------
+  // --- The top bar's border appears once the page has scrolled, and a
+  // phone's foot steps away while a page is read down (KZ-2) ----------------
+  const main = React.useRef<HTMLElement>(null);
   const [scrolled, setScrolled] = React.useState(false);
+  const [footAway, setFootAway] = React.useState(false);
+  const scrollTop = React.useRef(0);
   const onScroll = (e: React.UIEvent<HTMLElement>) => {
-    const next = e.currentTarget.scrollTop > 0;
-    setScrolled((cur) => (cur === next ? cur : next));
+    const top = e.currentTarget.scrollTop;
+    const from = scrollTop.current;
+    scrollTop.current = top;
+    setScrolled(top > 0);
+    setFootAway((away) => awayAfter(away, from, top));
   };
+  React.useEffect(() => setFootAway(false), [pathname]);
+
+  // --- Home, Meetings and Ask, from a phone's foot (KZ-2) -------------------
+  const slide = React.useRef<1 | -1 | null>(null);
+  const goPlace = React.useCallback(
+    (to: PlaceId) => {
+      const from = placeOf(pathname, slug, chat.open);
+      if (from === to) {
+        main.current?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+        return;
+      }
+      const path = placePath(to, slug);
+      if (path === null) return openChat();
+      slide.current = slideFrom(from, to);
+      if (chat.open) closeChat();
+      if (placeOf(pathname, slug, false) !== to) router.push(path);
+    },
+    [pathname, slug, chat.open, openChat, closeChat, router],
+  );
+  // A screen comes in from the side its place is on, any other from below.
+  const shownPath = React.useRef(pathname);
+  React.useEffect(() => {
+    const dir = slide.current;
+    slide.current = null;
+    if (shownPath.current === pathname) return;
+    shownPath.current = pathname;
+    if (!window.matchMedia(PHONE).matches || reducedMotion()) return;
+    main.current?.animate?.([{ opacity: 0, transform: dir ? `translateX(${dir * 54}px)` : "translateY(12px)" }, { opacity: 1, transform: "none" }], {
+      duration: 380,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    });
+  }, [pathname]);
 
   // --- The top bar's slots, for a screen's breadcrumb and actions ----------
   const [titleSlot, setTitleSlot] = React.useState<HTMLDivElement | null>(null);
@@ -240,67 +274,55 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   return (
     <FrameProvider value={frame}>
-    <div className="flex h-dvh overflow-hidden bg-background md:bg-sidebar">
-      <aside className="app-sidebar w-60 shrink-0 bg-sidebar">
+    <div ref={menu.frame} className="app-frame relative flex h-dvh overflow-hidden bg-background md:bg-sidebar">
+      <aside ref={menu.menu} tabIndex={-1} aria-label="Sidebar" className="app-sidebar shrink-0 bg-sidebar outline-none md:w-60">
         {frame ? (
           isGuest ? (
-            <GuestSidebar onCollapse={() => setDocked("collapsed")} />
+            <GuestSidebar onCollapse={() => setDocked("collapsed")} onNavigate={hideMenu} />
           ) : (
-            <SidebarTree>
-              <Sidebar pages={<SidebarPages />} meetings={(row) => <SidebarMeetings row={row} />} onCollapse={() => setDocked("collapsed")} />
+            <SidebarTree onNavigate={hideMenu}>
+              <Sidebar
+                pages={<SidebarPages onNavigate={hideMenu} />}
+                meetings={(row) => <SidebarMeetings row={row} />}
+                onCollapse={() => setDocked("collapsed")}
+                onNavigate={hideMenu}
+              />
             </SidebarTree>
           )
         ) : (
           <SidebarSkeleton />
         )}
       </aside>
-      <div className="app-card relative flex min-w-0 flex-1 flex-col">
-        <Topbar
-          title={frame ? screenTitle(pathname) : ""}
-          scrolled={scrolled}
-          onOpenSidebar={openSidebar}
-          titleSlotRef={setTitleSlot}
-          actionsSlotRef={setActionsSlot}
-          unsynced={frame ? unsynced : 0}
-          onOpenUnsynced={() => openSettings("account")}
-        />
-        <main className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
-          {frame ? (
-            // KS-8 review: no screen while a guest is being moved to a page (its member queries would 404).
-            guestHoldsScreen(guestWs, pageIdFromPath(pathname)) ? null : children
-          ) : failed ? (
-            <div className="mx-auto w-full max-w-[900px] px-6 pt-20 md:px-24">
-              <p className="text-muted-foreground">Couldn&apos;t load your workspace.</p>
-              <Button variant="secondary" className="mt-3" onClick={workspaces.reload}>
-                Try again
-              </Button>
-            </div>
-          ) : null}
-        </main>
-        {frame && !isGuest ? <TabBar /> : null}
+      <div ref={menu.card} className="app-card relative flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col" inert={menuOpen}>
+          <Topbar
+            title={frame ? screenTitle(pathname) : ""}
+            scrolled={scrolled}
+            onOpenSidebar={openSidebar}
+            titleSlotRef={setTitleSlot}
+            actionsSlotRef={setActionsSlot}
+            unsynced={frame ? unsynced : 0}
+            onOpenUnsynced={() => openSettings("account")}
+          />
+          <main ref={main} className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
+            {frame ? (
+              // KS-8 review: no screen while a guest is being moved to a page (its member queries would 404).
+              guestHoldsScreen(guestWs, pageIdFromPath(pathname)) ? null : children
+            ) : failed ? (
+              <div className="mx-auto w-full max-w-[900px] px-6 pt-20 md:px-24">
+                <p className="text-muted-foreground">Couldn&apos;t load your workspace.</p>
+                <Button variant="secondary" className="mt-3" onClick={workspaces.reload}>
+                  Try again
+                </Button>
+              </div>
+            ) : null}
+          </main>
+          {frame && !isGuest ? <Foot away={footAway} onPlace={goPlace} /> : null}
+        </div>
+        <button ref={menu.veil} type="button" aria-label="Close the side menu" onClick={hideMenu} className="app-veil" />
       </div>
       {frame && !isGuest && chat.open ? (
-        <ChatPanel pageId={pageIdFromPath(pathname)} ask={chat.ask} onAskTaken={askTaken} onClose={closeChat} />
-      ) : null}
-      {frame ? (
-        <>
-          <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-            <SheetContent aria-describedby={undefined}>
-              <SheetTitle className="sr-only">Sidebar</SheetTitle>
-              {isGuest ? (
-                <GuestSidebar onNavigate={() => setDrawerOpen(false)} />
-              ) : (
-                <SidebarTree onNavigate={() => setDrawerOpen(false)}>
-                  <Sidebar
-                    pages={<SidebarPages onNavigate={() => setDrawerOpen(false)} />}
-                    meetings={(row) => <SidebarMeetings row={row} />}
-                    onNavigate={() => setDrawerOpen(false)}
-                  />
-                </SidebarTree>
-              )}
-            </SheetContent>
-          </Sheet>
-        </>
+        <ChatPanel pageId={pageIdFromPath(pathname)} ask={chat.ask} onAskTaken={askTaken} onClose={closeChat} onPlace={goPlace} />
       ) : null}
       {/* A guest gets the page and nothing else: no quick find, New note, Settings. */}
       {frame && !isGuest ? (

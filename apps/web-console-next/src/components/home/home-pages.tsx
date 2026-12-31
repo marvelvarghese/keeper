@@ -53,7 +53,7 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
           ))}
         </div>
       ) : empty ? (
-        <p className="text-[15px] text-faint">Nothing here yet. Write your first note above.</p>
+        <p className="text-[15px] text-faint">Nothing here yet. Write your first note<span className="max-md:hidden"> above</span>.</p>
       ) : list.length === 0 ? (
         <p className="text-[15px] text-faint">Pages you open show up here.</p>
       ) : (

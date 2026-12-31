@@ -2,8 +2,8 @@
 
 // KP-19: the phone's meeting page, as the canvas's "Phone, recording" draws
 // it: one full-width tablist under the title (the notes, and the transcript),
-// the live line as a card above the control bar, and no tab bar while it
-// records. Wide screens keep their own layout (KP-16, KP-18).
+// the live line as a card above the control bar, and no foot of the frame's
+// (KZ-2). Wide screens keep their own layout (KP-16, KP-18).
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
@@ -93,14 +93,14 @@ export function PhoneLiveCard({ store, recording }: { store: LiveTranscriptStore
   );
 }
 
-/** While a meeting records, the phone's tab bar steps aside (see globals.css). */
-export function useHideTabBar(recording: boolean): void {
+/** A meeting's page has its own bar at the foot of a phone (see globals.css). */
+export function useHideFoot(hidden: boolean): void {
   React.useEffect(() => {
-    if (!recording) return;
+    if (!hidden) return;
     const root = document.documentElement;
-    root.dataset.recording = "";
+    root.dataset.ownFoot = "";
     return () => {
-      delete root.dataset.recording;
+      delete root.dataset.ownFoot;
     };
-  }, [recording]);
+  }, [hidden]);
 }
