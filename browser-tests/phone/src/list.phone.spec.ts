@@ -13,6 +13,9 @@ async function openPages(page: Page) {
   const api = await withFakeApi(page);
   await page.goto(`/w/${SLUG}/pages`);
   await expect(link(page, "Office move")).toBeVisible();
+  // Its last rows begin under the foot: read down to them, as a person would.
+  await page.locator("main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForTimeout(500);
   return api;
 }
 
@@ -53,7 +56,7 @@ test("one row at a time, and a tap elsewhere closes it", async ({ page }) => {
   await drag(page, [px, py], [px - 170, py]);
   await expect.poll(() => x("Roadmap for spring")).toBeLessThan(-140);
   await expect.poll(() => x("Office move")).toBe(0);
-  await page.getByRole("heading", { name: "All pages" }).click();
+  await page.locator("main").getByRole("heading", { name: "Earlier" }).click();
   await expect.poll(() => x("Roadmap for spring")).toBe(0);
 });
 
