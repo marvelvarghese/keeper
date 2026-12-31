@@ -173,6 +173,9 @@ describe("an address's wrong tries", () => {
   });
 
   it("leave open sessions and the other ways in alone", async () => {
+    // The repository holds a session's end against the real time, not `clock`,
+    // and it lives 30 days: made on a fixed day it was over on 31 Dec 2026.
+    clock = Date.now();
     const first = await start();
     const session = await auth.completeLogin(first.id, first.code);
     if ("error" in session) throw new Error(session.error);

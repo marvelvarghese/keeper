@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-1
+spec:
+  goal: "Write down how Keeper looks and moves on a phone, on the web and as native apps, and the owner's decision to go native."
+  affects:
+    - "docs/keeper/STATE.md"
+    - "specs/epics/README.md"
+    - "specs/epics/keeper-meetings/design.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-1.TaskContract.yaml"
+    - "tests/identity-worker/src/sign-in-codes.test.ts"
+  doneWhen:
+    - "specs/epics/keeper-phones holds the design, the plan, the risks and the status"
+    - "keeper-meetings design §8 points to the decision that replaces its choice for the phones"
+    - "the roadmap lists the epic and reserves its key"
+    - "the sign-in test that failed for everyone from 31 December, by its fixed date, passes on any day"
+  gates: []

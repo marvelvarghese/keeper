@@ -216,6 +216,10 @@ mcp-worker gains three tools, each checking the page the meeting belongs to:
 
 ## 8. The native apps (KG5, KG6)
 
+> **Replaced for the phones, 2026-12-31.** The owner chose native apps for
+> iPhone and Android: `keeper-phones`, risk KZ-A. The Tauri phone app stays until
+> they replace it. The desktop part below holds.
+
 **Rust, only here.** Every Worker and the app stay TypeScript: the Workers
 share `packages/contracts` with the app, and a Rust Worker could not; the
 backend is network glue, where Rust buys nothing. The native apps are the
