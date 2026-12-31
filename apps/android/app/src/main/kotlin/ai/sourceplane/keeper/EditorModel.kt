@@ -25,8 +25,11 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
     val editor = Editor(doc)
     var blocks by mutableStateOf<List<Block>>(editor.blocks)
         private set
+
+    /** Asked for and not yet given: the field that takes it calls `took`. */
     var caret by mutableStateOf<Caret?>(null)
         private set
+    private var turn = 0
     var canUndo by mutableStateOf(false)
         private set
     var canRedo by mutableStateOf(false)
@@ -42,11 +45,19 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
     init {
         editor.onChange = {
             blocks = editor.blocks
-            caret = editor.caret
+            editor.caret?.takeIf { it.turn != turn }?.let {
+                turn = it.turn
+                caret = it
+            }
             canUndo = editor.canUndo
             canRedo = editor.canRedo
             if (home != null && editor.writable && editor.edits > sentEdits) later()
         }
+    }
+
+    /** A field that comes back on the screen later must not take the caret again. */
+    fun took(asked: Caret) {
+        if (caret == asked) caret = null
     }
 
     /** Once the typing rests. What did not get through is in the next try: the server takes the same change twice as once. */
@@ -60,10 +71,12 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
             saved = Saved.Saving
             val answer = try {
                 home!!.api.save(home.org, home.page, editor.changesSince(sent), now, SCHEMA_VERSION)
-            } catch (error: ApiError) {
-                saved = if (error.code == "schema_too_new" || error.status == 403) Saved.ReadOnly else Saved.Offline
-                return@launch
-            } catch (_: java.io.IOException) {
+            } catch (error: Exception) {
+                if (error is ApiError && error.status < 500) {
+                    saved = if (error.code == "schema_too_new" || error.status == 403) Saved.ReadOnly else Saved.Offline
+                    return@launch
+                }
+                if (error !is ApiError && error !is java.io.IOException) throw error
                 saved = Saved.Offline
                 saving = null
                 later(5_000)

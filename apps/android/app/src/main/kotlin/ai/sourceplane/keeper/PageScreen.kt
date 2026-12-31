@@ -189,6 +189,7 @@ private fun Field(model: EditorModel, block: Block, style: TextStyle, onWriting:
         if (asked.block != block.id) return@LaunchedEffect
         value = TextFieldValue(START + block.words, TextRange((asked.at + 1).coerceIn(1, block.words.length + 1)))
         focus.requestFocus()
+        model.took(asked)
     }
     BasicTextField(
         value = value,
