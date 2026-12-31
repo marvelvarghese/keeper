@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+DerivedData/
+*.xcframework/
+KeeperDocument/Sources/KeeperDocument/KeeperDocument.swift
+KeeperDocument/Package.resolved

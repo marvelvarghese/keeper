@@ -1,0 +1,32 @@
+[package]
+name = "keeper-doc"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A Keeper page's document for the native apps: read it, change one thing in it, keep the rest."
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+# Writes the Swift and Kotlin that call this crate: see ../README.md.
+name = "bindings"
+required-features = ["bindings"]
+
+[features]
+bindings = ["uniffi/cli"]
+
+[dependencies]
+yrs = "0.28"
+uniffi = "0.33"
+serde_json = "1"
+thiserror = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+
+[dev-dependencies]
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }

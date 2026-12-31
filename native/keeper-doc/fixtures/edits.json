@@ -1,0 +1,238 @@
+{
+  "edits": [
+    {
+      "block": "title",
+      "document": "every",
+      "name": "at the end of a title",
+      "replace": {
+        "at": 25,
+        "remove": 0,
+        "text": ", at last"
+      },
+      "update": "AQELAIQHHAksIGF0IGxhc3QA"
+    },
+    {
+      "block": "title",
+      "document": "every",
+      "name": "at the start",
+      "replace": {
+        "at": 0,
+        "remove": 0,
+        "text": "Our "
+      },
+      "update": "AQELAEQHBARPdXIgAA=="
+    },
+    {
+      "block": "h2",
+      "document": "every",
+      "name": "in the middle",
+      "replace": {
+        "at": 5,
+        "remove": 0,
+        "text": "really "
+      },
+      "update": "AQELAMQH0gEH0wEHcmVhbGx5IAA="
+    },
+    {
+      "block": "styled",
+      "document": "every",
+      "name": "inside bold",
+      "replace": {
+        "at": 9,
+        "remove": 0,
+        "text": "ooo"
+      },
+      "update": "AQELAMQHLwcwA29vbwA="
+    },
+    {
+      "block": "styled",
+      "document": "every",
+      "name": "a bold word for another",
+      "replace": {
+        "at": 7,
+        "remove": 4,
+        "text": "strong"
+      },
+      "update": "AQELAMQHMQcyBnN0cm9uZwEHAS4E"
+    },
+    {
+      "block": "styled",
+      "document": "every",
+      "name": "across styles",
+      "replace": {
+        "at": 5,
+        "remove": 20,
+        "text": "; "
+      },
+      "update": "AQELAMQHRgdHAjsgAQcEKwIuBDMFPgk="
+    },
+    {
+      "block": "styled",
+      "document": "every",
+      "name": "inside a link",
+      "replace": {
+        "at": 36,
+        "remove": 1,
+        "text": "one"
+      },
+      "update": "AQELAMQHWgdbA29uZQEHAVoB"
+    },
+    {
+      "block": "quote",
+      "document": "every",
+      "name": "everything taken out",
+      "replace": {
+        "at": 0,
+        "remove": 22,
+        "text": ""
+      },
+      "update": "AAEHAfECFg=="
+    },
+    {
+      "block": "empty",
+      "document": "every",
+      "name": "into an empty block",
+      "replace": {
+        "at": 0,
+        "remove": 0,
+        "text": "Hello"
+      },
+      "update": "AQILAAcAB8YBBgQACwAFSGVsbG8A"
+    },
+    {
+      "block": "atoms",
+      "document": "every",
+      "name": "before a mention",
+      "replace": {
+        "at": 4,
+        "remove": 0,
+        "text": "dear "
+      },
+      "update": "AQELAIQHcAVkZWFyIAA="
+    },
+    {
+      "block": "atoms",
+      "document": "every",
+      "name": "right after a mention",
+      "replace": {
+        "at": 5,
+        "remove": 0,
+        "text": ","
+      },
+      "update": "AQELAEQHdAEsAA=="
+    },
+    {
+      "block": "atoms",
+      "document": "every",
+      "name": "over a mention",
+      "replace": {
+        "at": 2,
+        "remove": 6,
+        "text": ""
+      },
+      "update": "AAEHAm8EdAM="
+    },
+    {
+      "block": "atoms",
+      "document": "every",
+      "name": "a mention for a word",
+      "replace": {
+        "at": 4,
+        "remove": 1,
+        "text": "Ben"
+      },
+      "update": "AQELAIQHcANCZW4BBwFxAg=="
+    },
+    {
+      "block": "scripts",
+      "document": "every",
+      "name": "Malayalam",
+      "replace": {
+        "at": 8,
+        "remove": 0,
+        "text": " എല്ലാവർക്കും"
+      },
+      "update": "AQELAMQHowEHpAElIOC0juC0suC1jeC0suC0vuC0teC1vOC0leC1jeC0leC1geC0ggA="
+    },
+    {
+      "block": "scripts",
+      "document": "every",
+      "name": "an emoji of several characters taken out",
+      "replace": {
+        "at": 25,
+        "remove": 8,
+        "text": ""
+      },
+      "update": "AAEHAbUBCA=="
+    },
+    {
+      "block": "bullet-in-in",
+      "document": "every",
+      "name": "in a block two deep",
+      "replace": {
+        "at": 6,
+        "remove": 0,
+        "text": " of"
+      },
+      "update": "AQELAMQHiQIHigIDIG9mAA=="
+    },
+    {
+      "block": "in-column",
+      "document": "every",
+      "name": "in a column",
+      "replace": {
+        "at": 0,
+        "remove": 4,
+        "text": "Right"
+      },
+      "update": "AQELAMQHxgQHxwQFUmlnaHQBBwHDBAQ="
+    },
+    {
+      "block": "code",
+      "document": "every",
+      "name": "in code, with a new line",
+      "replace": {
+        "at": 12,
+        "remove": 0,
+        "text": "\nlet c;"
+      },
+      "update": "AQELAMQHrwMHsAMHCmxldCBjOwA="
+    },
+    {
+      "block": "callout",
+      "document": "every",
+      "name": "in a callout",
+      "replace": {
+        "at": 16,
+        "remove": 0,
+        "text": "!"
+      },
+      "update": "AQELAIQHnAMBIQA="
+    },
+    {
+      "block": "after",
+      "document": "future",
+      "name": "beside a block nobody knows yet",
+      "replace": {
+        "at": 8,
+        "remove": 0,
+        "text": " all"
+      },
+      "update": "AQELAIQHGwQgYWxsAA=="
+    },
+    {
+      "block": "todo",
+      "checked": true,
+      "document": "every",
+      "name": "a to-do ticked",
+      "update": "AQELAKgHtwIBeAEHAbcCAQ=="
+    },
+    {
+      "block": "done",
+      "checked": false,
+      "document": "every",
+      "name": "a tick taken off",
+      "update": "AQELAKgHzQIBeQEHAc0CAQ=="
+    }
+  ]
+}

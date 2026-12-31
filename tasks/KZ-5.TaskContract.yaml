@@ -1,0 +1,23 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-5
+spec:
+  goal: "The native apps read a page and change its text without harming anything else in it."
+  affects:
+    - ".github/workflows/native.yml"
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "native/**"
+    - "pnpm-lock.yaml"
+    - "specs/epics/keeper-phones/IMPLEMENTATION-STATUS.md"
+    - "tasks/KZ-5.TaskContract.yaml"
+    - "tests/blocks/**"
+  doneWhen:
+    - "a page with every block, inline thing and style is read the same as the website reads it"
+    - "each edit, taken in by the website's editor, changes nothing but what was edited"
+    - "a block of a later version is shown by its kind and still there after an edit beside it"
+    - "a page written by a newer schema version is only read"
+    - "the same edits pass from Kotlin and from Swift"
+  gates: []
