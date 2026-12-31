@@ -44,6 +44,50 @@ jobs:
         working-directory: apps/android
         run: gradle :document:test --no-daemon
 
+  android:
+    name: the Android app
+    needs: document
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Rust for the phones, and the NDK
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          sdkmanager --install "ndk;27.2.12479018" "platforms;android-36"
+      - name: Build
+        working-directory: apps/android
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      # Unsigned but for the debug key: `adb install` puts it on a phone.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keeper-trial-android
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Let the emulator use the runner's hardware
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Write in it, on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          working-directory: apps/android
+          script: gradle :app:connectedDebugAndroidTest --no-daemon
+
   apple:
     name: the document, in Swift
     # Only once the crate holds: this account gets one macOS runner at a time.

@@ -26,4 +26,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "keeper"
-include(":document")
+include(":document", ":app")

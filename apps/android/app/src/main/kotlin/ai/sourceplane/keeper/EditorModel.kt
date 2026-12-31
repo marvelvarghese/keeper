@@ -1,0 +1,79 @@
+package ai.sourceplane.keeper
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import keeper.document.Block
+import keeper.document.PageDoc
+import keeper.editor.Caret
+import keeper.editor.Editor
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** The version of the blocks this app was built for: what `native/keeper-doc` says. */
+const val SCHEMA_VERSION = 9
+
+enum class Saved { Here, Saving, Yes, Offline, ReadOnly }
+
+/** Where a page goes when it changes; none for the sample, which stays on the phone. */
+class Home(val api: KeeperApi, val org: String, val page: String)
+
+class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
+    val editor = Editor(doc)
+    var blocks by mutableStateOf<List<Block>>(editor.blocks)
+        private set
+    var caret by mutableStateOf<Caret?>(null)
+        private set
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+    var saved by mutableStateOf(if (!editor.writable) Saved.ReadOnly else if (home == null) Saved.Here else Saved.Yes)
+        private set
+
+    /** What the server is known to have. */
+    private var sent = editor.stateVector()
+    private var sentEdits = 0
+    private var saving: Job? = null
+
+    init {
+        editor.onChange = {
+            blocks = editor.blocks
+            caret = editor.caret
+            canUndo = editor.canUndo
+            canRedo = editor.canRedo
+            if (home != null && editor.writable && editor.edits > sentEdits) later()
+        }
+    }
+
+    /** Once the typing rests. What did not get through is in the next try: the server takes the same change twice as once. */
+    private fun later(after: Long = 800) {
+        if (saving?.isActive == true && saved == Saved.Saving) return
+        saving?.cancel()
+        saving = viewModelScope.launch {
+            delay(after)
+            val now = editor.stateVector()
+            val edits = editor.edits
+            saved = Saved.Saving
+            val answer = try {
+                home!!.api.save(home.org, home.page, editor.changesSince(sent), now, SCHEMA_VERSION)
+            } catch (error: ApiError) {
+                saved = if (error.code == "schema_too_new" || error.status == 403) Saved.ReadOnly else Saved.Offline
+                return@launch
+            } catch (_: java.io.IOException) {
+                saved = Saved.Offline
+                saving = null
+                later(5_000)
+                return@launch
+            }
+            sent = now
+            sentEdits = edits
+            saved = Saved.Yes
+            saving = null
+            editor.takeIn(answer)
+        }
+    }
+}

@@ -2,7 +2,7 @@
 // native/keeper-doc, made at each build and never committed. It is plain JVM
 // code, so its tests run on any computer against the crate built for it.
 plugins {
-    kotlin("jvm") version "2.2.21"
+    kotlin("jvm")
 }
 
 kotlin { jvmToolchain(21) }
