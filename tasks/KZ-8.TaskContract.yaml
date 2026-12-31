@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-8
+spec:
+  goal: "A page can be written in on an iPhone, in a native trial app, without harming what the app does not know."
+  affects:
+    - ".github/workflows/native.yml"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-8.TaskContract.yaml"
+  doneWhen:
+    - "on a simulator, typing, Return, Backspace at the start, bold, undo and a to-do's tick change the document as they should"
+    - "a block the app does not edit is shown or named, and left as it is"
+    - "a page opened from stage is saved there once the typing rests, and tried again when the server is out of reach"
+    - "the app talks to stage only and has an id of its own"
+  gates: []

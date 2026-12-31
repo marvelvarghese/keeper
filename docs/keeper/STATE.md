@@ -622,3 +622,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   screen to write on, on Android and the iPhone.
 - 2026-12-31, Claude Code. keeper-phones KZ-7: a trial app for Android
   (`apps/android/app`): the sample page, or a page of stage. Next: KZ-8.
+- 2026-12-31, Claude Code. keeper-phones KZ-8: the same trial app for the
+  iPhone (`apps/ios/Trial`). Next: both on real phones, then the wider apps.

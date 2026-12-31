@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
-| KZ3 — the editor trial | KZ-5 and KZ-6 landed; the screens next | #285, KZ-6's |
+| KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
 | KZ4 — the native apps | not started | |
 
 ## KZ-2 as built
@@ -96,3 +96,21 @@ the code departed from `design.md`.
 - While a word is being composed the field is left alone: Malayalam, Hindi and
   Japanese keyboards need that. **Not tried yet:** those keyboards, on a phone.
 - The debug build of each run is kept on GitHub as `keeper-trial-android`.
+
+## KZ-8 as built
+
+- `apps/ios/Trial/KeeperTrial.xcodeproj`, id `ai.sourceplane.keeper.trial`: one
+  text view for each block, on iOS 17 and later. Run
+  `apps/ios/scripts/document.sh` once before opening it.
+- `Editor.swift` is Android's `Editor.kt` again, with the same tests: a change
+  to one belongs in both.
+- A mention is an attachment in the text, so the caret steps over it as one
+  letter. The text view tells of a Backspace before the first letter by itself.
+- The text view's own undo is off: the page's undo is the only one.
+- What is typed in the moment before the caret reaches a new line goes to that
+  line, on both phones.
+- SwiftUI can draw a field in the middle of a key press. A field whose words
+  are not the last ones it told of is left alone, or a fast typist loses letters.
+  It can also draw one again with an older block: what is drawn is read from the
+  editor at that moment, or the first letter after Return is lost.
+- **Not tried yet:** a real iPhone, and Malayalam, Hindi and Japanese keyboards.

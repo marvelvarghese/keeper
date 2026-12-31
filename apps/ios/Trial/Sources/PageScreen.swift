@@ -1,0 +1,208 @@
+import KeeperDocument
+import KeeperEditor
+import SwiftUI
+
+private let kinds: [(name: String, kind: String, level: Int)] = [
+    ("Text", "paragraph", 0), ("Heading 1", "heading", 1), ("Heading 2", "heading", 2), ("Heading 3", "heading", 3),
+    ("List", "bulletListItem", 0), ("Numbered list", "numberedListItem", 0), ("To-do", "checkListItem", 0),
+    ("Quote", "quote", 0), ("Callout", "callout", 0), ("Code", "codeBlock", 0),
+]
+
+struct PageScreen: View {
+    let model: EditorModel
+    let title: String
+    let onBack: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(model.blocks, id: \.id) { block in
+                            BlockRow(model: model, block: block, number: number(of: block)).id(block.id)
+                        }
+                    }
+                    .padding(.vertical, 12)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: model.caret) { _, asked in
+                    // A new line made below the last one on the screen is brought into view, or it could not take the caret.
+                    if let asked { scroll.scrollTo(asked.block) }
+                }
+            }
+            .background(Ink.paper)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let writing = model.writing, model.saved != .readOnly { Tools(model: model, at: writing) }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Back", action: onBack) }
+                ToolbarItem(placement: .topBarTrailing) { Text(model.saved.rawValue).font(.footnote).foregroundStyle(Ink.quiet) }
+            }
+        }
+    }
+
+    /// "3." is counted, never stored: the lines of its list before it, as deep as it.
+    private func number(of block: Block) -> Int {
+        guard block.kind == "numberedListItem", let index = model.blocks.firstIndex(where: { $0.id == block.id }) else { return 0 }
+        var count = 1
+        for before in model.blocks[..<index].reversed() {
+            if before.depth > block.depth { continue }
+            if before.depth < block.depth || before.kind != block.kind { break }
+            count += 1
+        }
+        return count
+    }
+}
+
+private struct BlockRow: View {
+    let model: EditorModel
+    let block: Block
+    let number: Int
+
+    var body: some View {
+        let props = properties(block.props)
+        Group {
+            if block.editable { row(props) } else { Other(block: block, props: props) }
+        }
+        .padding(.leading, 20 + 22 * CGFloat(block.depth))
+        .padding(.trailing, 20)
+    }
+
+    private func row(_ props: [String: Any]) -> some View {
+        let level = props["level"] as? Int ?? 1
+        let font = fontOf(level)
+        let boxed = block.kind == "codeBlock" || block.kind == "callout"
+        return HStack(alignment: .top, spacing: 0) {
+            switch block.kind {
+            case "bulletListItem": Text("•").font(Font(font)).frame(width: 22, alignment: .leading).accessibilityHidden(true)
+            case "numberedListItem": Text("\(number).").font(Font(font)).foregroundStyle(Ink.quiet).frame(minWidth: 26, alignment: .leading)
+            case "toggleListItem": Text("▾").font(Font(font)).foregroundStyle(Ink.quiet).frame(width: 22, alignment: .leading).accessibilityHidden(true)
+            case "quote": Ink.ink.frame(width: 3).padding(.trailing, 14)
+            case "checkListItem": box(props["checked"] as? Bool ?? false)
+            default: EmptyView()
+            }
+            HStack(alignment: .top, spacing: 8) {
+                if block.kind == "callout", let emoji = props["emoji"] as? String { Text(emoji) }
+                BlockText(model: model, block: block, font: font, name: nameOf(level))
+            }
+            .padding(boxed ? 12 : 0)
+            .background(boxed ? Ink.shade : .clear, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, block.kind == "heading" ? 18 : 4)
+        .padding(.bottom, 4)
+    }
+
+    private func box(_ checked: Bool) -> some View {
+        Button { model.editor.check(block.id, !checked) } label: {
+            Image(systemName: checked ? "checkmark.square.fill" : "square").font(.title3).frame(width: 30, height: 26, alignment: .leading)
+                .contentShape(Rectangle().inset(by: -8))
+        }
+        .disabled(model.saved == .readOnly)
+        .accessibilityLabel("Done: \(block.words)")
+        .accessibilityAddTraits(checked ? .isSelected : [])
+    }
+
+    /// Grows with the text size the person chose on the phone.
+    private func fontOf(_ level: Int) -> UIFont {
+        func sized(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont { UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: size, weight: weight)) }
+        switch block.kind {
+        case "heading": return sized(level == 1 ? 28 : level == 2 ? 23 : 19, .bold)
+        case "codeBlock": return UIFontMetrics.default.scaledFont(for: .monospacedSystemFont(ofSize: 15, weight: .regular))
+        default: return sized(17, .regular)
+        }
+    }
+
+    private func nameOf(_ level: Int) -> String {
+        if block.kind == "heading" { return "Heading \(level)" }
+        return kinds.first { $0.kind == block.kind }?.name ?? "Text"
+    }
+}
+
+/// What is not written in here: shown, or named, and left as it is.
+private struct Other: View {
+    let block: Block
+    let props: [String: Any]
+
+    var body: some View {
+        switch block.kind {
+        // The columns' blocks follow as their own rows.
+        case "column", "columnList": EmptyView()
+        case "divider": Divider().padding(.vertical, 14)
+        default:
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.subheadline.weight(.semibold))
+                Text(more ?? (block.known ? "Open it on the web to change it" : "This app does not know this yet. It is kept as it is.")).font(.footnote).foregroundStyle(Ink.quiet)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Ink.shade, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, 6)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(block.id)
+        }
+    }
+
+    private var name: String {
+        switch block.kind {
+        case "image": "Picture"
+        case "tableOfContents": "Contents"
+        case "syncedBlock": "Synced block"
+        default: block.kind.prefix(1).uppercased() + block.kind.dropFirst()
+        }
+    }
+
+    private var more: String? {
+        ["caption", "title", "name", "label", "url"].lazy.compactMap { props[$0] as? String }.first { !$0.isEmpty }
+    }
+}
+
+private struct Tools: View {
+    let model: EditorModel
+    let at: Writing
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    Menu {
+                        ForEach(kinds, id: \.name) { one in
+                            Button(one.name) { model.editor.turnInto(at.block, one.kind, level: one.level, at: at.until) }
+                        }
+                    } label: { Image(systemName: "textformat").frame(width: 46, height: 46) }
+                    .accessibilityLabel("Kind of block")
+                    style("bold", "Bold", "bold")
+                    style("italic", "Italic", "italic")
+                    style("underline", "Underline", "underline")
+                    style("strikethrough", "Strikethrough", "strike")
+                    style("chevron.left.forwardslash.chevron.right", "Code", "code")
+                    tool("plus", "New line below") { model.editor.insertAfter(at.block) }
+                    tool("arrow.uturn.backward", "Undo", enabled: model.canUndo) { model.editor.undo() }
+                    tool("arrow.uturn.forward", "Redo", enabled: model.canRedo) { model.editor.redo() }
+                }
+                .padding(.horizontal, 6)
+            }
+            Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+                .fontWeight(.semibold).padding(.horizontal, 14).frame(height: 46)
+        }
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func style(_ symbol: String, _ name: String, _ style: String) -> some View {
+        let some = at.from < at.until
+        let on = some && model.editor.hasAll(at.block, from: at.from, until: at.until, style)
+        return tool(symbol, name, enabled: some, on: on) { model.editor.toggle(at.block, from: at.from, until: at.until, style) }
+    }
+
+    private func tool(_ symbol: String, _ name: String, enabled: Bool = true, on: Bool = false, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: symbol).frame(width: 46, height: 46).background(on ? Ink.shade : .clear, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .disabled(!enabled)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}

@@ -89,11 +89,11 @@ jobs:
           script: gradle :app:connectedDebugAndroidTest --no-daemon
 
   apple:
-    name: the document, in Swift
+    name: the document in Swift, and the iPhone app
     # Only once the crate holds: this account gets one macOS runner at a time.
     needs: document
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
@@ -103,3 +103,17 @@ jobs:
       - name: From Swift
         working-directory: apps/ios/KeeperDocument
         run: swift test
+      - name: The crate, for the iPhone and its simulator
+        run: apps/ios/scripts/document.sh
+      - name: Write in the trial app, on a simulator
+        working-directory: apps/ios/Trial
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          phone=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          every = json.load(sys.stdin)["devices"]
+          phones = [(runtime, one["udid"]) for runtime in every if "iOS" in runtime for one in every[runtime] if one["name"].startswith("iPhone")]
+          print(max(phones)[1])')
+          xcodebuild test -project KeeperTrial.xcodeproj -scheme KeeperTrial -destination "id=$phone" -derivedDataPath DerivedData \
+            | grep --line-buffered -E "Test Case|error:|Executed|\*\* "
