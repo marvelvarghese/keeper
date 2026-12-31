@@ -1,6 +1,7 @@
 import Foundation
 import KeeperDocument
 import KeeperEditor
+import KeeperFrame
 
 struct Account {
     var workspace = ""
@@ -43,6 +44,19 @@ struct Hit: Identifiable {
     var id: String { page.id }
 }
 
+struct ChatRow: Identifiable {
+    let id: String
+    let title: String
+    let at: Date
+}
+
+/// A question that was taken, and the answer that is being written.
+struct Asked {
+    let chat: String
+    let question: Talk
+    let answer: Talk
+}
+
 /// Where the app's pages come from: Keeper's test copy, or a sample that stays on the phone. Android's is `Source.kt`.
 @MainActor
 protocol Source: AnyObject {
@@ -57,6 +71,13 @@ protocol Source: AnyObject {
     func trash(_ page: String) async throws
     func restore(_ page: String) async throws
     func open(_ page: PageRow) async throws -> EditorModel
+    func chats() async throws -> [ChatRow]
+    func chat(_ id: String) async throws -> [Talk]
+    /// In `chat`, or a new one: about one page, or everything the person can open.
+    func ask(_ chat: String?, _ words: String, page: String?) async throws -> Asked
+    /// The answer being written, until it is over; throws when the connection is lost.
+    func follow(_ chat: String, _ say: (Live) -> Void) async throws
+    func stop(_ chat: String) async throws
 }
 
 /// Invented pages, to try the app without an account. What is written stays until the app closes.
@@ -146,5 +167,66 @@ final class Sample: Source {
         let model = EditorModel(try PageDoc.open(state: state, schemaVersion: fixtures.schemaVersion), home: nil)
         opened[page.id] = model
         return model
+    }
+
+    private struct Chat {
+        let row: ChatRow
+        var talks: [Talk]
+        let page: String?
+    }
+
+    private var asked: [Chat] = []
+
+    private func index(_ id: String) -> Int { asked.firstIndex { $0.row.id == id }! }
+
+    func chats() async throws -> [ChatRow] { asked.map(\.row) }
+    func chat(_ id: String) async throws -> [Talk] { asked[index(id)].talks }
+
+    func ask(_ chat: String?, _ words: String, page: String?) async throws -> Asked {
+        let id = chat ?? UUID().uuidString
+        if chat == nil { asked.insert(Chat(row: ChatRow(id: id, title: words, at: Date()), talks: [], page: page), at: 0) }
+        let question = Talk(id: UUID().uuidString, mine: true, words: words, going: .done)
+        let answer = Talk(id: UUID().uuidString, mine: false, words: "", going: .running)
+        asked[index(id)].talks += [question, answer]
+        return Asked(chat: id, question: question, answer: answer)
+    }
+
+    /// No one is asked: it compares the question with the titles, and says so.
+    func follow(_ chat: String, _ say: (Live) -> Void) async throws {
+        func keep(_ talk: Talk) {
+            let i = index(chat)
+            asked[i].talks[asked[i].talks.count - 1] = talk
+        }
+        var answer = asked[index(chat)].talks.last!
+        answer.looking = "Looking at the titles"
+        keep(answer)
+        say(.whole(answer))
+        try await Task.sleep(for: .milliseconds(300))
+        let of = asked[index(chat)]
+        let question = of.talks[of.talks.count - 2].words.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 3 }
+        let fit = pages.filter { page in of.page.map { $0 == page.id } ?? question.contains { page.title.lowercased().contains($0) } }
+        let words = fit.isEmpty
+            ? "These are sample pages, so I only look at titles. None fits your question."
+            : "These are sample pages, so I only look at titles. This fits:\n\n" + fit.enumerated().map { "- **\($1.title)** [\($0 + 1)]" }.joined(separator: "\n")
+        answer.looking = nil
+        for word in words.split(separator: " ", omittingEmptySubsequences: false) {
+            guard asked[index(chat)].talks.last?.going == .running else { return }
+            let more = (answer.words.isEmpty ? "" : " ") + String(word)
+            answer.words += more
+            answer.open = true
+            keep(answer)
+            say(.more(id: answer.id, words: more))
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        answer = Talk(id: answer.id, mine: false, words: words, going: .done, found: fit.enumerated().map { Found(n: $0 + 1, pageId: $1.id, title: $1.title) })
+        keep(answer)
+        say(.whole(answer))
+    }
+
+    func stop(_ chat: String) async throws {
+        let i = index(chat)
+        guard var last = asked[i].talks.last else { return }
+        (last.going, last.looking) = (.stopped, nil)
+        asked[i].talks[asked[i].talks.count - 1] = last
     }
 }

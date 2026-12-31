@@ -8,13 +8,16 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import keeper.frame.Going
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -140,5 +143,38 @@ class FrameTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Every kind of block").fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithText("Trip ideas").performClick()
         rule.waitUntil(5_000) { app.page?.row?.title == "Trip ideas" }
+    }
+
+    @Test
+    fun aQuestionIsAnsweredWithItsSources() {
+        rule.runOnUiThread { app.go(Screen.Ask) }
+        shown("Ask your notes")
+        rule.onNodeWithText("Ask your notes").performClick()
+        rule.onNodeWithContentDescription("Ask your notes").performTextInput("Where is the reading list?")
+        rule.onNodeWithText("Ask").performClick()
+        shown("Where is the reading list?")
+        rule.waitUntil(20_000) { app.asking.talks.lastOrNull()?.going == Going.Done }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("source-1").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("source-1").performClick()
+        rule.waitUntil(5_000) { app.page?.row?.title == "Reading list" }
+        // Back returns to the answer.
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        shown("Where is the reading list?")
+        rule.onNodeWithContentDescription("New chat").performClick()
+        shown("Earlier")
+        rule.onNodeWithText("Where is the reading list?").performClick()
+        rule.waitUntil(5_000) { app.asking.talks.size == 2 }
+    }
+
+    @Test
+    fun aPageIsAskedAbout() {
+        rule.onNodeWithText("Onboarding plan").performClick()
+        shown("Ask about this page")
+        rule.onNodeWithText("Ask about this page").performClick()
+        rule.onNodeWithContentDescription("Ask about this page").performTextInput("What is open?")
+        rule.onNodeWithText("Ask").performClick()
+        shown("About Onboarding plan")
+        rule.waitUntil(20_000) { app.asking.talks.lastOrNull()?.going == Going.Done }
+        assertEquals(listOf("onboarding"), app.asking.talks.last().found.map { it.pageId })
     }
 }

@@ -3,10 +3,25 @@ package ai.sourceplane.keeper
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.io.IOException
 import java.time.Instant
+import java.time.LocalDate
 import keeper.document.PageDoc
+import keeper.frame.Found
+import keeper.frame.Going
+import keeper.frame.Live
+import keeper.frame.Talk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -79,6 +94,48 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
         call("POST", "$org/pages/$page/doc", JSONObject().put("update", update.encoded()).put("stateVector", stateVector.encoded()).put("schemaVersion", schemaVersion))
             .getString("update").decoded()
 
+    override suspend fun chats() = call("GET", "$org/chats?limit=30").getJSONArray("chats").rows { ChatRow(it.getString("id"), titled(it.text("title")), Instant.parse(it.getString("updatedAt"))) }
+    override suspend fun chat(id: String) = call("GET", "$org/chats/$id").getJSONArray("messages").rows(::talkOf)
+
+    override suspend fun ask(chat: String?, words: String, page: String?): Asked {
+        val id = chat ?: call("POST", "$org/chats", JSONObject().put("scope", if (page == null) JSONObject().put("kind", "all") else JSONObject().put("kind", "page").put("pageId", page))).getJSONObject("chat").getString("id")
+        try {
+            val taken = call("POST", "$org/chats/$id/messages", JSONObject().put("text", words).put("day", LocalDate.now().toString()))
+            return Asked(id, talkOf(taken.getJSONObject("question")), talkOf(taken.getJSONObject("answer")))
+        } catch (error: ApiError) {
+            // The server took no question, so a chat made for it is empty: it is not kept.
+            if (chat == null) runCatching { call("DELETE", "$org/chats/$id") }
+            throw error
+        }
+    }
+
+    private val sockets by lazy { OkHttpClient() }
+
+    override fun follow(chat: String): Flow<Live> = callbackFlow {
+        // As the website's: a browser cannot set `authorization` here, so the server takes the token as a protocol.
+        val request = Request.Builder().url("$edge$org/chats/$chat/live").header("Sec-WebSocket-Protocol", "keeper.v1, bearer.$token").build()
+        val socket = sockets.newWebSocket(request, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val event = runCatching { liveOf(JSONObject(text)) }.getOrNull() ?: return
+                trySendBlocking(event)
+                if (event is Live.Idle || event is Live.Whole && event.talk.going != Going.Running) close()
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                close()
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                close(IOException(t))
+            }
+        })
+        awaitClose { socket.close(1000, null) }
+    }
+
+    override suspend fun stop(chat: String) {
+        call("POST", "$org/chats/$chat/stop")
+    }
+
     private fun titled(title: String?) = title?.ifBlank { null } ?: "Untitled"
 
     private fun page(from: JSONObject): PageRow {
@@ -122,3 +179,30 @@ private fun <T> JSONArray.rows(read: (JSONObject) -> T): List<T> = List(length()
 
 /** A string, or null where the server says null or says nothing. */
 private fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name)
+
+/** A message as the server sends it (packages/contracts/src/chat.ts). */
+fun talkOf(message: JSONObject): Talk {
+    val parts = message.getJSONArray("parts").rows { it }
+    val going = when (message.getString("status")) {
+        "running" -> Going.Running
+        "stopped" -> Going.Stopped
+        "failed" -> Going.Failed
+        else -> Going.Done
+    }
+    return Talk(
+        message.getString("id"), message.getString("role") == "user", parts.filter { it.getString("type") == "text" }.joinToString("\n\n") { it.getString("text") }, going,
+        looking = if (going == Going.Running) parts.lastOrNull { it.getString("type") == "tool" && it.text("status") == "running" }?.text("label") else null,
+        found = parts.filter { it.getString("type") == "source" }.map { Found(it.getInt("n"), it.getString("pageId"), it.text("title").orEmpty(), it.text("kind") == "meeting", if (it.has("ms")) it.getLong("ms") else null) },
+        proposes = parts.any { it.getString("type") == "proposal" && it.text("state") == "open" },
+        error = message.text("error"),
+        open = parts.lastOrNull()?.getString("type") == "text",
+    )
+}
+
+/** What the live connection says. Null for a kind it does not know, which changes nothing. */
+fun liveOf(event: JSONObject): Live? = when (event.getString("type")) {
+    "message" -> Live.Whole(talkOf(event.getJSONObject("message")))
+    "text" -> Live.More(event.getString("messageId"), event.getString("text"))
+    "idle" -> Live.Idle
+    else -> null
+}

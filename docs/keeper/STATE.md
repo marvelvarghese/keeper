@@ -629,3 +629,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   the iPhone's.
 - 2027-01-01, Claude Code. keeper-phones KZ-10: the same frame on the iPhone.
   Next: the copy on the phone, then comments and share, recording, Ask.
+- 2027-01-01, Claude Code. keeper-phones KZ-11: Ask on both phones, over the
+  chat's own routes and socket. Next: recording, then comments and share.

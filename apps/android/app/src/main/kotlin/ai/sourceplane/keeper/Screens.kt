@@ -85,11 +85,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Room for the foot under the last row. */
-private val LIST = PaddingValues(top = 8.dp, bottom = 120.dp)
+val LIST = PaddingValues(top = 8.dp, bottom = 120.dp)
 
 /** What each of the app's places shows, under the button for the side menu. */
 @Composable
 fun Place(app: AppModel, onMenu: () -> Unit) {
+    if (app.screen == Screen.Ask) return AskScreen(app, onMenu)
     val today = remember { LocalDate.now() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(R.drawable.ic_menu, "Menu", onMenu) }
@@ -99,10 +100,7 @@ fun Place(app: AppModel, onMenu: () -> Unit) {
                 Screen.Pages -> pages(app, today)
                 Screen.Meetings -> meetings(app, today)
                 Screen.Inbox -> inbox(app)
-                Screen.Ask -> {
-                    title("Ask")
-                    item { Quiet("Asking your notes is not in this app yet. It is on the website. Search is here, in the side menu.") }
-                }
+                Screen.Ask -> Unit
             }
         }
     }
@@ -191,7 +189,7 @@ private fun MeetingLine(app: AppModel, row: MeetingRow) {
 private fun PageLine(row: PageRow, onClick: () -> Unit) = Line(row.icon, R.drawable.ic_page, row.title, row.under, row.updatedAt, false, onClick)
 
 @Composable
-private fun Line(icon: String?, picture: Int, title: String, more: String?, at: Instant, marked: Boolean, onClick: () -> Unit) {
+fun Line(icon: String?, picture: Int, title: String, more: String?, at: Instant, marked: Boolean, onClick: () -> Unit) {
     val colours = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().background(colours.background).clickable(onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 8.dp),
@@ -214,7 +212,7 @@ private fun Waiting() = Row(Modifier.fillMaxWidth().height(60.dp).padding(horizo
 }
 
 @Composable
-private fun Quiet(words: String) = Text(words, Modifier.padding(horizontal = 24.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, lineHeight = 23.sp)
+fun Quiet(words: String) = Text(words, Modifier.padding(horizontal = 24.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, lineHeight = 23.sp)
 
 /** A row that slides to the left for Favorite and Trash. To the right it leaves the finger to the side menu. */
 @Composable
@@ -324,10 +322,10 @@ fun SearchScreen(app: AppModel, onBack: () -> Unit) {
     }
 }
 
-/** What the box at the foot opens: a note, as large as it needs, that becomes a page. */
+/** What the box at the foot opens: a note that becomes a page, or a question, as large as it needs. */
 @Composable
-fun NoteSheet(onSave: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+fun NoteSheet(words: String, button: String, start: String = "", onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(start) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val colours = MaterialTheme.colorScheme
@@ -337,16 +335,16 @@ fun NoteSheet(onSave: (String) -> Unit) {
                 .shadow(14.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(colours.background).clickable(enabled = false) {}.padding(18.dp),
         ) {
             Box(Modifier.heightIn(min = 96.dp, max = 320.dp)) {
-                if (text.isEmpty()) Text("Write anything", color = colours.onSurfaceVariant, fontSize = 18.sp)
+                if (text.isEmpty()) Text(words, color = colours.onSurfaceVariant, fontSize = 18.sp)
                 BasicTextField(
-                    text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Write anything" },
+                    text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = words },
                     textStyle = TextStyle(colours.onBackground, 18.sp, lineHeight = 26.sp), cursorBrush = SolidColor(colours.onBackground),
                     keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                 )
             }
             Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
                 TextButton({ onSave("") }) { Text("Cancel") }
-                TextButton({ onSave(text) }, enabled = text.isNotBlank()) { Text("Save", fontWeight = FontWeight.Bold) }
+                TextButton({ onSave(text) }, enabled = text.isNotBlank()) { Text(button, fontWeight = FontWeight.Bold) }
             }
         }
     }

@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-11
+spec:
+  goal: "Both phone apps answer questions about the notes: the answer as it is written, with what it was found in."
+  affects:
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-11.TaskContract.yaml"
+  doneWhen:
+    - "a question from Ask is about everything the person can open; one from a page is about that page"
+    - "the answer appears as it is written, says what it is looking at, and can be stopped"
+    - "what it was found in is listed under it and opens the page"
+    - "nothing in an answer can be pressed as a link or is loaded, whatever a page told it to write"
+    - "words that were not taken, and why, are still there to send again; earlier chats open again"
+  gates: []

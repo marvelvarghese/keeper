@@ -57,7 +57,8 @@ is the page's body only.
 - KZ-9: Android: the side menu, the one button, Home, All pages, Meetings,
   Inbox, search and a new note, around KZ-7's editor.
 - KZ-10: The iPhone: the same.
-- Next, not cut yet: the copy on the phone, comments and share, recording, Ask,
+- KZ-11: Ask, on both.
+- Next, not cut yet: the copy on the phone, comments and share, recording,
   databases, settings.
 
 ## Sequencing note

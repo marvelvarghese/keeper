@@ -44,7 +44,7 @@ struct Whole: View {
                     .offset(x: x)
             }
             .background(Pull(
-                begins: { right in !writing && !app.writing && (right || x > 0) },
+                begins: { right in !writing && !app.writing && !app.wondering && (right || x > 0) },
                 onBegan: { pulledFrom = x },
                 onMoved: { by in
                     let before = pulledFrom + by > width / 2
@@ -55,7 +55,10 @@ struct Whole: View {
             ))
             .environment(\.openMenu) { move(to: width) }
         }
-        .sheet(isPresented: $app.writing) { NoteSheet { app.save($0) } }
+        .sheet(isPresented: $app.writing) { NoteSheet(words: "Write anything", button: "Save") { app.save($0) } }
+        .sheet(isPresented: $app.wondering) {
+            NoteSheet(words: app.page == nil ? "Ask your notes" : "Ask about this page", button: "Ask", start: app.asking.unsent) { app.ask($0) }
+        }
         .fullScreenCover(isPresented: $app.searching) { SearchScreen(app: app).foregroundStyle(Ink.ink).tint(Ink.ink) }
     }
 
@@ -76,16 +79,19 @@ struct Whole: View {
                 }
                 .id(page.id)
             } else {
-                PlaceScreen(app: app)
+                if app.screen == .ask { AskScreen(app: app) } else { PlaceScreen(app: app) }
             }
             if !writing {
                 Foot(here: app.page == nil ? app.screen.place : nil, waiting: app.meetings.rows?.contains(where: \.waits) ?? false, away: away && app.page != nil) { place in
                     app.go(Screen.allCases.first { $0.place == place }!)
                 } beside: {
                     if app.page != nil {
+                        FootBox(words: "Ask about this page") { app.wondering = true }
                         RoundButton(symbol: "square.and.pencil", name: "New note") { app.writing = true }
                     } else if app.screen == .home {
                         FootBox(words: "Write anything") { app.writing = true }
+                    } else if app.screen == .ask {
+                        FootBox(words: "Ask your notes") { app.wondering = true }
                     } else if app.screen == .pages {
                         WideButton(words: "New page", symbol: "plus") { app.newPage() }
                     }
