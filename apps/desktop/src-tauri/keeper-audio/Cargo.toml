@@ -13,6 +13,12 @@ edition = "2021"
 rust-version = "1.82"
 publish = false
 
+[features]
+default = ["capture"]
+# Recording on this machine. Without it there is only what turns samples into
+# chunks: the native phone apps record themselves (native/keeper-doc).
+capture = ["dep:cpal", "dep:screencapturekit"]
+
 [dependencies]
 # libopus, built from its bundled source with cmake (opusic-sys's default
 # `bundled` feature), so no system library is needed on any runner.
@@ -24,12 +30,12 @@ serde_json = "1"
 # or PipeWire monitor source (Linux) for system audio. Not on the phones
 # (KG-13): there the app's native plugin records and feeds capture/push.rs.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-cpal = "0.15"
+cpal = { version = "0.15", optional = true }
 
 # System audio on macOS 13+. Pinned exactly: the crate's API changes with
 # every major version.
 [target.'cfg(target_os = "macos")'.dependencies]
-screencapturekit = { version = "=12.0.2", features = ["macos_13_0"] }
+screencapturekit = { version = "=12.0.2", features = ["macos_13_0"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -29,14 +29,21 @@
 //! Platform code is behind `#[cfg(target_os = …)]` in `capture/`, each behind
 //! the [`capture::Capture`] trait, so every platform compiles on its own.
 
+#[cfg(feature = "capture")]
 pub mod activity;
+#[cfg(feature = "capture")]
 pub mod capture;
+#[cfg(feature = "capture")]
 pub mod dictation;
 pub mod encoder;
+#[cfg(feature = "capture")]
 pub mod mix;
+#[cfg(feature = "capture")]
 pub mod outbox;
+#[cfg(feature = "capture")]
 pub mod recorder;
 pub mod resample;
+#[cfg(feature = "capture")]
 pub mod transcribe;
 pub mod webm;
 

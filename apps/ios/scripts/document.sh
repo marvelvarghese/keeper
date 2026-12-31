@@ -18,6 +18,9 @@ fi
 
 cd "$crate"
 export MACOSX_DEPLOYMENT_TARGET=14.0 IPHONEOS_DEPLOYMENT_TARGET=17.0
+# libopus is built with cmake, which has to be told which iPhone it is for.
+phones="$here/../desktop/src-tauri/mobile/cmake"
+export CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios="$phones/ios-device.cmake" CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios_sim="$phones/ios-simulator.cmake"
 rustup target add "${targets[@]}"
 # The names of things are read from a build that still has them; the app gets the small one.
 cargo build --locked
