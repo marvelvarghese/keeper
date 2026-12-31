@@ -61,6 +61,7 @@ final class WritingTests: XCTestCase {
         XCTAssertEqual(words("title"), "Onboarding, third version, at last")
         app.buttons["Undo"].tap()
         wait("undo takes it back") { !written("Who it is for").exists }
+        XCTAssertTrue(app.buttons["Undo"].exists, "the writing goes on in the line above")
     }
 
     /// Without a rest between Return and the next letter.
