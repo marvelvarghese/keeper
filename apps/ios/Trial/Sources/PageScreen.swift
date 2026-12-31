@@ -31,6 +31,13 @@ struct PageScreen: View {
                 }
             }
             .background(Ink.paper)
+            .overlay(alignment: .topLeading) {
+                if Trace.on {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text("·").accessibilityLabel(Trace.lines.joined(separator: " / ")).accessibilityIdentifier("trace")
+                    }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let writing = model.writing, model.saved != .readOnly { Tools(model: model, at: writing) }
             }

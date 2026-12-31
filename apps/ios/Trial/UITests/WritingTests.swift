@@ -6,6 +6,7 @@ final class WritingTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        app.launchArguments = ["-trace"]
         app.launch()
         app.buttons["Open the sample page"].tap()
         XCTAssertTrue(field("title").waitForExistence(timeout: 20))
@@ -29,7 +30,7 @@ final class WritingTests: XCTestCase {
 
     /// The fields on the screen, for a failure to say what it found.
     private func seen() -> String {
-        app.textViews.allElementsBoundByIndex.map { "\($0.label) [\($0.value as? String ?? "")]" }.joined(separator: " ")
+        app.textViews.allElementsBoundByIndex.map { "\($0.label) [\($0.value as? String ?? "")]" }.joined(separator: " ").prefix(200) + " TRACE " + app.staticTexts["trace"].label.components(separatedBy: " / ").filter { !$0.contains("draw") || $0.contains("[]") || $0.contains("W") }.prefix(80).joined(separator: " / ")
     }
 
     private func wait(_ what: String, _ until: () -> Bool) {
