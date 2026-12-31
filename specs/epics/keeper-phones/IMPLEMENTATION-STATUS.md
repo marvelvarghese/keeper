@@ -109,4 +109,6 @@ the code departed from `design.md`.
 - The text view's own undo is off: the page's undo is the only one.
 - What is typed in the moment before the caret reaches a new line goes to that
   line, on both phones.
+- SwiftUI can draw a field in the middle of a key press. A field whose words
+  are not the last ones it told of is left alone, or a fast typist loses letters.
 - **Not tried yet:** a real iPhone, and Malayalam, Hindi and Japanese keyboards.

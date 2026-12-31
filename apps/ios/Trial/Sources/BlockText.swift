@@ -74,6 +74,9 @@ struct BlockText: UIViewRepresentable {
         private let model: EditorModel
         var block: Block?
         private var drawn: (spans: [Span], font: UIFont)?
+        /// The words both the view and the document had last. A view that says
+        /// something else holds a letter that is still on its way here.
+        private var told = ""
         /// This is changing the view, not the person.
         private var drawing = false
 
@@ -81,8 +84,9 @@ struct BlockText: UIViewRepresentable {
 
         /// What the document says wins, but never while a word is being composed: that would break Malayalam or Japanese typing.
         func draw(_ view: UITextView, _ font: UIFont) {
-            guard let block, view.markedTextRange == nil else { return }
-            let same = view.text == block.words
+            // A letter being put in can make SwiftUI draw before it is told here: drawing now would take the letter out.
+            guard let block, view.markedTextRange == nil, view.text == told else { return }
+            let same = told == block.words
             if same, let drawn, drawn.font == font, drawn.spans == block.spans || (plain(drawn.spans) && plain(block.spans)) {
                 self.drawn = (block.spans, font)
                 return
@@ -102,6 +106,7 @@ struct BlockText: UIViewRepresentable {
                 view.attributedText = text
                 view.selectedRange = NSRange(location: at, length: 0)
             }
+            told = block.words
             view.typingAttributes = [.font: font, .foregroundColor: Ink.text]
             drawn = (block.spans, font)
         }
@@ -132,6 +137,7 @@ struct BlockText: UIViewRepresentable {
 
         func textViewDidChange(_ view: UITextView) {
             guard !drawing, let block else { return }
+            told = view.text
             model.editor.typed(block.id, view.text, at: view.selectedRange.location + view.selectedRange.length)
         }
 
