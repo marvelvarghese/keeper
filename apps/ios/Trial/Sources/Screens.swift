@@ -71,7 +71,7 @@ struct PlaceScreen: View {
         state(app.inbox, empty: "Nothing new.")
         ForEach(app.inbox.rows ?? []) { row in
             let what = ["mention": "Mentioned you", "comment": "Mentioned you in a comment", "reply": "Replied to you", "reminder": "Reminder"][row.kind] ?? "Automation"
-            Line(icon: nil, symbol: "tray", title: row.pageTitle, more: row.snippet.isEmpty ? what : "\(what): \(row.snippet)", at: row.at, marked: row.unread) { app.open(id: row.pageId, title: row.pageTitle) }.plain()
+            Line(icon: nil, symbol: "tray", title: row.pageTitle, more: row.snippet.isEmpty ? what : "\(what): \(row.snippet)", at: row.at, marked: row.unread) { app.open(row) }.plain()
         }
     }
 

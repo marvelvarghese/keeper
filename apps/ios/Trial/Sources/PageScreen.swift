@@ -11,6 +11,7 @@ private let kinds: [(name: String, kind: String, level: Int)] = [
 struct PageScreen: View {
     let model: EditorModel
     let title: String
+    let comments: Comments
     let onMenu: () -> Void
     /// How far down the reader is.
     let onScroll: (Double) -> Void
@@ -41,14 +42,21 @@ struct PageScreen: View {
             HStack(spacing: 4) {
                 IconButton(symbol: "line.3.horizontal", name: "Menu", act: onMenu)
                 Text(title).font(.headline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                Text(model.saved.rawValue).font(.footnote).foregroundStyle(Ink.quiet).padding(.trailing, 14)
+                Text(model.saved.rawValue).font(.footnote).foregroundStyle(Ink.quiet)
+                IconButton(symbol: "text.bubble", name: comments.open == 0 ? "Comments" : "Comments, \(comments.open) open") { say(on: nil) }
+                    .overlay(alignment: .topTrailing) { if comments.open > 0 { Circle().fill(Ink.mark).frame(width: 9, height: 9).padding(9).allowsHitTesting(false).accessibilityHidden(true) } }
             }
-            .padding(.leading, 6).frame(height: 52).background(Ink.paper)
+            .padding(.horizontal, 6).frame(height: 52).background(Ink.paper)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let writing = model.writing, model.saved != .readOnly { Tools(model: model, at: writing) }
+            if let writing = model.writing, model.saved != .readOnly { Tools(model: model, at: writing) { say(on: writing.block) } }
         }
         .background(Ink.paper)
+    }
+
+    private func say(on block: String?) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        comments.show(on: block)
     }
 
     private struct Down: PreferenceKey {
@@ -176,6 +184,7 @@ private struct Other: View {
 private struct Tools: View {
     let model: EditorModel
     let at: Writing
+    let onComment: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
@@ -187,6 +196,7 @@ private struct Tools: View {
                         }
                     } label: { Image(systemName: "textformat").frame(width: 46, height: 46) }
                     .accessibilityLabel("Kind of block")
+                    tool("text.bubble", "Comment on this", onComment)
                     style("bold", "Bold", "bold")
                     style("italic", "Italic", "italic")
                     style("underline", "Underline", "underline")

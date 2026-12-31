@@ -11,6 +11,9 @@ import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
 import keeper.frame.Talk
+import keeper.frame.Comment
+import keeper.frame.Discussion
+import keeper.frame.Person
 import keeper.frame.Verdict
 import keeper.frame.noticeText
 import kotlinx.coroutines.delay
@@ -24,7 +27,7 @@ data class PageRow(val id: String, val title: String, val icon: String?, val upd
 
 data class MeetingRow(val id: String, val pageId: String, val title: String, val state: String, val at: Instant, val notes: Boolean)
 
-data class InboxRow(val id: String, val pageId: String, val pageTitle: String, val kind: String, val snippet: String, val at: Instant, val unread: Boolean)
+data class InboxRow(val id: String, val pageId: String, val pageTitle: String, val kind: String, val snippet: String, val at: Instant, val unread: Boolean, /** It is said in a comment. */ val comment: Boolean = false)
 
 data class Hit(val page: PageRow, val snippet: String)
 
@@ -68,6 +71,12 @@ interface Source {
     suspend fun meeting(id: String): MeetingRow
     /** Has the notes written into the meeting's page. */
     suspend fun writeNotes(meeting: String)
+    suspend fun comments(page: String): List<Discussion>
+    /** On a block, or in the discussion `answers`. */
+    suspend fun comment(page: String, block: String, words: String, answers: String?)
+    suspend fun resolve(page: String, discussion: String, on: Boolean)
+    suspend fun people(): List<Person>
+    suspend fun readInbox(id: String)
 }
 
 /** Invented pages, to try the app without an account. What is written stays until the app closes. */
@@ -127,8 +136,34 @@ class Sample(context: Context) : Source {
         met = met.map { if (it.id == meeting) it.copy(notes = true) else it }
     }
 
+    private val ada = Person("usr_" + "a".repeat(32), "Ada Example")
+    private val grace = Person("usr_" + "b".repeat(32), "Grace Example")
+    private val said = mutableMapOf(
+        "onboarding" to listOf(Discussion("c1", "first", false, listOf(Comment("c1", grace.id, "@[${ada.id}] can you look at the second step?", now.minus(40, ChronoUnit.MINUTES))))),
+    )
+
+    override suspend fun people() = listOf(ada, grace)
+    override suspend fun comments(page: String) = said[page].orEmpty()
+
+    override suspend fun comment(page: String, block: String, words: String, answers: String?) {
+        val made = Comment(UUID.randomUUID().toString(), ada.id, words, Instant.now())
+        val all = said[page].orEmpty()
+        said[page] = if (answers == null) all + Discussion(made.id, block, false, listOf(made))
+        else all.map { if (it.id == answers) it.copy(comments = it.comments + made, count = it.count + 1) else it }
+    }
+
+    override suspend fun resolve(page: String, discussion: String, on: Boolean) {
+        said[page] = said[page].orEmpty().map { if (it.id == discussion) it.copy(resolved = on) else it }
+    }
+
+    private val read = mutableSetOf<String>()
+
+    override suspend fun readInbox(id: String) {
+        read += id
+    }
+
     override suspend fun inbox() = listOf(
-        InboxRow("i1", "onboarding", "Onboarding plan", "mention", "Can you look at the second step?", now.minus(40, ChronoUnit.MINUTES), true),
+        InboxRow("i1", "onboarding", "Onboarding plan", "mention", "Can you look at the second step?", now.minus(40, ChronoUnit.MINUTES), "i1" !in read, true),
         InboxRow("i2", "budget", "Budget, second draft", "reply", "Changed, thank you.", now.minus(30, ChronoUnit.HOURS), false),
     )
 

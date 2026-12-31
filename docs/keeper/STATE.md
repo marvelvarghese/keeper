@@ -635,3 +635,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   native apps, in the crate they share. Next: KZ-13, recording on both.
 - 2027-01-01, Claude Code. keeper-phones KZ-13: recording a meeting in both
   native apps. Next: comments and share.
+- 2027-01-01, Claude Code. keeper-phones KZ-14: comments in both native apps,
+  and the inbox marks what was opened. Next: share, databases, settings.

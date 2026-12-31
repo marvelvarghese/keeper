@@ -62,8 +62,8 @@ is the page's body only.
   both apps share.
 - KZ-13: Recording a meeting on both: the notice, the workspace's rules, the
   chunks kept until they are sent, Stop and the notes.
-- Next, not cut yet: the copy on the phone, comments and share, databases,
-  settings.
+- KZ-14: Comments on both: read, answered, resolved, and opened from the inbox.
+- Next, not cut yet: share, databases, settings, the copy on the phone.
 
 ## Sequencing note
 

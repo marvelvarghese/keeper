@@ -13,6 +13,9 @@ import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
 import keeper.frame.Talk
+import keeper.frame.Comment
+import keeper.frame.Discussion
+import keeper.frame.Person
 import keeper.frame.Verdict
 import keeper.frame.noticeText
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +87,29 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
         send("POST", "$org/meetings/$meeting/enhance", JSONObject().put("day", LocalDate.now().toString()).toString().toByteArray(), "application/json", wait = 180_000)
     }
 
+    override suspend fun comments(page: String) = call("GET", "$org/pages/$page/comments?state=all").getJSONArray("threads").rows { one ->
+        Discussion(
+            one.getString("id"), one.getString("blockId"), one.text("resolvedAt") != null,
+            one.getJSONArray("comments").rows { Comment(it.getString("id"), it.getString("author"), it.getString("body"), Instant.parse(it.getString("createdAt")), it.optBoolean("deleted"), it.optString("authorType") == "agent") },
+            one.getInt("commentCount"),
+        )
+    }
+
+    override suspend fun comment(page: String, block: String, words: String, answers: String?) {
+        call("POST", "$org/pages/$page/comments", JSONObject().put("blockId", block).put("body", words).apply { if (answers != null) put("threadId", answers) })
+    }
+
+    override suspend fun resolve(page: String, discussion: String, on: Boolean) {
+        call("PATCH", "$org/pages/$page/comments/$discussion", JSONObject().put("resolved", on))
+    }
+
+    override suspend fun people() = call("GET", "$org/members").getJSONArray("members").rows { it }.filter { it.optString("subjectType") == "user" }
+        .map { Person(it.getString("subjectId"), it.text("displayName") ?: it.text("email") ?: "Someone") }
+
+    override suspend fun readInbox(id: String) {
+        call("PATCH", "$org/inbox/$id", JSONObject().put("read", true))
+    }
+
     private fun meetingOf(from: JSONObject) = MeetingRow(
         from.getString("id"), from.getString("pageId"), titled(from.text("title")), from.getString("state"), Instant.parse(from.text("startedAt") ?: from.getString("createdAt")), from.text("notesAt") != null,
     )
@@ -91,7 +117,7 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     private fun verdictOf(check: JSONObject) = check.optJSONObject("rule")?.let { Verdict(it.getString("ruleId"), it.getString("action"), it.text("message"), it.getString("version")) }
 
     override suspend fun inbox() = call("GET", "$org/inbox?filter=all").getJSONArray("items").rows {
-        InboxRow(it.getString("id"), it.getString("pageId"), titled(it.text("pageTitle")), it.getString("kind"), it.optString("snippet"), Instant.parse(it.getString("createdAt")), it.text("readAt") == null)
+        InboxRow(it.getString("id"), it.getString("pageId"), titled(it.text("pageTitle")), it.getString("kind"), it.optString("snippet"), Instant.parse(it.getString("createdAt")), it.text("readAt") == null, it.text("commentId") != null)
     }
 
     override suspend fun search(words: String) = call("GET", "$org/search?q=${URLEncoder.encode(words, "UTF-8")}").getJSONArray("results").rows {

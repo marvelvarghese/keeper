@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-14
+spec:
+  goal: "A page's comments are read, answered, resolved and begun in both phone apps, and opened from the inbox."
+  affects:
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-14.TaskContract.yaml"
+  doneWhen:
+    - "open and resolved discussions stand in the order of their blocks, with people's names read in them"
+    - "a comment goes on the block the caret is in, or answers a discussion, and names people after an @"
+    - "words that were not taken stay in the box"
+    - "an inbox row is marked as read when it is opened, and one from a comment opens the comments"
+  gates: []
