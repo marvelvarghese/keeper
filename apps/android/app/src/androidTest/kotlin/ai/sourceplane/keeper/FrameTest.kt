@@ -5,7 +5,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -151,7 +153,7 @@ class FrameTest {
         shown("Ask your notes")
         rule.onNodeWithText("Ask your notes").performClick()
         rule.onNodeWithContentDescription("Ask your notes").performTextInput("Where is the reading list?")
-        rule.onNodeWithText("Ask").performClick()
+        rule.onNode(hasText("Ask") and hasClickAction()).performClick()
         shown("Where is the reading list?")
         rule.waitUntil(20_000) { app.asking.talks.lastOrNull()?.going == Going.Done }
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("source-1").fetchSemanticsNodes().isNotEmpty() }
@@ -172,7 +174,7 @@ class FrameTest {
         shown("Ask about this page")
         rule.onNodeWithText("Ask about this page").performClick()
         rule.onNodeWithContentDescription("Ask about this page").performTextInput("What is open?")
-        rule.onNodeWithText("Ask").performClick()
+        rule.onNode(hasText("Ask") and hasClickAction()).performClick()
         shown("About Onboarding plan")
         rule.waitUntil(20_000) { app.asking.talks.lastOrNull()?.going == Going.Done }
         assertEquals(listOf("onboarding"), app.asking.talks.last().found.map { it.pageId })
