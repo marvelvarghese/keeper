@@ -9,7 +9,8 @@ struct BlockText: UIViewRepresentable {
     let model: EditorModel
     /// The field, which can go from one block to another (EditorModel.trade).
     let id: String
-    let code: Bool
+    /// Only so that SwiftUI sees that there is something to draw: what is drawn is asked of the model then.
+    let block: Block
     let font: UIFont
     let name: String
 
@@ -38,7 +39,7 @@ struct BlockText: UIViewRepresentable {
         coordinator.font = font
         view.isEditable = model.saved != .readOnly
         view.accessibilityLabel = name
-        view.write(code: code)
+        view.write(code: block.kind == "codeBlock")
         coordinator.draw(view)
         if let asked = model.caret, asked.block == coordinator.block { coordinator.place(view, asked) }
     }
