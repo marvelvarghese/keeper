@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
-| KZ3 — the editor trial | KZ-5 and KZ-6 landed; the screens next | #285, KZ-6's |
+| KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
 | KZ4 — the native apps | not started | |
 
 ## KZ-2 as built
@@ -111,4 +111,6 @@ the code departed from `design.md`.
   line, on both phones.
 - SwiftUI can draw a field in the middle of a key press. A field whose words
   are not the last ones it told of is left alone, or a fast typist loses letters.
+  It can also draw one again with an older block: what is drawn is read from the
+  editor at that moment, or the first letter after Return is lost.
 - **Not tried yet:** a real iPhone, and Malayalam, Hindi and Japanese keyboards.

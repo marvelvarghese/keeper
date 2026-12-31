@@ -88,7 +88,6 @@ struct BlockText: UIViewRepresentable {
             guard view.markedTextRange == nil, view.text == told else { return }
             // Read now: SwiftUI can draw this field again with the block it was given before the last letter.
             guard let id = block?.id, let block = model.editor.blocks.first(where: { $0.id == id }) else { return }
-            Trace.add("draw \(id.suffix(3)) [\(told)] [\(block.words)]")
             let same = told == block.words
             if same, let drawn, drawn.font == font, drawn.spans == block.spans || (plain(drawn.spans) && plain(block.spans)) {
                 self.drawn = (block.spans, font)
@@ -121,7 +120,6 @@ struct BlockText: UIViewRepresentable {
             let take = { [weak self, weak view] in
                 DispatchQueue.main.async {
                     guard let self, let view, view.window != nil, self.model.caret == asked else { return }
-                    Trace.add("take \(asked.block.suffix(3)) \(asked.at)")
                     self.model.took(asked)
                     view.becomeFirstResponder()
                     view.selectedRange = NSRange(location: min(asked.at, view.textStorage.length), length: 0)
@@ -131,7 +129,6 @@ struct BlockText: UIViewRepresentable {
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            Trace.add("key \(block?.id.suffix(3) ?? "") [\(text)] \(range.location)")
             if let block, model.typedAhead(from: block.id, text) { return false }
             // A line ends in the document, not in this field.
             guard text.contains("\n"), let block, block.kind != "codeBlock" else { return true }
@@ -143,7 +140,6 @@ struct BlockText: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) {
             guard !drawing, let block else { return }
             told = view.text
-            Trace.add("did \(block.id.suffix(3)) [\(told)]")
             model.editor.typed(block.id, view.text, at: view.selectedRange.location + view.selectedRange.length)
         }
 
@@ -242,11 +238,4 @@ private func picture(of label: String, _ font: UIFont) -> UIImage {
         UIBezierPath(roundedRect: CGRect(origin: .zero, size: box), cornerRadius: 5).fill()
         words.draw(at: CGPoint(x: 4, y: 0))
     }
-}
-
-/// TEMPORARY, to find a lost letter.
-enum Trace {
-    static let on = ProcessInfo.processInfo.arguments.contains("-trace")
-    nonisolated(unsafe) static var lines: [String] = []
-    static func add(_ line: String) { if on { lines.append("\(Int(ProcessInfo.processInfo.systemUptime * 1000) % 100_000) \(line)") } }
 }

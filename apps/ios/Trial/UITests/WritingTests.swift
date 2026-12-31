@@ -6,7 +6,6 @@ final class WritingTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
-        app.launchArguments = ["-trace"]
         app.launch()
         app.buttons["Open the sample page"].tap()
         XCTAssertTrue(field("title").waitForExistence(timeout: 20))
@@ -30,7 +29,7 @@ final class WritingTests: XCTestCase {
 
     /// The fields on the screen, for a failure to say what it found.
     private func seen() -> String {
-        app.textViews.allElementsBoundByIndex.map { "\($0.label) [\($0.value as? String ?? "")]" }.joined(separator: " ").prefix(200) + " TRACE " + app.staticTexts["trace"].label.components(separatedBy: " / ").filter { !$0.contains("draw") || $0.contains("[]") || $0.contains("W") }.prefix(80).joined(separator: " / ")
+        app.textViews.allElementsBoundByIndex.map { "\($0.label) [\($0.value as? String ?? "")]" }.joined(separator: " ")
     }
 
     private func wait(_ what: String, _ until: () -> Bool) {
@@ -60,8 +59,9 @@ final class WritingTests: XCTestCase {
     /// Without a rest between Return and the next letter.
     func testTypingOnAfterReturnLosesNothing() {
         caret(in: "title")
-        app.typeText("\nWho it is for\nAnd why")
-        wait("both lines have their words") { written("Who it is for").exists && written("And why").exists }
+        let lines = ["Who it is for", "And why", "What comes before", "Then the export", "Who answers them", "When it is done"]
+        app.typeText(lines.map { "\n" + $0 }.joined())
+        wait("each line has its words") { lines.allSatisfy { written($0).exists } }
         XCTAssertEqual(words("title"), "Onboarding, third version")
     }
 
