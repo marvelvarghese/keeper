@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,8 +94,10 @@ private val KINDS = listOf(
 private data class Writing(val block: String, val from: Int, val until: Int)
 
 @Composable
-fun PageScreen(model: EditorModel, title: String, onBack: () -> Unit) {
+fun PageScreen(model: EditorModel, title: String, onMenu: () -> Unit) {
     var writing by remember { mutableStateOf<Writing?>(null) }
+    LaunchedEffect(writing != null) { model.caretIn = writing != null }
+    DisposableEffect(Unit) { onDispose { model.caretIn = false } }
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
     // A new line made below the last one on the screen is brought into view, or it could not take the caret.
@@ -104,7 +108,7 @@ fun PageScreen(model: EditorModel, title: String, onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onBack) { Text("Back") }
+            IconButton(R.drawable.ic_menu, "Menu", onMenu)
             Text(title, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1, fontWeight = FontWeight.SemiBold)
             Text(
                 when (model.saved) {
@@ -119,7 +123,7 @@ fun PageScreen(model: EditorModel, title: String, onBack: () -> Unit) {
                 fontSize = 14.sp,
             )
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(bottom = 120.dp)) {
             items(model.blocks, key = { it.id }) { block ->
                 BlockRow(model, block, numberOf(model.blocks, block), onWriting = { writing = it }, onLeft = { if (writing?.block == block.id) writing = null })
             }
@@ -227,9 +231,9 @@ private fun Field(model: EditorModel, block: Block, style: TextStyle, onWriting:
 private fun styleOf(kind: String, level: Int): TextStyle {
     val ink = MaterialTheme.colorScheme.onBackground
     return when {
-        kind == "heading" && level == 1 -> TextStyle(ink, 28.sp, FontWeight.Bold, lineHeight = 34.sp)
-        kind == "heading" && level == 2 -> TextStyle(ink, 23.sp, FontWeight.Bold, lineHeight = 29.sp)
-        kind == "heading" -> TextStyle(ink, 19.sp, FontWeight.Bold, lineHeight = 25.sp)
+        kind == "heading" && level == 1 -> Titles.large.copy(ink)
+        kind == "heading" && level == 2 -> Titles.medium.copy(ink)
+        kind == "heading" -> Titles.small.copy(ink)
         kind == "codeBlock" -> TextStyle(ink, 15.sp, fontFamily = FontFamily.Monospace, lineHeight = 22.sp)
         else -> TextStyle(ink, 17.sp, lineHeight = 26.sp)
     }

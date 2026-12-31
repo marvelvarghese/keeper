@@ -1,0 +1,137 @@
+package ai.sourceplane.keeper
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import keeper.document.DocException
+import keeper.frame.Place
+import keeper.frame.noteOf
+import kotlinx.coroutines.launch
+
+enum class Screen(val title: String, val place: Place?) {
+    Home("Home", Place.Home), Meetings("Meetings", Place.Meetings), Ask("Ask", Place.Ask), Pages("All pages", null), Inbox("Inbox", null)
+}
+
+/** A list from the source: the last one stays while a new one is on its way, or when it does not come. */
+class Shelf<T>(private val read: suspend () -> List<T>) {
+    var rows by mutableStateOf<List<T>?>(null)
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun load() {
+        try {
+            rows = read()
+            problem = null
+        } catch (error: Exception) {
+            problem = said(error)
+        }
+    }
+}
+
+/** Says what went wrong, or passes on what is not the network's or the server's doing. */
+fun said(error: Exception): String = when {
+    error is ApiError && error.code == "sign_in_paused" -> "Too many tries. Wait an hour and try again."
+    error is ApiError && error.message?.isNotBlank() == true -> error.message!!
+    error is ApiError -> "The server said no (${error.status})."
+    error is java.io.IOException -> "No connection. Check the internet and try again."
+    error is DocException || error is org.json.JSONException -> "This could not be read."
+    else -> throw error
+}
+
+class OpenPage(val row: PageRow, val model: EditorModel, val under: OpenPage?)
+
+/** A line at the foot for a moment, with one thing to press. */
+class Notice(val words: String, val button: String? = null, val act: () -> Unit = {})
+
+class AppModel(val source: Source) : ViewModel() {
+    var screen by mutableStateOf(Screen.Home)
+        private set
+    var page by mutableStateOf<OpenPage?>(null)
+        private set
+    var writing by mutableStateOf(false)
+    var notice by mutableStateOf<Notice?>(null)
+    val library = Shelf { source.library() }
+    val favorites = Shelf { source.favorites() }
+    val meetings = Shelf { source.meetings() }
+    val inbox = Shelf { source.inbox() }
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        for (shelf in listOf(library, favorites, meetings, inbox)) viewModelScope.launch { shelf.load() }
+    }
+
+    fun go(to: Screen) {
+        page = null
+        screen = to
+        refresh()
+    }
+
+    /** `inside`: from a page, which Back returns to. */
+    fun open(row: PageRow) = attempt {
+        if (row.kind == "database") {
+            notice = Notice("Databases open on the web for now")
+            return@attempt
+        }
+        page = OpenPage(row, source.open(row), null)
+    }
+
+    fun openById(id: String, title: String) = open(library.rows?.firstOrNull { it.id == id } ?: PageRow(id, title, null, java.time.Instant.now()))
+
+    fun back(): Boolean {
+        val now = page ?: return false
+        page = now.under
+        refresh()
+        return true
+    }
+
+    fun newPage() = attempt {
+        val made = source.create("", "")
+        library.load()
+        page = OpenPage(made, source.open(made), null)
+    }
+
+    /** What was written in the box, as a page of its own. */
+    fun save(text: String) {
+        writing = false
+        if (text.isBlank()) return
+        val (title, words) = noteOf(text)
+        attempt {
+            val made = source.create(title, words)
+            library.load()
+            notice = Notice("Saved as a new page", "Open") { open(made) }
+        }
+    }
+
+    fun favorite(row: PageRow, on: Boolean) = attempt {
+        favorites.rows = favorites.rows.orEmpty().filter { it.id != row.id } + if (on) listOf(row) else emptyList()
+        source.favorite(row.id, on)
+        favorites.load()
+    }
+
+    fun trash(row: PageRow) = attempt {
+        source.trash(row.id)
+        library.rows = library.rows?.filter { it.id != row.id }
+        favorites.load()
+        notice = Notice("Moved to the trash", "Undo") {
+            attempt {
+                source.restore(row.id)
+                library.load()
+            }
+        }
+    }
+
+    private fun attempt(work: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (error: Exception) {
+                notice = Notice(said(error))
+            }
+        }
+    }
+}

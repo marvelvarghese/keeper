@@ -49,8 +49,16 @@ text, save. It decides everything after it.
 
 ## KZ4 — the native apps
 
-The order in `design.md` part 2, a task per screen group, planned when KZ3 has
-answered.
+The order in `design.md` part 2, a task per screen group. The frame does not
+wait for KZ3's answer: if the editor has to be the website's in a web view, that
+is the page's body only.
+
+**Tasks**
+- KZ-9: Android: the side menu, the one button, Home, All pages, Meetings,
+  Inbox, search and a new note, around KZ-7's editor.
+- KZ-10: The iPhone: the same.
+- Next, not cut yet: the copy on the phone, comments and share, recording, Ask,
+  databases, settings.
 
 ## Sequencing note
 

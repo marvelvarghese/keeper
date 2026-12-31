@@ -20,7 +20,7 @@ const val SCHEMA_VERSION = 9
 enum class Saved { Here, Saving, Yes, Offline, ReadOnly }
 
 /** Where a page goes when it changes; none for the sample, which stays on the phone. */
-class Home(val api: KeeperApi, val org: String, val page: String)
+class Home(val api: KeeperApi, val page: String)
 
 class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
     val editor = Editor(doc)
@@ -37,6 +37,9 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
         private set
     var saved by mutableStateOf(if (!editor.writable) Saved.ReadOnly else if (home == null) Saved.Here else Saved.Yes)
         private set
+
+    /** The person is writing in it: the frame keeps out of the way. */
+    var caretIn by mutableStateOf(false)
 
     /** What the server is known to have. */
     private var sent = editor.stateVector()
@@ -88,7 +91,7 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
             val edits = editor.edits
             saved = Saved.Saving
             val answer = try {
-                home!!.api.save(home.org, home.page, editor.changesSince(sent), now, SCHEMA_VERSION)
+                home!!.api.save(home.page, editor.changesSince(sent), now, SCHEMA_VERSION)
             } catch (error: Exception) {
                 if (error is ApiError && error.status < 500) {
                     saved = if (error.code == "schema_too_new" || error.status == 403) Saved.ReadOnly else Saved.Offline
