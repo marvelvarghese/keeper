@@ -7,10 +7,13 @@ import PackageDescription
 let package = Package(
     name: "KeeperDocument",
     platforms: [.iOS(.v17), .macOS(.v14)],
-    products: [.library(name: "KeeperDocument", targets: ["KeeperDocument"])],
+    products: [.library(name: "KeeperDocument", targets: ["KeeperDocument", "KeeperEditor"])],
     targets: [
         .binaryTarget(name: "KeeperDocumentFFI", path: "KeeperDocumentFFI.xcframework"),
         .target(name: "KeeperDocument", dependencies: ["KeeperDocumentFFI"]),
+        // What a text field says, turned into edits: no UIKit in it.
+        .target(name: "KeeperEditor", dependencies: ["KeeperDocument"]),
         .testTarget(name: "KeeperDocumentTests", dependencies: ["KeeperDocument"]),
+        .testTarget(name: "KeeperEditorTests", dependencies: ["KeeperEditor"]),
     ]
 )

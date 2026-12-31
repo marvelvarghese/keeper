@@ -1,0 +1,53 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		4B4545504552000000000009 = {isa = PBXBuildFile; fileRef = 4B4545504552000000000008; };
+		4B454550455200000000000C = {isa = PBXBuildFile; productRef = 4B454550455200000000000B; };
+		4B454550455200000000001F = {isa = PBXContainerItemProxy; containerPortal = 4B4545504552000000000001; proxyType = 1; remoteGlobalIDString = 4B454550455200000000000D; remoteInfo = KeeperTrial; };
+		4B4545504552000000000008 = {isa = PBXFileReference; lastKnownFileType = text.json; name = documents.json; path = "../../../native/keeper-doc/fixtures/documents.json"; sourceTree = SOURCE_ROOT; };
+		4B4545504552000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KeeperTrial.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4B4545504552000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KeeperTrialUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4B4545504552000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
+		4B4545504552000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+		4B4545504552000000000010 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (4B454550455200000000000C, ); runOnlyForDeploymentPostprocessing = 0; };
+		4B4545504552000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		4B4545504552000000000011 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (4B4545504552000000000009, ); runOnlyForDeploymentPostprocessing = 0; };
+		4B4545504552000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		4B454550455200000000000F = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		4B4545504552000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		4B4545504552000000000002 = {isa = PBXGroup; children = (4B4545504552000000000003, 4B4545504552000000000004, 4B4545504552000000000008, 4B4545504552000000000005, ); sourceTree = "<group>"; };
+		4B4545504552000000000005 = {isa = PBXGroup; children = (4B4545504552000000000006, 4B4545504552000000000007, ); name = Products; sourceTree = "<group>"; };
+		4B454550455200000000000D = {
+			isa = PBXNativeTarget; name = KeeperTrial; productName = KeeperTrial; productReference = 4B4545504552000000000006; productType = "com.apple.product-type.application";
+			buildConfigurationList = 4B4545504552000000000016; buildPhases = (4B454550455200000000000F, 4B4545504552000000000010, 4B4545504552000000000011, ); buildRules = (); dependencies = ();
+			fileSystemSynchronizedGroups = (4B4545504552000000000003, ); packageProductDependencies = (4B454550455200000000000B, );
+		};
+		4B454550455200000000000E = {
+			isa = PBXNativeTarget; name = KeeperTrialUITests; productName = KeeperTrialUITests; productReference = 4B4545504552000000000007; productType = "com.apple.product-type.bundle.ui-testing";
+			buildConfigurationList = 4B4545504552000000000017; buildPhases = (4B4545504552000000000012, 4B4545504552000000000013, 4B4545504552000000000014, ); buildRules = (); dependencies = (4B454550455200000000001E, );
+			fileSystemSynchronizedGroups = (4B4545504552000000000004, );
+		};
+		4B454550455200000000001E = {isa = PBXTargetDependency; target = 4B454550455200000000000D; targetProxy = 4B454550455200000000001F; };
+		4B4545504552000000000001 = {
+			isa = PBXProject; mainGroup = 4B4545504552000000000002; productRefGroup = 4B4545504552000000000005; buildConfigurationList = 4B4545504552000000000015;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1640; TargetAttributes = {4B454550455200000000000E = {TestTargetID = 4B454550455200000000000D; }; }; };
+			developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77;
+			packageReferences = (4B454550455200000000000A, ); projectDirPath = ""; projectRoot = ""; targets = (4B454550455200000000000D, 4B454550455200000000000E, );
+		};
+		4B454550455200000000000A = {isa = XCLocalSwiftPackageReference; relativePath = ../KeeperDocument; };
+		4B454550455200000000000B = {isa = XCSwiftPackageProductDependency; productName = KeeperDocument; };
+		4B4545504552000000000018 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1"; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 0.1; CURRENT_PROJECT_VERSION = 1; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+		4B4545504552000000000019 = {isa = XCBuildConfiguration; name = Release; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1"; CODE_SIGN_STYLE = Automatic; MARKETING_VERSION = 0.1; CURRENT_PROJECT_VERSION = 1; ENABLE_USER_SCRIPT_SANDBOXING = YES; GENERATE_INFOPLIST_FILE = YES; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; }; };
+		4B454550455200000000001A = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = ai.sourceplane.keeper.trial; PRODUCT_NAME = "$(TARGET_NAME)"; INFOPLIST_KEY_CFBundleDisplayName = "Keeper trial"; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", ); }; };
+		4B454550455200000000001B = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = ai.sourceplane.keeper.trial; PRODUCT_NAME = "$(TARGET_NAME)"; INFOPLIST_KEY_CFBundleDisplayName = "Keeper trial"; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", ); }; };
+		4B454550455200000000001C = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = ai.sourceplane.keeper.trial.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = KeeperTrial; }; };
+		4B454550455200000000001D = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = ai.sourceplane.keeper.trial.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = KeeperTrial; }; };
+		4B4545504552000000000015 = {isa = XCConfigurationList; buildConfigurations = (4B4545504552000000000018, 4B4545504552000000000019, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		4B4545504552000000000016 = {isa = XCConfigurationList; buildConfigurations = (4B454550455200000000001A, 4B454550455200000000001B, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		4B4545504552000000000017 = {isa = XCConfigurationList; buildConfigurations = (4B454550455200000000001C, 4B454550455200000000001D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = 4B4545504552000000000001;
+}
