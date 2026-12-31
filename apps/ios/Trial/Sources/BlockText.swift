@@ -21,6 +21,8 @@ struct BlockText: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // What the phone guesses comes next stands in the text before it is accepted: it must never reach the page.
+        view.inlinePredictionType = .no
         if block.kind == "codeBlock" {
             view.autocorrectionType = .no
             view.autocapitalizationType = .none

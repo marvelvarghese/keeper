@@ -116,4 +116,4 @@ jobs:
           phones = [(runtime, one["udid"]) for runtime in every if "iOS" in runtime for one in every[runtime] if one["name"].startswith("iPhone")]
           print(max(phones)[1])')
           xcodebuild test -project KeeperTrial.xcodeproj -scheme KeeperTrial -destination "id=$phone" -derivedDataPath DerivedData \
-            | grep --line-buffered -E "Test Case|error:|Executed|\*\* |identifier: '|Keyboard|Focused"
+            | grep --line-buffered -E "Test Case|error:|Executed|\*\* "
