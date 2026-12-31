@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A plain K until there is an icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1c1b2e" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#faefa6" android:pathData="M36,28h10v22l20,-22h13l-21,23l23,29h-13l-17,-22l-5,5v17h-10z" />
+</vector>
