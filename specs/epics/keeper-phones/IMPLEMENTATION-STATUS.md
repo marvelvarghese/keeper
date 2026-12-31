@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
-| KZ2 — reading and lists on the web | KZ-3 landed; KZ-4 next | KZ-3's |
+| KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, KZ-4's |
 | KZ3 — the editor trial | not started | |
 | KZ4 — the native apps | not started | |
 
@@ -44,3 +44,15 @@ the code departed from `design.md`.
   public site of a page.
 - A test reads `globals.css` for colours written the wrong way
   (`rgb(var(--foreground))`, which is no colour at all).
+
+## KZ-4 as built
+
+- All pages under 768px is a list (`components/library/phone-list.tsx`) by the
+  day of the last edit; wide screens keep the table. `components/phone/
+  swipe-row.tsx` slides a row aside for Favorite and Trash; Trash has Undo.
+- The two buttons are in the page all the time, so a screen reader and the
+  keyboard reach them without a swipe. **Select** shows checkboxes, for
+  several pages at once.
+- A slide to the right from rest is the page's: the side menu.
+- **Departure:** Home keeps its rows without a swipe. A page there is one just
+  opened, and its star and its trash are one tap further, on the page.

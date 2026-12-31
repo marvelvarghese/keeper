@@ -462,6 +462,13 @@
       transition: none;
     }
   }
+  /* A row's buttons (KZ-4) lie under it, and show only once it moves. */
+  .swipe-actions {
+    opacity: 0;
+  }
+  .swipe-actions[data-shown] {
+    opacity: 1;
+  }
   .phone-float {
     box-shadow:
       0 0 0 1px var(--border),
