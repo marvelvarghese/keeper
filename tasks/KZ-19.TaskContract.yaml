@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-19
+spec:
+  goal: "A recording's sound is on the phone until the server has it, also when the app is closed meanwhile."
+  affects:
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-19.TaskContract.yaml"
+  doneWhen:
+    - "each chunk is written to the phone before it is sent, and gone once the server has answered"
+    - "the next start sends what is left, in its order, and then the end of the recording"
+    - "sound that the server refuses is not kept"
+  gates: []

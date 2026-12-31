@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import KeeperDocument
 
 // What stays on the phone, to read and write without a connection
 // (keeper-phones KZ-18, by the rules of keeper-offline). No UIKit in it.
@@ -57,7 +58,7 @@ public struct Refused: Identifiable, Equatable {
 
 /// One person's workspace, in the folder `home`. For one thread at a time.
 public final class Kept {
-    private let answers: URL, waiting: URL, pages: URL, refusals: URL
+    private let answers: URL, waiting: URL, pages: URL, refusals: URL, sound: URL
     private var written: [(number: Int, op: Op)] = []
     private var over = false
     private let files = FileManager.default
@@ -67,6 +68,7 @@ public final class Kept {
         waiting = home.appending(path: "waiting")
         pages = home.appending(path: "pages")
         refusals = home.appending(path: "refused")
+        sound = home.appending(path: "sound")
         written = names(waiting).compactMap { Int($0) }.sorted().compactMap { number in
             read(waiting.appending(path: "\(number)")).flatMap(op).map { (number, $0) }
         }
@@ -141,6 +143,34 @@ public final class Kept {
     }
 
     public func forget(_ one: Refused) { try? files.removeItem(at: refusals.appending(path: one.id)) }
+
+    // Sound that is not with the server yet, by meeting: its folder is there
+    // from the first moment until the server knows that the recording is over.
+
+    public func listen(to meeting: String) { put(sound.appending(path: name(meeting)).appending(path: "about"), Data(meeting.utf8)) }
+
+    /// Its length is in its name, so that neither is there without the other.
+    public func keep(_ chunk: Chunk, of meeting: String) { put(sound.appending(path: name(meeting)).appending(path: "\(chunk.seq)-\(chunk.durationMs)"), chunk.bytes) }
+
+    public func meetings() -> [String] { names(sound).compactMap { read(sound.appending(path: $0).appending(path: "about")) } }
+
+    /// What is left of a meeting, in the order it was said.
+    public func chunks(of meeting: String) -> [UInt32] { parts(meeting).map(\.seq).sorted() }
+
+    public func chunk(_ seq: UInt32, of meeting: String) -> Chunk? {
+        parts(meeting).first { $0.seq == seq }.flatMap { one in (try? Data(contentsOf: one.file)).map { Chunk(seq: seq, durationMs: one.length, bytes: $0) } }
+    }
+
+    public func drop(_ seq: UInt32, of meeting: String) { for one in parts(meeting) where one.seq == seq { try? files.removeItem(at: one.file) } }
+    public func silence(_ meeting: String) { try? files.removeItem(at: sound.appending(path: name(meeting))) }
+
+    private func parts(_ meeting: String) -> [(seq: UInt32, length: UInt32, file: URL)] {
+        let folder = sound.appending(path: name(meeting))
+        return names(folder).compactMap { one in
+            let numbers = one.split(separator: "-").compactMap { UInt32($0) }
+            return numbers.count == 2 ? (numbers[0], numbers[1], folder.appending(path: one)) : nil
+        }
+    }
 
     /// The person signed out: nothing is written here any more, by whoever is still busy.
     public func end() { over = true }

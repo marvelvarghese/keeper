@@ -281,7 +281,19 @@ the code departed from `design.md`.
   the iPhone in the Keychain. Neither goes into a backup. When the server ends
   it, the app asks to sign in and keeps what is here. Signing out, or someone
   else signing in, empties it.
-- **Not there:** recording without a connection (its chunks still wait in
-  memory), a cap by size, adding a row or commenting without a connection.
+- **Not there:** starting a recording without a connection, a cap by size,
+  adding a row or commenting without a connection.
 - **Not tested:** against a real server. The tests have one of their own, with
   real documents, that comes and goes.
+
+## KZ-19 as built
+
+- A recording's chunks are on the phone from the moment they are said until the
+  server has them, in the same folder as the rest (`Kept`). An app that is
+  closed while it records loses at most the last half minute.
+- The next start with a connection sends what is left of it, in its order, and
+  then its end, so its transcript is written.
+- What the server refuses is not kept: a recording that someone stopped, or that
+  a rule forbids, is gone from the phone at once.
+- Signing out waits for a recording, and takes the sound with it.
+- **Not tested:** against a real server, or with a phone's own microphone.

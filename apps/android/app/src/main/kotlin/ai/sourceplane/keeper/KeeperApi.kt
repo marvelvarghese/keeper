@@ -48,6 +48,7 @@ import keeper.frame.Value
 import keeper.frame.Verdict
 import keeper.frame.Who
 import keeper.frame.noticeText
+import keeper.frame.recordingEnded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
@@ -100,7 +101,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     }
 
     private fun count() {
-        waiting = kept.ops.size + kept.unsent().size
+        waiting = kept.ops.size + kept.unsent().size + kept.meetings().count { it != recorded }
     }
 
     /** Sends a code to `email`; answers the challenge it belongs to. */
@@ -199,6 +200,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
                 if (answerOf(error.status) == Answer.Refused && error.code != TOO_NEW) news += "What you wrote in “${mine.title}” was not taken. It is in Settings."
             }
         }
+        news += sendSound()
         fill()
         count()
         news
@@ -270,13 +272,65 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         return noticeText(said.optJSONObject("workspace")?.text("noticeText"), said.getJSONObject("prefs").text("noticeText"), "$web/r/$token")
     }
 
+    /** The meeting that is being recorded now: `Recording` sends its sound. */
+    @Volatile private var recorded: String? = null
+
+    override fun listening(meeting: String) {
+        recorded = meeting
+        kept.listen(meeting)
+    }
+
+    override fun keepChunk(meeting: String, chunk: Chunk) = kept.keep(meeting, chunk)
+
     override suspend fun sendChunk(meeting: String, chunk: Chunk) {
-        // The microphone alone: who spoke is told apart by the voices, from the whole of it.
-        send("PUT", "$org/meetings/$meeting/audio/${chunk.seq}?sources=1", chunk.bytes, "audio/webm", mapOf("x-audio-duration-ms" to "${chunk.durationMs}"))
+        try {
+            // The microphone alone: who spoke is told apart by the voices, from the whole of it.
+            send("PUT", "$org/meetings/$meeting/audio/${chunk.seq}?sources=1", chunk.bytes, "audio/webm", mapOf("x-audio-duration-ms" to "${chunk.durationMs}"))
+        } catch (error: ApiError) {
+            if (recordingEnded(error.code, error.detail) != null) silence(meeting) else if (answerOf(error.status) == Answer.Refused) kept.drop(meeting, chunk.seq)
+            throw error
+        }
+        kept.drop(meeting, chunk.seq)
     }
 
     override suspend fun stopMeeting(meeting: String) {
-        call("POST", "$org/meetings/$meeting/stop", JSONObject().put("day", LocalDate.now().toString()))
+        try {
+            call("POST", "$org/meetings/$meeting/stop", JSONObject().put("day", LocalDate.now().toString()))
+        } catch (error: ApiError) {
+            if (answerOf(error.status) == Answer.Refused) silence(meeting)
+            throw error
+        }
+        silence(meeting)
+    }
+
+    private fun silence(meeting: String) {
+        kept.silence(meeting)
+        if (recorded == meeting) recorded = null
+        count()
+    }
+
+    /** A recording that the app was closed in: the rest of its sound goes, then its end. Answers what to tell the person. */
+    private suspend fun sendSound(): List<String> {
+        val news = mutableListOf<String>()
+        for (meeting in kept.meetings()) if (meeting != recorded) try {
+            for (seq in kept.chunks(meeting)) kept.chunk(meeting, seq)?.let { chunk ->
+                try {
+                    sendChunk(meeting, chunk)
+                } catch (error: ApiError) {
+                    recordingEnded(error.code, error.detail)?.let { news += it }
+                    if (answerOf(error.status) != Answer.Refused) return news
+                }
+            }
+            if (meeting in kept.meetings()) {
+                stopMeeting(meeting)
+                news += "A recording from before is with the server now. It is being written out."
+            }
+        } catch (_: IOException) {
+            return news
+        } catch (error: ApiError) {
+            if (answerOf(error.status) != Answer.Refused) return news
+        }
+        return news
     }
 
     override suspend fun writeNotes(meeting: String) {

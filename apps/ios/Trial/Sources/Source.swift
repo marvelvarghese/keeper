@@ -103,6 +103,9 @@ protocol Source: AnyObject {
     func confirmRule(_ meeting: String, _ rule: Verdict) async throws -> Verdict?
     /// What to tell the people who are recorded, with a link to see and stop it.
     func recordingNotice(_ meeting: String) async throws -> String
+    /// The microphone is open for this meeting: from here its sound is kept until the server has it.
+    func listening(_ meeting: String)
+    func keepChunk(_ meeting: String, _ chunk: Chunk)
     func sendChunk(_ meeting: String, _ chunk: Chunk) async throws
     func stopMeeting(_ meeting: String) async throws
     func meeting(_ id: String) async throws -> MeetingRow
@@ -217,6 +220,8 @@ final class Sample: Source {
     }
 
     /// Nothing leaves the phone, and nothing is kept.
+    func listening(_: String) {}
+    func keepChunk(_: String, _: Chunk) {}
     func sendChunk(_: String, _: Chunk) async throws {}
 
     func stopMeeting(_ meeting: String) async throws {

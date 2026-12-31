@@ -645,3 +645,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   out in both native apps. Next: the copy on the phone.
 - 2027-01-01, Claude Code. keeper-phones KZ-18: notes without a connection and
   staying signed in, in both native apps. Next: a real phone.
+- 2027-01-01, Claude Code. keeper-phones KZ-19: a recording's sound survives the
+  app being closed, in both native apps. Next: a real phone.

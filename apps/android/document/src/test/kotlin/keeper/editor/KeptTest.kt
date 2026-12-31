@@ -2,6 +2,7 @@ package keeper.editor
 
 import java.io.File
 import java.nio.file.Files
+import keeper.document.Chunk
 import keeper.document.PageDoc
 import keeper.document.seed
 import kotlin.test.AfterTest
@@ -90,6 +91,21 @@ class KeptTest {
         )
         assertEquals(setOf("star", "lately"), fetch.toSet())
         assertEquals(setOf("old", "gone"), drop.toSet())
+    }
+
+    @Test fun soundIsThereUntilTheServerHasIt() {
+        val kept = Kept(home)
+        kept.listen("mtg_1")
+        for (seq in listOf(10u, 2u, 1u)) kept.keep("mtg_1", Chunk(seq, 30_000u + seq, byteArrayOf(seq.toByte(), 7)))
+        val again = Kept(home)
+        assertEquals(listOf("mtg_1"), again.meetings())
+        assertEquals(listOf(1u, 2u, 10u), again.chunks("mtg_1"))
+        val two = again.chunk("mtg_1", 2u)!!
+        assertEquals(30_002u to listOf<Byte>(2, 7), two.durationMs to two.bytes.toList())
+        again.drop("mtg_1", 1u)
+        assertEquals(listOf(2u, 10u), again.chunks("mtg_1"))
+        again.silence("mtg_1")
+        assertEquals(emptyList(), Kept(home).meetings())
     }
 
     @Test fun whatWasNotTakenIsShownUntilItIsPutAway() {

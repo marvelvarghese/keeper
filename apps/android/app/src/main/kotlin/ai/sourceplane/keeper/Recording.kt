@@ -131,9 +131,10 @@ class Recording(private val source: Source, private val scope: CoroutineScope, p
         val hearing = Voice()
         val out = Channel<Chunk>(Channel.UNLIMITED)
         val lost = AtomicBoolean(false)
+        source.listening(of.id)
         microphone!!.start({ pcm, rate ->
             try {
-                hearing.push(pcm, rate.toUInt()).forEach { out.trySend(it) }
+                hearing.push(pcm, rate.toUInt()).forEach { hold(of.id, it, out) }
             } catch (_: VoiceException) {
                 // It was stopped while this came in.
             }
@@ -154,6 +155,12 @@ class Recording(private val source: Source, private val scope: CoroutineScope, p
                 delay(250)
             }
         }
+    }
+
+    /** On the phone first, then in the row to be sent: an app that is closed loses no more than the last half minute. */
+    private fun hold(id: String, chunk: Chunk, out: Channel<Chunk>) {
+        source.keepChunk(id, chunk)
+        out.trySend(chunk)
     }
 
     /** False when the server takes no more of it. */
@@ -190,7 +197,7 @@ class Recording(private val source: Source, private val scope: CoroutineScope, p
         voice = null
         scope.launch {
             withContext(Dispatchers.IO) { microphone?.stop() }
-            runCatching { hearing.finish() }.getOrNull()?.let { out.trySend(it) }
+            runCatching { hearing.finish() }.getOrNull()?.let { withContext(Dispatchers.IO) { hold(of.id, it, out) } }
             out.close()
             sending?.join()
             // It may have ended meanwhile, by a rule or by someone in the meeting.
