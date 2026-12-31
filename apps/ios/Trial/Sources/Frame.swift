@@ -434,6 +434,9 @@ struct IconButton: View {
 }
 
 private struct Said: View {
+    /// The checks ask for it: a busy test machine can take longer than seven seconds to press a button.
+    private static let stays = UserDefaults.standard.bool(forKey: "messagesStay")
+
     let notice: Notice
     let onGone: () -> Void
 
@@ -453,6 +456,8 @@ private struct Said: View {
         .padding(.horizontal, 14)
         .task {
             UIAccessibility.post(notification: .announcement, argument: notice.words)
+            // Whoever finds a button by ear or with a switch needs longer than seven seconds: it stays until the next one.
+            if notice.button != nil, UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning || Self.stays { return }
             try? await Task.sleep(for: .seconds(notice.button == nil ? 4 : 7))
             if !Task.isCancelled { onGone() }
         }

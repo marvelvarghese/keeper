@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -150,8 +151,11 @@ fun App(app: AppModel) {
 
 @Composable
 private fun Said(notice: Notice, onGone: () -> Unit) {
+    val hands = LocalAccessibilityManager.current
     LaunchedEffect(notice) {
-        delay(if (notice.button == null) 4_000 else 7_000)
+        val usual = if (notice.button == null) 4_000L else 7_000L
+        // Whoever asked their phone for more time to act gets it.
+        delay(hands?.calculateRecommendedTimeoutMillis(usual, containsText = true, containsControls = notice.button != null) ?: usual)
         onGone()
     }
     val colours = MaterialTheme.colorScheme

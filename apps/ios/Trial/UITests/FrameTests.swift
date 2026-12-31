@@ -6,6 +6,7 @@ final class FrameTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        app.launchArguments = ["-messagesStay", "YES"]
         app.launch()
         app.buttons["Try it with sample pages"].tap()
         XCTAssertTrue(app.staticTexts["Recent pages"].waitForExistence(timeout: 20))
