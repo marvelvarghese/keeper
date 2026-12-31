@@ -202,7 +202,7 @@ private fun Field(model: EditorModel, block: Block, style: TextStyle, onWriting:
             if (!next.text.startsWith(START)) {
                 // Only the mark before the first letter is gone: Backspace at the start.
                 if (next.text == value.text.removePrefix(START)) {
-                    model.editor.backspaceAtStart(block.id)
+                    if (!model.typedAhead(block.id, "")) model.editor.backspaceAtStart(block.id)
                     return@BasicTextField
                 }
             }

@@ -63,16 +63,29 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
     private var askedAt = 0L
 
     /**
-     * After Return the caret needs a moment to reach the new line. What is typed
-     * meanwhile still comes from the old field: it goes where the caret was asked to be.
+     * After Return the caret needs a moment to reach the new line, on a slow
+     * phone a long one. What is typed meanwhile still comes from the old field:
+     * it goes where the caret was asked to be, a Return or a Backspace too.
      */
     fun typedAhead(from: String, words: String): Boolean {
         val asked = caret ?: return false
-        if (asked.block == from || words.isEmpty() || android.os.SystemClock.uptimeMillis() - askedAt > 1_000) return false
+        // Five seconds without the caret arriving: it never will, and the field is itself again.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (asked.block == from || now - askedAt > 5_000) return false
         val was = editor.blocks.firstOrNull { it.id == asked.block }?.words ?: return false
+        askedAt = now
         val at = asked.at.coerceAtMost(was.length)
-        editor.typed(asked.block, was.substring(0, at) + words + was.substring(at), at + words.length)
-        if (caret == asked) caret = asked.copy(at = at + words.length)
+        if (words.isEmpty() && at == 0) {
+            editor.backspaceAtStart(asked.block)
+            return true
+        }
+        // A Backspace takes a whole letter, however many units it has.
+        val start = if (words.isNotEmpty()) at else java.text.BreakIterator.getCharacterInstance().run {
+            setText(was)
+            preceding(at)
+        }
+        editor.typed(asked.block, was.substring(0, start) + words + was.substring(at), start + words.length)
+        if (caret == asked) caret = asked.copy(at = start + words.length)
         return true
     }
 
