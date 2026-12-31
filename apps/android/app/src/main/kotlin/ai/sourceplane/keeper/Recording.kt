@@ -251,7 +251,7 @@ fun RecordingStrip(recording: Recording, onTell: () -> Unit) {
                 on -> clock(recording.seconds)
                 else -> "Sending the rest"
             },
-            Modifier.semantics { if (on) contentDescription = "Recording, ${clock(recording.seconds)}" }, Color.White, 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            Modifier.semantics { if (on) contentDescription = "Recording, ${clock(recording.seconds)}" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
         )
         Box(Modifier.weight(1f)) { if (on) Box(Modifier.width((4 + 44 * recording.level.coerceIn(0f, 1f)).dp).heightIn(min = 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.6f))) }
         if (on) {
