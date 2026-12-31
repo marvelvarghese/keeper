@@ -141,7 +141,7 @@ test("reading down is not a pull", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "only Chromium takes a real touch here");
   await withFakeApi(page);
   await open(page, `/w/${SLUG}/p/${LONG.id}`);
-  await expect(page.locator("main").getByText("Part 1:")).toBeVisible();
+  await expect(page.locator("main").getByRole("heading", { name: /^Part 1:/ })).toBeVisible();
   await drag(page, [200, 600], [212, 250]);
   await expect.poll(() => page.locator("main").evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
   await expect(menu(page)).toBeHidden();
@@ -197,7 +197,7 @@ test("press, slide to a name and let go", async ({ page }) => {
 test("on a page the foot steps away while reading down", async ({ page }) => {
   await withFakeApi(page);
   await open(page, `/w/${SLUG}/p/${LONG.id}`);
-  await expect(page.locator("main").getByText("Part 1:")).toBeVisible();
+  await expect(page.locator("main").getByRole("heading", { name: /^Part 1:/ })).toBeVisible();
   const ask = page.getByRole("button", { name: "Ask about this page" });
   await expect(ask).toBeVisible();
   await page.waitForTimeout(400);
