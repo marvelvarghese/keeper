@@ -36,12 +36,12 @@ public struct Day<Row> {
     public var rows: [Row]
 }
 
-/// Rows, newest first, under the day they are from, in the reader's own time.
+/// Rows, put newest first, under the day they are from, in the reader's own time.
 public func byDay<T>(_ rows: [T], now: Date, calendar: Calendar = .current, at: (T) -> Date) -> [Day<T>] {
     var groups: [Day<T>] = []
     let today = calendar.startOfDay(for: now)
     func back(_ days: Int) -> Date { calendar.date(byAdding: .day, value: -days, to: today)! }
-    for row in rows {
+    for row in rows.sorted(by: { at($0) > at($1) }) {
         let when = at(row)
         let day = when >= today ? "Today" : when >= back(1) ? "Yesterday" : when >= back(6) ? "The last 7 days" : "Earlier"
         if groups.last?.day == day { groups[groups.count - 1].rows.append(row) } else { groups.append(Day(day: day, rows: [row])) }

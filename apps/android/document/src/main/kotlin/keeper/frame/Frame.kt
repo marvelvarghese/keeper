@@ -43,10 +43,10 @@ fun rowAt(from: Float, dx: Float): Float {
 
 fun rowStaysOpen(x: Float, speed: Float): Boolean = if (abs(speed) > 300) speed < 0 else x < -ROW_ACTIONS / 2
 
-/** Rows, newest first, under the day they are from, in the reader's own time. */
+/** Rows, put newest first, under the day they are from, in the reader's own time. */
 fun <T> byDay(rows: List<T>, today: LocalDate, zone: ZoneId, at: (T) -> Instant): List<Pair<String, List<T>>> {
     val groups = mutableListOf<Pair<String, MutableList<T>>>()
-    for (row in rows) {
+    for (row in rows.sortedByDescending(at)) {
         val day = at(row).atZone(zone).toLocalDate()
         val label = when {
             day >= today -> "Today"
