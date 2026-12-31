@@ -633,3 +633,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   chat's own routes and socket. Next: recording, then comments and share.
 - 2027-01-01, Claude Code. keeper-phones KZ-12: the recorder's sound for the
   native apps, in the crate they share. Next: KZ-13, recording on both.
+- 2027-01-01, Claude Code. keeper-phones KZ-13: recording a meeting in both
+  native apps. Next: comments and share.

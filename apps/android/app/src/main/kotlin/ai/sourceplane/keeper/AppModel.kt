@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import keeper.document.DocException
 import keeper.frame.Place
 import keeper.frame.noteOf
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class Screen(val title: String, val place: Place?) {
@@ -57,6 +58,13 @@ class AppModel(val source: Source) : ViewModel() {
     val meetings = Shelf { source.meetings() }
     val inbox = Shelf { source.inbox() }
     val asking = Asking(source, viewModelScope)
+    val recording = Recording(source, viewModelScope, onStarted = { made ->
+        // Its page is there to write in while it is recorded.
+        attempt {
+            library.load()
+            open(PageRow(made.pageId, made.title, null, made.at))
+        }
+    }, onEnded = ::follow)
     /** The sheet to write a question in. */
     var wondering by mutableStateOf(false)
 
@@ -117,6 +125,39 @@ class AppModel(val source: Source) : ViewModel() {
         asking.ask(words.trim(), page?.row)
         page = null
         screen = Screen.Ask
+    }
+
+    /** The meeting of the page that is open, when its notes are still to be written. */
+    val unwritten get() = meetings.rows?.firstOrNull { it.pageId == page?.row?.id && it.state == "ready" && !it.notes }
+    var composing by mutableStateOf(false)
+        private set
+
+    fun writeNotes(of: MeetingRow) {
+        if (composing) return
+        composing = true
+        attempt {
+            try {
+                source.writeNotes(of.id)
+                meetings.load()
+                page?.takeIf { it.row.id == of.pageId }?.model?.refresh()
+            } finally {
+                composing = false
+            }
+        }
+    }
+
+    /** After Stop the server writes out what was said: its row changes when that is done. */
+    private fun follow(meeting: MeetingRow) = attempt {
+        meetings.load()
+        notice = Notice("The recording is saved. It is being written out.")
+        repeat(60) {
+            val now = source.meeting(meeting.id)
+            if (now.state != "transcribing" && now.state != "recording") {
+                meetings.load()
+                return@attempt
+            }
+            delay(10_000)
+        }
     }
 
     fun favorite(row: PageRow, on: Boolean) = attempt {

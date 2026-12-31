@@ -1,22 +1,30 @@
 package ai.sourceplane.keeper
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -24,6 +32,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -59,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -108,6 +118,47 @@ private fun Trial(trial: TrialModel = viewModel()) {
 /** The whole app: the page over the side menu, the foot, and what comes over them. */
 @Composable
 fun App(app: AppModel) {
+    val recording = app.recording
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
+        if (recording.shown) RecordingStrip(recording) {
+            scope.launch {
+                try {
+                    val words = recording.notice() ?: return@launch
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words), null))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    app.notice = Notice(said(error))
+                }
+            }
+        }
+        // The strip has the top of the screen while it is there.
+        Box(Modifier.weight(1f).then(if (recording.shown) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { Screens(app) }
+    }
+    RuleDialog(recording)
+    recording.problem?.let { AlertDialog({ recording.problem = null }, { TextButton({ recording.problem = null }) { Text("OK") } }, text = { Text(it) }) }
+}
+
+/** Opens the microphone, once the person allows it. */
+@Composable
+private fun recorder(app: AppModel): () -> Unit {
+    val context = LocalContext.current.applicationContext
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { given ->
+        if (given[Manifest.permission.RECORD_AUDIO] == true) app.recording.begin(app.source.microphone(context))
+        else app.notice = Notice("Keeper needs the microphone to record. You can allow it in the phone's settings.")
+    }
+    return {
+        val microphone = app.source.microphone(context)
+        if (microphone.asks) ask.launch(listOfNotNull(Manifest.permission.RECORD_AUDIO, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null).toTypedArray())
+        else app.recording.begin(microphone)
+    }
+}
+
+@Composable
+private fun Screens(app: AppModel) {
+    val record = recorder(app)
     var searching by remember { mutableStateOf(false) }
     val page = app.page
     LaunchedEffect(page) { if (page != null) searching = false }
@@ -134,10 +185,12 @@ fun App(app: AppModel) {
                 val waiting = app.meetings.rows.orEmpty().any { it.state == "ready" && !it.notes }
                 Foot(if (page == null) app.screen.place else null, waiting, away && page != null, { place -> app.go(Screen.entries.first { it.place == place }) }) {
                     when {
+                        page != null && app.unwritten != null -> WideButton(if (app.composing) "Writing the notes" else "Write the notes", R.drawable.ic_pen) { app.unwritten?.let(app::writeNotes) }
                         page != null -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                             FootBox("Ask about this page", Modifier.weight(1f)) { app.wondering = true }
                             RoundButton(R.drawable.ic_pen, "New note") { app.writing = true }
                         }
+                        app.screen == Screen.Meetings && app.recording.phase == Recording.Phase.Idle -> WideButton("Record now", R.drawable.ic_audio, record)
                         app.screen == Screen.Ask -> FootBox("Ask your notes", Modifier.fillMaxWidth()) { app.wondering = true }
                         app.screen == Screen.Home -> FootBox("Write anything", Modifier.fillMaxWidth()) { app.writing = true }
                         app.screen == Screen.Pages -> WideButton("New page", R.drawable.ic_plus) { app.newPage() }

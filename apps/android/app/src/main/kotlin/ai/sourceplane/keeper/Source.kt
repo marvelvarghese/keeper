@@ -5,11 +5,14 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
+import keeper.document.Chunk
 import keeper.document.PageDoc
 import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
 import keeper.frame.Talk
+import keeper.frame.Verdict
+import keeper.frame.noticeText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -50,6 +53,21 @@ interface Source {
     /** The answer being written, until it is over or the connection is lost. */
     fun follow(chat: String): Flow<Live>
     suspend fun stop(chat: String)
+    /** What a recording is made with. */
+    fun microphone(context: Context): Microphone
+    /** A meeting, and its page, to record now. */
+    suspend fun startMeeting(): MeetingRow
+    /** The workspace's rule for it, when one applies. */
+    suspend fun recordingRule(meeting: String): Verdict?
+    /** The person read `rule` and confirms it; answers the rule that still applies. */
+    suspend fun confirmRule(meeting: String, rule: Verdict): Verdict?
+    /** What to tell the people who are recorded, with a link to see and stop it. */
+    suspend fun recordingNotice(meeting: String): String
+    suspend fun sendChunk(meeting: String, chunk: Chunk)
+    suspend fun stopMeeting(meeting: String)
+    suspend fun meeting(id: String): MeetingRow
+    /** Has the notes written into the meeting's page. */
+    suspend fun writeNotes(meeting: String)
 }
 
 /** Invented pages, to try the app without an account. What is written stays until the app closes. */
@@ -73,11 +91,41 @@ class Sample(context: Context) : Source {
 
     override suspend fun library() = pages
     override suspend fun favorites() = pages.filter { it.id in starred }
-    override suspend fun meetings() = listOf(
+    private var met = listOf(
         MeetingRow("m1", "weekly", "Weekly review", "ready", now.minus(2, ChronoUnit.HOURS), true),
         MeetingRow("m2", "research", "Call with a customer", "ready", now.minus(27, ChronoUnit.HOURS), false),
         MeetingRow("m3", "onboarding", "Planning", "ready", now.minus(24 * 4, ChronoUnit.HOURS), true),
     )
+
+    override suspend fun meetings() = met
+    override suspend fun meeting(id: String) = met.first { it.id == id }
+    override fun microphone(context: Context) = SampleMicrophone()
+    override suspend fun recordingRule(meeting: String): Verdict? = null
+    override suspend fun confirmRule(meeting: String, rule: Verdict): Verdict? = null
+    override suspend fun recordingNotice(meeting: String) = noticeText(null, null, null)
+
+    /** How much of each meeting came here, in milliseconds: nothing leaves the phone. */
+    val heard = mutableMapOf<String, Long>()
+
+    override suspend fun startMeeting(): MeetingRow {
+        val made = create("New meeting", "")
+        return MeetingRow(UUID.randomUUID().toString(), made.id, made.title, "recording", Instant.now(), false).also { met = listOf(it) + met }
+    }
+
+    override suspend fun sendChunk(meeting: String, chunk: Chunk) {
+        heard[meeting] = (heard[meeting] ?: 0) + chunk.durationMs.toLong()
+    }
+
+    override suspend fun stopMeeting(meeting: String) {
+        met = met.map { if (it.id == meeting) it.copy(state = "ready") else it }
+    }
+
+    override suspend fun writeNotes(meeting: String) {
+        val of = meeting(meeting)
+        val page = open(pages.first { it.id == of.pageId })
+        page.editor.typed("first", "These are sample notes: nothing was heard, so there is nothing to write.", 0)
+        met = met.map { if (it.id == meeting) it.copy(notes = true) else it }
+    }
 
     override suspend fun inbox() = listOf(
         InboxRow("i1", "onboarding", "Onboarding plan", "mention", "Can you look at the second step?", now.minus(40, ChronoUnit.MINUTES), true),

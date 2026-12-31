@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder's sound (KZ-12); the rest is not cut yet | #289, #290, #291 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13); the rest is not cut yet | #289, #290, #291, #292 |
 
 ## KZ-2 as built
 
@@ -166,3 +166,27 @@ the code departed from `design.md`.
 - libopus is built from source for each phone: with the NDK's cmake toolchain,
   and with `apps/desktop/src-tauri/mobile/cmake` for the iPhone.
 - **Not there:** a screen to record with (KZ-13).
+
+## KZ-13 as built
+
+- The rules are `keeper.frame`'s `Record.kt` and `KeeperFrame`'s `Record.swift`,
+  with the same tests: the clock, the workspace's rule before the microphone
+  opens (one this version does not know is taken as the strictest), why the
+  server takes no more, and what to tell the others, in the website's words.
+- "Record now" on Meetings makes the meeting, asks the rule, opens the
+  microphone and then the meeting's page. A meeting that was refused or
+  cancelled before a sound was heard goes to the trash.
+- The microphone is the shell app's (KG-13): with the screen locked it goes on,
+  on Android as a foreground service with its notification.
+- **Changed from the design:** the strip that says it is recording is at the top
+  of every screen, not at the foot, so that it never goes away with the foot.
+- "Tell others" makes the participants' link and opens the phone's share sheet.
+- Chunks go one after the other. Without a connection they wait, and Stop waits
+  for them.
+- **Not there:** chunks wait in memory, so what had not been sent is lost when
+  the app is closed; the calendar; dictation; choosing a template for the notes;
+  the words as they are said.
+- An iPhone gives no app another app's sound: a call is heard only through the
+  speaker.
+- **Not tested:** the phone's own microphone, which is only compiled here (the
+  sample records a tone), and the calls against a real server.

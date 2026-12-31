@@ -101,6 +101,11 @@ final class EditorModel {
         if home != nil, editor.writable, editor.edits > sentEdits { later() }
     }
 
+    /// What was written on the server meanwhile comes into the page; what was typed here stays.
+    func refresh() async throws {
+        if let home { editor.takeIn(try await home.api.state(home.page)) }
+    }
+
     /// Once the typing rests. What did not get through is in the next try: the server takes the same change twice as once.
     private func later(after: Duration = .milliseconds(800)) {
         guard let home, saved != .saving else { return }

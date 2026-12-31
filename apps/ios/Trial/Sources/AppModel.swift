@@ -62,6 +62,10 @@ final class AppModel {
     let asking: Asking
     /// The sheet to write a question in.
     var wondering = false
+    let recording: Recording
+    /// Words to pass on, on the share sheet.
+    var sharing: ShareSheet.Words?
+    private(set) var composing = false
 
     init(_ source: Source) {
         self.source = source
@@ -70,6 +74,16 @@ final class AppModel {
         meetings = Shelf { try await source.meetings() }
         inbox = Shelf { try await source.inbox() }
         asking = Asking(source)
+        recording = Recording(source)
+        recording.onStarted = { [weak self] made in
+            // Its page is there to write in while it is recorded.
+            self?.attempt {
+                guard let self else { return }
+                await self.library.load()
+                self.open(PageRow(id: made.pageId, title: made.title, icon: nil, updatedAt: made.at))
+            }
+        }
+        recording.onEnded = { [weak self] in self?.follow($0) }
         refresh()
     }
 
@@ -132,6 +146,37 @@ final class AppModel {
         asking.ask(words, about: page?.row)
         page = nil
         screen = .ask
+    }
+
+    /// The meeting of the page that is open, when its notes are still to be written.
+    var unwritten: MeetingRow? { page.flatMap { open in meetings.rows?.first { $0.pageId == open.id && $0.waits } } }
+
+    func writeNotes(_ of: MeetingRow) {
+        guard !composing else { return }
+        composing = true
+        attempt {
+            defer { self.composing = false }
+            try await self.source.writeNotes(of.id)
+            await self.meetings.load()
+            if let page = self.page, page.id == of.pageId { try await page.model.refresh() }
+        }
+    }
+
+    func tellOthers() {
+        attempt { if let words = try await self.recording.notice() { self.sharing = ShareSheet.Words(text: words) } }
+    }
+
+    /// After Stop the server writes out what was said: its row changes when that is done.
+    private func follow(_ meeting: MeetingRow) {
+        attempt {
+            await self.meetings.load()
+            self.notice = Notice(words: "The recording is saved. It is being written out.")
+            for _ in 0 ..< 60 {
+                let now = try await self.source.meeting(meeting.id)
+                if now.state != "transcribing", now.state != "recording" { return await self.meetings.load() }
+                try await Task.sleep(for: .seconds(10))
+            }
+        }
     }
 
     func isFavorite(_ row: PageRow) -> Bool { favorites.rows?.contains { $0.id == row.id } ?? false }

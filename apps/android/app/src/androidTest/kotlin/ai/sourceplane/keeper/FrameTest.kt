@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import keeper.editor.words
 import keeper.frame.Going
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -167,6 +168,32 @@ class FrameTest {
         shown("Earlier")
         rule.onNodeWithText("Where is the reading list?").performClick()
         rule.waitUntil(5_000) { app.asking.talks.size == 2 }
+    }
+
+    @Test
+    fun aMeetingIsRecordedAndItsNotesWritten() {
+        rule.runOnUiThread { app.go(Screen.Meetings) }
+        shown("Record now")
+        rule.onNodeWithText("Record now").performClick()
+        rule.waitUntil(10_000) { app.recording.phase == Recording.Phase.On && app.page?.row?.title == "New meeting" }
+        shown("Stop")
+        rule.waitUntil(20_000) { app.recording.seconds > 0 }
+        // It is said on every screen.
+        rule.runOnUiThread { app.go(Screen.Meetings) }
+        shown("New meeting")
+        rule.onNodeWithText("Tell others").assertIsDisplayed()
+        rule.onAllNodesWithText("Record now").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+        rule.onNodeWithText("Stop").performClick()
+        rule.waitUntil(10_000) { app.recording.phase == Recording.Phase.Idle }
+        val made = app.meetings.rows!!.first()
+        assertEquals(true, (app.source as Sample).heard[made.id]!! >= 1_000)
+        shown("Record now")
+        rule.waitUntil(10_000) { app.meetings.rows!!.first().state == "ready" }
+        rule.onNodeWithText("New meeting").performClick()
+        shown("Write the notes")
+        rule.onNodeWithText("Write the notes").performClick()
+        shown("Ask about this page")
+        assertEquals(true, app.page!!.model.blocks.first().words.startsWith("These are sample notes"))
     }
 
     @Test

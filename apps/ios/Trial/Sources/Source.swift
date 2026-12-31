@@ -22,9 +22,9 @@ struct MeetingRow: Identifiable {
     let id: String
     let pageId: String
     let title: String
-    let state: String
+    var state: String
     let at: Date
-    let notes: Bool
+    var notes: Bool
     var waits: Bool { state == "ready" && !notes }
 }
 
@@ -78,6 +78,21 @@ protocol Source: AnyObject {
     /// The answer being written, until it is over; throws when the connection is lost.
     func follow(_ chat: String, _ say: (Live) -> Void) async throws
     func stop(_ chat: String) async throws
+    /// What a recording is made with.
+    func microphone() -> Microphone
+    /// A meeting, and its page, to record now.
+    func startMeeting() async throws -> MeetingRow
+    /// The workspace's rule for it, when one applies.
+    func recordingRule(_ meeting: String) async throws -> Verdict?
+    /// The person read `rule` and confirms it; answers the rule that still applies.
+    func confirmRule(_ meeting: String, _ rule: Verdict) async throws -> Verdict?
+    /// What to tell the people who are recorded, with a link to see and stop it.
+    func recordingNotice(_ meeting: String) async throws -> String
+    func sendChunk(_ meeting: String, _ chunk: Chunk) async throws
+    func stopMeeting(_ meeting: String) async throws
+    func meeting(_ id: String) async throws -> MeetingRow
+    /// Has the notes written into the meeting's page.
+    func writeNotes(_ meeting: String) async throws
 }
 
 /// Invented pages, to try the app without an account. What is written stays until the app closes.
@@ -97,6 +112,11 @@ final class Sample: Source {
     private var starred: Set = ["onboarding", "reading"]
     private var gone: [String: PageRow] = [:]
     private var opened: [String: EditorModel] = [:]
+    private var met = [
+        MeetingRow(id: "m1", pageId: "weekly", title: "Weekly review", state: "ready", at: Sample.back(2), notes: true),
+        MeetingRow(id: "m2", pageId: "research", title: "Call with a customer", state: "ready", at: Sample.back(27), notes: false),
+        MeetingRow(id: "m3", pageId: "onboarding", title: "Planning", state: "ready", at: Sample.back(24 * 4), notes: true),
+    ]
 
     init?() {
         guard let url = Bundle.main.url(forResource: "documents", withExtension: "json"),
@@ -121,12 +141,31 @@ final class Sample: Source {
     func library() async throws -> [PageRow] { pages }
     func favorites() async throws -> [PageRow] { pages.filter { starred.contains($0.id) } }
 
-    func meetings() async throws -> [MeetingRow] {
-        [
-            MeetingRow(id: "m1", pageId: "weekly", title: "Weekly review", state: "ready", at: Self.back(2), notes: true),
-            MeetingRow(id: "m2", pageId: "research", title: "Call with a customer", state: "ready", at: Self.back(27), notes: false),
-            MeetingRow(id: "m3", pageId: "onboarding", title: "Planning", state: "ready", at: Self.back(24 * 4), notes: true),
-        ]
+    func meetings() async throws -> [MeetingRow] { met }
+    func meeting(_ id: String) async throws -> MeetingRow { met.first { $0.id == id }! }
+    func microphone() -> Microphone { SampleMicrophone() }
+    func recordingRule(_: String) async throws -> Verdict? { nil }
+    func confirmRule(_: String, _: Verdict) async throws -> Verdict? { nil }
+    func recordingNotice(_: String) async throws -> String { noticeText(workspace: nil, own: nil, link: nil) }
+
+    func startMeeting() async throws -> MeetingRow {
+        let made = try await create(title: "New meeting", words: "")
+        let row = MeetingRow(id: UUID().uuidString, pageId: made.id, title: made.title, state: "recording", at: Date(), notes: false)
+        met.insert(row, at: 0)
+        return row
+    }
+
+    /// Nothing leaves the phone, and nothing is kept.
+    func sendChunk(_: String, _: Chunk) async throws {}
+
+    func stopMeeting(_ meeting: String) async throws {
+        for i in met.indices where met[i].id == meeting { met[i].state = "ready" }
+    }
+
+    func writeNotes(_ meeting: String) async throws {
+        guard let i = met.firstIndex(where: { $0.id == meeting }), let page = pages.first(where: { $0.id == met[i].pageId }) else { return }
+        try await open(page).editor.typed("first", "These are sample notes: nothing was heard, so there is nothing to write.", at: 0)
+        met[i].notes = true
     }
 
     func inbox() async throws -> [InboxRow] {

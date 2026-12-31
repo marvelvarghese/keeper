@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-13
+spec:
+  goal: "A meeting is recorded from both phone apps: told to the others, kept to the workspace's rules, and turned into notes."
+  affects:
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-13.TaskContract.yaml"
+  doneWhen:
+    - "a rule of the workspace is read before the microphone opens, and one that forbids it is kept"
+    - "every screen says that it is recording, for how long, and stops it"
+    - "chunks go in order, wait without a connection, and end when the server refuses more"
+    - "the others can be told, with the link to see and stop it"
+    - "the notes are written into the meeting's page without losing what was typed there"
+  gates: []

@@ -7,19 +7,36 @@ struct ApiError: Error {
     let status: Int
     let code: String
     let message: String
+    /// A rule's own words, when one refused.
+    var detail: String?
 }
 
 /// The few calls the app makes, on Keeper's test copy. Android's is `KeeperApi.kt`.
 @MainActor
 final class KeeperApi: Source {
     private let edge = "https://keeper-api-edge-stage.cookpool.workers.dev"
+    private let web = "https://keeper-web-console-next-stage.cookpool.workers.dev"
     private var token: String?
     private var org = ""
     private(set) var account = Account()
 
     private struct Answer<T: Decodable>: Decodable { let data: T }
     private struct Refusal: Decodable {
-        struct Inner: Decodable { let code: String?; let message: String? }
+        struct Rule: Decodable { let message: String? }
+        struct Details: Decodable { let rule: Rule? }
+        struct Inner: Decodable {
+            let code: String?, message: String?
+            let details: Details?
+
+            private enum Keys: CodingKey { case code, message, details }
+            init(from decoder: Decoder) throws {
+                let all = try decoder.container(keyedBy: Keys.self)
+                code = try? all.decode(String.self, forKey: .code)
+                message = try? all.decode(String.self, forKey: .message)
+                // Other refusals have details of other kinds.
+                details = try? all.decode(Details.self, forKey: .details)
+            }
+        }
         let error: Inner?
     }
     private struct Nothing: Decodable {}
@@ -76,17 +93,51 @@ final class KeeperApi: Source {
         return try await call(All.self, "GET", "\(org)/favorites").favorites.map(\.page.row)
     }
 
+    private struct Meeting: Decodable {
+        let id: String, pageId: String, state: String, createdAt: String
+        let title: String?, startedAt: String?, notesAt: String?
+
+        var row: MeetingRow {
+            MeetingRow(id: id, pageId: pageId, title: titled(title ?? ""), state: state, at: moment(startedAt ?? createdAt), notes: notesAt != nil)
+        }
+    }
+
+    private struct OneMeeting: Decodable { let meeting: Meeting }
+    private struct Checked: Decodable { let rule: Verdict? }
+
     func meetings() async throws -> [MeetingRow] {
-        struct All: Decodable {
-            struct One: Decodable {
-                let id: String, pageId: String, title: String, state: String, createdAt: String
-                let startedAt: String?, notesAt: String?
-            }
-            let meetings: [One]
-        }
-        return try await call(All.self, "GET", "\(org)/meetings").meetings.map {
-            MeetingRow(id: $0.id, pageId: $0.pageId, title: titled($0.title), state: $0.state, at: moment($0.startedAt ?? $0.createdAt), notes: $0.notesAt != nil)
-        }
+        struct All: Decodable { let meetings: [Meeting] }
+        return try await call(All.self, "GET", "\(org)/meetings").meetings.map(\.row)
+    }
+
+    func meeting(_ id: String) async throws -> MeetingRow { try await call(OneMeeting.self, "GET", "\(org)/meetings/\(id)").meeting.row }
+    func startMeeting() async throws -> MeetingRow { try await call(OneMeeting.self, "POST", "\(org)/meetings", [:]).meeting.row }
+    func microphone() -> Microphone { PhoneMicrophone() }
+    func recordingRule(_ meeting: String) async throws -> Verdict? { try await call(Checked.self, "GET", "\(org)/meetings/\(meeting)/recording-check").rule }
+
+    func confirmRule(_ meeting: String, _ rule: Verdict) async throws -> Verdict? {
+        try await call(Checked.self, "POST", "\(org)/meetings/\(meeting)/recording-check", ["ruleId": rule.ruleId, "version": rule.version]).rule
+    }
+
+    func recordingNotice(_ meeting: String) async throws -> String {
+        struct Words: Decodable { let noticeText: String? }
+        struct Said: Decodable { let prefs: Words; let workspace: Words? }
+        struct Link: Decodable { let token: String }
+        let said = try await call(Said.self, "GET", "\(org)/meeting-prefs")
+        let token = try await call(Link.self, "POST", "\(org)/meetings/\(meeting)/participant-link").token
+        return noticeText(workspace: said.workspace?.noticeText, own: said.prefs.noticeText, link: "\(web)/r/\(token)")
+    }
+
+    func sendChunk(_ meeting: String, _ chunk: Chunk) async throws {
+        // The microphone alone: who spoke is told apart by the voices, from the whole of it.
+        _ = try await send(Nothing.self, "PUT", "\(org)/meetings/\(meeting)/audio/\(chunk.seq)?sources=1", chunk.bytes, "audio/webm", ["x-audio-duration-ms": "\(chunk.durationMs)"])
+    }
+
+    func stopMeeting(_ meeting: String) async throws { _ = try await call(Nothing.self, "POST", "\(org)/meetings/\(meeting)/stop", ["day": today()]) }
+
+    func writeNotes(_ meeting: String) async throws {
+        // A model writes them while this waits.
+        _ = try await send(Nothing.self, "POST", "\(org)/meetings/\(meeting)/enhance", try JSONSerialization.data(withJSONObject: ["day": today()]), "application/json", wait: 180)
     }
 
     func inbox() async throws -> [InboxRow] {
@@ -127,8 +178,12 @@ final class KeeperApi: Source {
     func trash(_ page: String) async throws { _ = try await call(Nothing.self, "DELETE", "\(org)/pages/\(page)") }
     func restore(_ page: String) async throws { _ = try await call(Nothing.self, "POST", "\(org)/pages/\(page)/restore") }
 
+    private struct Loaded: Decodable { let state: Data; let schemaVersion: UInt32 }
+
+    /// The page as the server has it.
+    func state(_ page: String) async throws -> Data { try await call(Loaded.self, "GET", "\(org)/pages/\(page)/doc").state }
+
     func open(_ page: PageRow) async throws -> EditorModel {
-        struct Loaded: Decodable { let state: Data; let schemaVersion: UInt32 }
         let doc = try await call(Loaded.self, "GET", "\(org)/pages/\(page.id)/doc")
         return EditorModel(try PageDoc.open(state: doc.state, schemaVersion: doc.schemaVersion), home: Home(api: self, page: page.id))
     }
@@ -164,11 +219,8 @@ final class KeeperApi: Source {
         if let chat { id = chat } else {
             id = try await call(Made.self, "POST", "\(org)/chats", ["scope": page.map { ["kind": "page", "pageId": $0] } ?? ["kind": "all"]]).chat.id
         }
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.dateFormat = "yyyy-MM-dd"
         do {
-            let taken = try await call(Taken.self, "POST", "\(org)/chats/\(id)/messages", ["text": words, "day": day.string(from: Date())])
+            let taken = try await call(Taken.self, "POST", "\(org)/chats/\(id)/messages", ["text": words, "day": today()])
             return Asked(chat: id, question: taken.question.talk, answer: taken.answer.talk)
         } catch let error as ApiError {
             // The server took no question, so a chat made for it is empty: it is not kept.
@@ -200,24 +252,37 @@ final class KeeperApi: Source {
 
     func stop(_ chat: String) async throws { _ = try await call(Nothing.self, "POST", "\(org)/chats/\(chat)/stop") }
 
-    private func call<T: Decodable>(_: T.Type, _ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> T {
+    private func call<T: Decodable>(_ type: T.Type, _ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> T {
+        try await send(type, method, path, try body.map { try JSONSerialization.data(withJSONObject: $0) }, "application/json")
+    }
+
+    private func send<T: Decodable>(_: T.Type, _ method: String, _ path: String, _ body: Data?, _ kind: String, _ headers: [String: String] = [:], wait: Double = 60) async throws -> T {
         var request = URLRequest(url: URL(string: edge + path)!)
+        request.timeoutInterval = wait
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
         if let body {
-            request.setValue("application/json", forHTTPHeaderField: "content-type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue(kind, forHTTPHeaderField: "content-type")
+            request.httpBody = body
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status < 400 else {
             let refusal = try? JSONDecoder().decode(Refusal.self, from: data)
-            throw ApiError(status: status, code: refusal?.error?.code ?? "", message: refusal?.error?.message ?? "")
+            throw ApiError(status: status, code: refusal?.error?.code ?? "", message: refusal?.error?.message ?? "", detail: refusal?.error?.details?.rule?.message)
         }
         if let nothing = Nothing() as? T { return nothing }
         return try JSONDecoder().decode(Answer<T>.self, from: data).data
     }
+}
+
+private func today() -> String {
+    let day = DateFormatter()
+    day.locale = Locale(identifier: "en_US_POSIX")
+    day.dateFormat = "yyyy-MM-dd"
+    return day.string(from: Date())
 }
 
 private func titled(_ title: String) -> String { title.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled" : title }
