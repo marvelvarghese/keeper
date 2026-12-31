@@ -51,7 +51,7 @@ struct Notice: Identifiable {
 final class AppModel {
     @ObservationIgnored let source: Source
     private(set) var screen = Screen.home
-    private(set) var page: OpenPage?
+    private(set) var page: OpenPage? { didSet { if page?.id != oldValue?.id { comments.of(page?.id) } } }
     var writing = false
     var searching = false
     var notice: Notice?
@@ -63,6 +63,7 @@ final class AppModel {
     /// The sheet to write a question in.
     var wondering = false
     let recording: Recording
+    let comments: Comments
     /// Words to pass on, on the share sheet.
     var sharing: ShareSheet.Words?
     private(set) var composing = false
@@ -75,6 +76,7 @@ final class AppModel {
         inbox = Shelf { try await source.inbox() }
         asking = Asking(source)
         recording = Recording(source)
+        comments = Comments(source)
         recording.onStarted = { [weak self] made in
             // Its page is there to write in while it is recorded.
             self?.attempt {
@@ -106,6 +108,19 @@ final class AppModel {
         attempt {
             self.page = OpenPage(row: row, model: try await self.source.open(row))
             self.searching = false
+        }
+    }
+
+    /// What the inbox tells of is read then; one that was said in a comment shows the comments.
+    func open(_ row: InboxRow) {
+        attempt {
+            let of = self.library.rows?.first { $0.id == row.pageId } ?? PageRow(id: row.pageId, title: row.pageTitle, icon: nil, updatedAt: row.at)
+            self.page = OpenPage(row: of, model: try await self.source.open(of))
+            if row.comment { self.comments.show() }
+            if row.unread {
+                try await self.source.readInbox(row.id)
+                await self.inbox.load()
+            }
         }
     }
 

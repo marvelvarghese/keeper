@@ -144,12 +144,12 @@ final class KeeperApi: Source {
         struct All: Decodable {
             struct One: Decodable {
                 let id: String, pageId: String, pageTitle: String, kind: String, snippet: String, createdAt: String
-                let readAt: String?
+                let readAt: String?, commentId: String?
             }
             let items: [One]
         }
         return try await call(All.self, "GET", "\(org)/inbox?filter=all").items.map {
-            InboxRow(id: $0.id, pageId: $0.pageId, pageTitle: titled($0.pageTitle), kind: $0.kind, snippet: $0.snippet, at: moment($0.createdAt), unread: $0.readAt == nil)
+            InboxRow(id: $0.id, pageId: $0.pageId, pageTitle: titled($0.pageTitle), kind: $0.kind, snippet: $0.snippet, at: moment($0.createdAt), unread: $0.readAt == nil, comment: $0.commentId != nil)
         }
     }
 
@@ -177,6 +177,49 @@ final class KeeperApi: Source {
     func favorite(_ page: String, _ on: Bool) async throws { _ = try await call(Nothing.self, on ? "PUT" : "DELETE", "\(org)/favorites/\(page)") }
     func trash(_ page: String) async throws { _ = try await call(Nothing.self, "DELETE", "\(org)/pages/\(page)") }
     func restore(_ page: String) async throws { _ = try await call(Nothing.self, "POST", "\(org)/pages/\(page)/restore") }
+
+    func comments(_ page: String) async throws -> [Discussion] {
+        struct All: Decodable {
+            struct One: Decodable {
+                let id: String, author: String, authorType: String, body: String, createdAt: String
+                let deleted: Bool
+            }
+            struct Thread: Decodable {
+                let id: String, blockId: String
+                let resolvedAt: String?
+                let commentCount: Int
+                let comments: [One]
+            }
+            let threads: [Thread]
+        }
+        return try await call(All.self, "GET", "\(org)/pages/\(page)/comments?state=all").threads.map { one in
+            Discussion(id: one.id, block: one.blockId, resolved: one.resolvedAt != nil, comments: one.comments.map {
+                Comment(id: $0.id, author: $0.author, body: $0.body, at: moment($0.createdAt), deleted: $0.deleted, byAgent: $0.authorType == "agent")
+            }, count: one.commentCount)
+        }
+    }
+
+    func comment(_ page: String, on block: String, _ words: String, answers: String?) async throws {
+        var body = ["blockId": block, "body": words]
+        body["threadId"] = answers
+        _ = try await call(Nothing.self, "POST", "\(org)/pages/\(page)/comments", body)
+    }
+
+    func resolve(_ page: String, _ discussion: String, _ on: Bool) async throws {
+        _ = try await call(Nothing.self, "PATCH", "\(org)/pages/\(page)/comments/\(discussion)", ["resolved": on])
+    }
+
+    func people() async throws -> [Person] {
+        struct All: Decodable {
+            struct One: Decodable { let subjectType: String, subjectId: String; let displayName: String?, email: String? }
+            let members: [One]
+        }
+        return try await call(All.self, "GET", "\(org)/members").members.filter { $0.subjectType == "user" }.map { one in
+            Person(id: one.subjectId, name: [one.displayName, one.email].compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "Someone")
+        }
+    }
+
+    func readInbox(_ id: String) async throws { _ = try await call(Nothing.self, "PATCH", "\(org)/inbox/\(id)", ["read": true]) }
 
     private struct Loaded: Decodable { let state: Data; let schemaVersion: UInt32 }
 

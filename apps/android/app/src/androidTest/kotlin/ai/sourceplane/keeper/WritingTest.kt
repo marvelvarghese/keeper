@@ -17,6 +17,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.text.TextRange
 import keeper.editor.words
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +35,7 @@ class WritingTest {
     @Before
     fun openTheSample() {
         rule.runOnUiThread { model = Sample(rule.activity).run { runBlocking { open(library().first()) } } }
-        rule.setContent { Ink { PageScreen(model, "Every kind of block") {} } }
+        rule.setContent { Ink { PageScreen(model, "Every kind of block", Comments(Sample(rule.activity), MainScope())) {} } }
     }
 
     private fun field(id: String) = rule.onNodeWithContentDescription(id)

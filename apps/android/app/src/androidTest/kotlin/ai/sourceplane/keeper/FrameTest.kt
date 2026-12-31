@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import keeper.editor.words
@@ -168,6 +169,40 @@ class FrameTest {
         shown("Earlier")
         rule.onNodeWithText("Where is the reading list?").performClick()
         rule.waitUntil(5_000) { app.asking.talks.size == 2 }
+    }
+
+    @Test
+    fun aCommentIsAnsweredAndResolved() {
+        rule.runOnUiThread { app.go(Screen.Inbox) }
+        shown("Onboarding plan")
+        rule.onNodeWithText("Onboarding plan").performClick()
+        // The names in it are read.
+        shown("@Ada Example can you look at the second step?")
+        rule.waitUntil(5_000) { app.inbox.rows!!.none { it.unread } }
+        rule.onNodeWithText("Reply").performClick()
+        shown("Answering Grace Example")
+        val box = rule.onNodeWithContentDescription("Write a comment")
+        box.performTextInput("Done, @gra")
+        rule.onNode(hasText("Grace Example") and hasClickAction()).performClick()
+        box.performTextInput("thank you")
+        rule.onNode(hasText("Send") and hasClickAction()).performClick()
+        shown("Done, @Grace Example thank you")
+        assertEquals(1, app.comments.all.single().comments.count { it.body.startsWith("Done, @[usr_") })
+        rule.onNodeWithText("Resolve").performClick()
+        shown("No comments yet.")
+        rule.onNodeWithText("Show resolved").performClick()
+        shown("Open again")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        shown("Ask about this page")
+        // One of its own, on the line the caret is in.
+        rule.onNodeWithContentDescription("first").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Comment on this").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("Comment on this").performScrollTo().performClick()
+        shown("On: an empty line")
+        rule.onNodeWithContentDescription("Write a comment").performTextInput("What goes here?")
+        rule.onNode(hasText("Send") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { app.comments.all.size == 2 }
+        assertEquals("first", app.comments.all.last().block)
     }
 
     @Test

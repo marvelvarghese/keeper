@@ -36,6 +36,8 @@ struct InboxRow: Identifiable {
     let snippet: String
     let at: Date
     let unread: Bool
+    /// It is said in a comment.
+    var comment = false
 }
 
 struct Hit: Identifiable {
@@ -93,6 +95,12 @@ protocol Source: AnyObject {
     func meeting(_ id: String) async throws -> MeetingRow
     /// Has the notes written into the meeting's page.
     func writeNotes(_ meeting: String) async throws
+    func comments(_ page: String) async throws -> [Discussion]
+    /// On a block, or in the discussion `answers`.
+    func comment(_ page: String, on block: String, _ words: String, answers: String?) async throws
+    func resolve(_ page: String, _ discussion: String, _ on: Bool) async throws
+    func people() async throws -> [Person]
+    func readInbox(_ id: String) async throws
 }
 
 /// Invented pages, to try the app without an account. What is written stays until the app closes.
@@ -168,9 +176,37 @@ final class Sample: Source {
         met[i].notes = true
     }
 
+    private var read: Set<String> = []
+    private let ada = Person(id: "usr_" + String(repeating: "a", count: 32), name: "Ada Example")
+    private let grace = Person(id: "usr_" + String(repeating: "b", count: 32), name: "Grace Example")
+    private lazy var said = ["onboarding": [Discussion(id: "c1", block: "first", resolved: false, comments: [
+        Comment(id: "c1", author: grace.id, body: "@[\(ada.id)] can you look at the second step?", at: Self.back(0.7)),
+    ])]]
+
+    func people() async throws -> [Person] { [ada, grace] }
+    func comments(_ page: String) async throws -> [Discussion] { said[page] ?? [] }
+
+    func comment(_ page: String, on block: String, _ words: String, answers: String?) async throws {
+        let made = Comment(id: UUID().uuidString, author: ada.id, body: words, at: Date())
+        var all = said[page] ?? []
+        if let i = all.firstIndex(where: { $0.id == answers }) {
+            all[i].comments.append(made)
+            all[i].count += 1
+        } else { all.append(Discussion(id: made.id, block: block, resolved: false, comments: [made])) }
+        said[page] = all
+    }
+
+    func resolve(_ page: String, _ discussion: String, _ on: Bool) async throws {
+        guard var all = said[page], let i = all.firstIndex(where: { $0.id == discussion }) else { return }
+        all[i].resolved = on
+        said[page] = all
+    }
+
+    func readInbox(_ id: String) async throws { read.insert(id) }
+
     func inbox() async throws -> [InboxRow] {
         [
-            InboxRow(id: "i1", pageId: "onboarding", pageTitle: "Onboarding plan", kind: "mention", snippet: "Can you look at the second step?", at: Self.back(0.7), unread: true),
+            InboxRow(id: "i1", pageId: "onboarding", pageTitle: "Onboarding plan", kind: "mention", snippet: "Can you look at the second step?", at: Self.back(0.7), unread: !read.contains("i1"), comment: true),
             InboxRow(id: "i2", pageId: "budget", pageTitle: "Budget, second draft", kind: "reply", snippet: "Changed, thank you.", at: Self.back(30), unread: false),
         ]
     }

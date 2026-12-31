@@ -65,6 +65,7 @@ class AppModel(val source: Source) : ViewModel() {
             open(PageRow(made.pageId, made.title, null, made.at))
         }
     }, onEnded = ::follow)
+    val comments = Comments(source, viewModelScope)
     /** The sheet to write a question in. */
     var wondering by mutableStateOf(false)
 
@@ -89,6 +90,20 @@ class AppModel(val source: Source) : ViewModel() {
             return@attempt
         }
         page = OpenPage(row, source.open(row), null)
+    }
+
+    /** What the inbox tells of is read then; one that was said in a comment shows the comments. */
+    fun open(row: InboxRow) = attempt {
+        val of = library.rows?.firstOrNull { it.id == row.pageId } ?: PageRow(row.pageId, row.pageTitle, null, row.at)
+        page = OpenPage(of, source.open(of), null)
+        if (row.comment) {
+            comments.of(of.id)
+            comments.show()
+        }
+        if (row.unread) {
+            source.readInbox(row.id)
+            inbox.load()
+        }
     }
 
     fun openById(id: String, title: String) = open(library.rows?.firstOrNull { it.id == id } ?: PageRow(id, title, null, java.time.Instant.now()))

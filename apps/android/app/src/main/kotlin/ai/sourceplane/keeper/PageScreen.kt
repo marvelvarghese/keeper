@@ -94,7 +94,7 @@ private val KINDS = listOf(
 private data class Writing(val block: String, val from: Int, val until: Int)
 
 @Composable
-fun PageScreen(model: EditorModel, title: String, onMenu: () -> Unit) {
+fun PageScreen(model: EditorModel, title: String, comments: Comments, onMenu: () -> Unit) {
     var writing by remember { mutableStateOf<Writing?>(null) }
     LaunchedEffect(writing != null) { model.caretIn = writing != null }
     DisposableEffect(Unit) { onDispose { model.caretIn = false } }
@@ -122,6 +122,13 @@ fun PageScreen(model: EditorModel, title: String, onMenu: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp,
             )
+            Box {
+                IconButton(R.drawable.ic_comment, if (comments.open == 0) "Comments" else "Comments, ${comments.open} open") {
+                    focus.clearFocus()
+                    comments.show()
+                }
+                if (comments.open > 0) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(9.dp).clip(RoundedCornerShape(5.dp)).background(Mark))
+            }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(bottom = 120.dp)) {
             items(model.blocks, key = { it.id }) { block ->
@@ -131,7 +138,10 @@ fun PageScreen(model: EditorModel, title: String, onMenu: () -> Unit) {
         val at = writing
         if (at != null && model.saved != Saved.ReadOnly) {
             HorizontalDivider()
-            Tools(model, at) { focus.clearFocus() }
+            Tools(model, at, onComment = {
+                focus.clearFocus()
+                comments.show(at.block)
+            }) { focus.clearFocus() }
         } else Spacer(Modifier.navigationBarsPadding())
     }
 }
@@ -337,7 +347,7 @@ private fun Other(block: Block, props: JSONObject, side: Modifier) {
 }
 
 @Composable
-private fun Tools(model: EditorModel, at: Writing, onDone: () -> Unit) {
+private fun Tools(model: EditorModel, at: Writing, onComment: () -> Unit, onDone: () -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
@@ -359,6 +369,7 @@ private fun Tools(model: EditorModel, at: Writing, onDone: () -> Unit) {
             Tool("+", "New line below") { model.editor.insertAfter(at.block) }
             Tool("↶", "Undo", model.canUndo) { model.editor.undo() }
             Tool("↷", "Redo", model.canRedo) { model.editor.redo() }
+            IconButton(R.drawable.ic_comment, "Comment on this", onComment)
         }
         TextButton(onDone) { Text("Done") }
     }

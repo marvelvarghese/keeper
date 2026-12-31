@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13); the rest is not cut yet | #289, #290, #291, #292 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14); the rest is not cut yet | #289, #290, #291, #292, #293 |
 
 ## KZ-2 as built
 
@@ -190,3 +190,19 @@ the code departed from `design.md`.
   speaker.
 - **Not tested:** the phone's own microphone, which is only compiled here (the
   sample records a tone), and the calls against a real server.
+
+## KZ-14 as built
+
+- The rules are `keeper.frame`'s `Comments.kt` and `KeeperFrame`'s
+  `Comments.swift`, with the same tests: the order of the discussions, names
+  and pages read in a comment, a name offered after "@", and what is sent.
+- The bubble at the top of a page has a dot while a discussion is open. The one
+  over the keyboard says something about the block the caret is in; without a
+  block it is about the page's first one, and the box says so.
+- An inbox row is read when it is opened, and one from a comment opens the
+  comments.
+- **Changed from the website:** a picked name stays a name in the box, and only
+  what is sent has its id.
+- **Not there:** changing or deleting a comment, mentioning a page, a count
+  beside each block, going from a comment to its line, sharing a page.
+- **Not tested:** against a real server.

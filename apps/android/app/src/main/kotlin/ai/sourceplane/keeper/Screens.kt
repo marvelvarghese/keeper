@@ -1,5 +1,6 @@
 package ai.sourceplane.keeper
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -169,7 +170,7 @@ private fun LazyListScope.inbox(app: AppModel) {
             "reminder" -> "Reminder"
             else -> "Automation"
         }
-        Line(null, R.drawable.ic_inbox, row.pageTitle, listOf(what, row.snippet).filter { it.isNotBlank() }.joinToString(": "), row.at, row.unread) { app.openById(row.pageId, row.pageTitle) }
+        Line(null, R.drawable.ic_inbox, row.pageTitle, listOf(what, row.snippet).filter { it.isNotBlank() }.joinToString(": "), row.at, row.unread) { app.open(row) }
     }
 }
 
@@ -322,6 +323,10 @@ fun SearchScreen(app: AppModel, onBack: () -> Unit) {
     }
 }
 
+/** The dark behind a sheet. Beside the sheet and not around it: a button reads out all that is in it as one. */
+@Composable
+fun Behind(onClose: () -> Unit) = Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)).clickable(onClick = onClose).semantics { contentDescription = "Close" })
+
 /** What the box at the foot opens: a note that becomes a page, or a question, as large as it needs. */
 @Composable
 fun NoteSheet(words: String, button: String, start: String = "", onSave: (String) -> Unit) {
@@ -329,10 +334,11 @@ fun NoteSheet(words: String, button: String, start: String = "", onSave: (String
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val colours = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)).clickable(onClickLabel = "Close") { if (text.isBlank()) onSave("") }) {
+    Box(Modifier.fillMaxSize()) {
+        Behind { if (text.isBlank()) onSave("") }
         Column(
             Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(12.dp).fillMaxWidth()
-                .shadow(14.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(colours.background).clickable(enabled = false) {}.padding(18.dp),
+                .shadow(14.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(colours.background).pointerInput(Unit) { detectTapGestures {} }.padding(18.dp),
         ) {
             Box(Modifier.heightIn(min = 96.dp, max = 320.dp)) {
                 if (text.isEmpty()) Text(words, color = colours.onSurfaceVariant, fontSize = 18.sp)

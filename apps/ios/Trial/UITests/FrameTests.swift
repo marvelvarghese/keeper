@@ -122,6 +122,29 @@ final class FrameTests: XCTestCase {
         XCTAssertFalse(app.buttons["source-2"].exists)
     }
 
+    func testACommentIsAnsweredAndResolved() {
+        app.buttons["Menu"].tap()
+        see(shade, "the menu")
+        row("Inbox").tap()
+        row("Onboarding plan").tap()
+        // The names in it are read.
+        see(app.staticTexts["@Ada Example can you look at the second step?"], "the comment")
+        app.buttons["Reply"].tap()
+        see(app.staticTexts["Answering Grace Example"], "whom it answers")
+        let box = app.descendants(matching: .any)["comment"]
+        box.tap()
+        app.typeText("Done, @gra")
+        see(app.buttons["name-Grace Example"], "the name")
+        app.buttons["name-Grace Example"].tap()
+        app.typeText("thank you")
+        app.buttons["Send"].tap()
+        see(app.staticTexts["Done, @Grace Example thank you"], "the answer")
+        app.buttons["Resolve"].tap()
+        see(app.staticTexts["No comments yet."], "that none is open")
+        app.buttons["Show resolved"].tap()
+        see(app.buttons["Open again"], "the resolved one")
+    }
+
     func testAMeetingIsRecordedAndItsNotesWritten() {
         places.tap()
         app.buttons["place-Meetings"].tap()
