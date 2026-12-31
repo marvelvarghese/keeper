@@ -140,7 +140,7 @@ private struct Line: View {
     var body: some View {
         Button(action: act) {
             HStack(spacing: 12) {
-                Group { if let icon { Text(icon) } else { Image(systemName: symbol).foregroundStyle(Ink.quiet) } }.frame(width: 24)
+                Group { if let icon { Text(icon) } else { Image(systemName: symbol).foregroundStyle(Ink.quiet) } }.frame(width: 24).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.callout.weight(.semibold)).lineLimit(1)
                     Text([more, ago(at, now: Date())].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(Ink.quiet).lineLimit(1)
@@ -185,6 +185,7 @@ struct SearchScreen: View {
                 }
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 0)
+            .accessibilityIdentifier("found")
         }
         .background(Ink.paper)
         .onAppear { typing = true }

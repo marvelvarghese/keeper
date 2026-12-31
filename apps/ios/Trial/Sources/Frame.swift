@@ -227,7 +227,7 @@ private struct Menu: View {
             close()
         } label: {
             HStack(spacing: 12) {
-                Group { if let icon { Text(icon) } else { Image(systemName: symbol).foregroundStyle(here ? Ink.ink : Ink.quiet) } }.frame(width: 24)
+                Group { if let icon { Text(icon) } else { Image(systemName: symbol).foregroundStyle(here ? Ink.ink : Ink.quiet) } }.frame(width: 24).accessibilityHidden(true)
                 Text(name).fontWeight(here ? .semibold : .regular).lineLimit(1)
                 Spacer()
                 if count > 0 { Text("\(count)").font(.footnote.weight(.semibold)).foregroundStyle(Ink.quiet) }

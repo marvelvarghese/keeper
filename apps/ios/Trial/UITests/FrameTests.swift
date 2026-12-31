@@ -87,8 +87,10 @@ final class FrameTests: XCTestCase {
         app.buttons["Search"].tap()
         see(app.textFields["Search"], "search")
         app.typeText("trip")
-        gone(row("Weekly review"), "the other pages")
-        row("Trip ideas").tap()
+        // The screen under the search still has its own rows.
+        let found = app.collectionViews["found"].buttons
+        gone(found.matching(NSPredicate(format: "label BEGINSWITH %@", "Weekly review")).firstMatch, "the other pages")
+        found.matching(NSPredicate(format: "label BEGINSWITH %@", "Trip ideas")).firstMatch.tap()
         see(app.textViews["first"], "the page")
     }
 }
