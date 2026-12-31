@@ -300,7 +300,7 @@ class FrameTest {
         // One of its own, on the line the caret is in.
         rule.onNodeWithContentDescription("first").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Comment on this").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithContentDescription("Comment on this").performClick()
+        rule.onNodeWithContentDescription("Comment on this").performScrollTo().performClick()
         shown("On: an empty line")
         rule.onNodeWithContentDescription("Write a comment").performTextInput("What goes here?")
         rule.onNode(hasText("Send") and hasClickAction()).performClick()
