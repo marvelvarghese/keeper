@@ -7,15 +7,20 @@ import UIKit
 /// and tells of a Backspace before the first letter, which SwiftUI's cannot.
 struct BlockText: UIViewRepresentable {
     let model: EditorModel
+    /// The field, which can go from one block to another (EditorModel.trade).
+    let id: String
+    /// Only so that SwiftUI sees that there is something to draw: what is drawn is asked of the model then.
     let block: Block
     let font: UIFont
     let name: String
 
-    func makeCoordinator() -> Coordinator { Coordinator(model) }
+    func makeCoordinator() -> Coordinator { Coordinator(model, id) }
 
     func makeUIView(context: Context) -> Field {
         let view = Field()
-        view.delegate = context.coordinator
+        let coordinator = context.coordinator
+        coordinator.view = view
+        view.delegate = coordinator
         view.isScrollEnabled = false
         view.backgroundColor = .clear
         view.textContainerInset = .zero
@@ -23,27 +28,20 @@ struct BlockText: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         // What the phone guesses comes next stands in the text before it is accepted: it must never reach the page.
         view.inlinePredictionType = .no
-        if block.kind == "codeBlock" {
-            view.autocorrectionType = .no
-            view.autocapitalizationType = .none
-            view.smartQuotesType = .no
-            view.smartDashesType = .no
-            view.spellCheckingType = .no
+        view.onBackspaceAtStart = { [model, weak coordinator] in
+            if let coordinator { model.editor.backspaceAtStart(coordinator.block) }
         }
-        view.accessibilityIdentifier = block.id
         return view
     }
 
     func updateUIView(_ view: Field, context: Context) {
         let coordinator = context.coordinator
-        coordinator.block = block
+        coordinator.font = font
         view.isEditable = model.saved != .readOnly
         view.accessibilityLabel = name
-        view.onBackspaceAtStart = { [model, id = block.id] in
-            if !model.typedAhead(from: id, "") { model.editor.backspaceAtStart(id) }
-        }
-        coordinator.draw(view, font)
-        if let asked = model.caret, asked.block == block.id { coordinator.place(view, asked) }
+        view.write(code: block.kind == "codeBlock")
+        coordinator.draw(view)
+        if let asked = model.caret, asked.block == coordinator.block { coordinator.place(view, asked) }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Field, context _: Context) -> CGSize? {
@@ -57,6 +55,20 @@ struct BlockText: UIViewRepresentable {
 
         // The page has its own undo: this one would know only of its own words.
         override var undoManager: UndoManager? { nil }
+
+        private var forCode: Bool?
+
+        /// In code the keyboard changes nothing by itself.
+        func write(code: Bool) {
+            guard forCode != code else { return }
+            forCode = code
+            autocorrectionType = code ? .no : .default
+            autocapitalizationType = code ? .none : .sentences
+            smartQuotesType = code ? .no : .default
+            smartDashesType = code ? .no : .default
+            spellCheckingType = code ? .no : .default
+            if isFirstResponder { reloadInputViews() }
+        }
 
         override func deleteBackward() {
             if markedTextRange == nil, selectedRange == NSRange(location: 0, length: 0) { return onBackspaceAtStart() }
@@ -74,7 +86,9 @@ struct BlockText: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         private let model: EditorModel
-        var block: Block?
+        private let id: String
+        var font = UIFont.preferredFont(forTextStyle: .body)
+        weak var view: Field?
         private var drawn: (spans: [Span], font: UIFont)?
         /// The words both the view and the document had last. A view that says
         /// something else holds a letter that is still on its way here.
@@ -82,14 +96,17 @@ struct BlockText: UIViewRepresentable {
         /// This is changing the view, not the person.
         private var drawing = false
 
-        init(_ model: EditorModel) { self.model = model }
+        init(_ model: EditorModel, _ id: String) { (self.model, self.id) = (model, id) }
+
+        /// Asked each time: SwiftUI can draw this field again with what it was given before the last letter.
+        var block: String { model.block(in: id) }
 
         /// What the document says wins, but never while a word is being composed: that would break Malayalam or Japanese typing.
-        func draw(_ view: UITextView, _ font: UIFont) {
+        func draw(_ view: UITextView) {
             // A letter being put in can make SwiftUI draw before it is told here: drawing now would take the letter out.
             guard view.markedTextRange == nil, view.text == told else { return }
-            // Read now: SwiftUI can draw this field again with the block it was given before the last letter.
-            guard let id = block?.id, let block = model.editor.blocks.first(where: { $0.id == id }) else { return }
+            guard let block = model.editor.blocks.first(where: { $0.id == self.block }) else { return }
+            if view.accessibilityIdentifier != block.id { view.accessibilityIdentifier = block.id }
             let same = told == block.words
             if same, let drawn, drawn.font == font, drawn.spans == block.spans || (plain(drawn.spans) && plain(block.spans)) {
                 self.drawn = (block.spans, font)
@@ -117,6 +134,14 @@ struct BlockText: UIViewRepresentable {
 
         private func plain(_ spans: [Span]) -> Bool { spans.allSatisfy { $0.atom == nil && $0.marks.isEmpty } }
 
+        /// This field has the caret: now, before the next letter, it holds its block's words, with the caret at `at`.
+        func settle(at: Int) {
+            guard let view else { return }
+            draw(view)
+            view.selectedRange = NSRange(location: min(at, view.textStorage.length), length: 0)
+            writing(view)
+        }
+
         func place(_ view: Field, _ asked: Caret) {
             // After this drawing: taking the caret changes what is being drawn.
             let take = { [weak self, weak view] in
@@ -124,25 +149,24 @@ struct BlockText: UIViewRepresentable {
                     guard let self, let view, view.window != nil, self.model.caret == asked else { return }
                     self.model.took(asked)
                     view.becomeFirstResponder()
-                    view.selectedRange = NSRange(location: min(asked.at, view.textStorage.length), length: 0)
+                    self.settle(at: asked.at)
                 }
             }
             if view.window == nil { view.onShown = take } else { take() }
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            if let block, model.typedAhead(from: block.id, text) { return false }
             // A line ends in the document, not in this field.
-            guard text.contains("\n"), let block, block.kind != "codeBlock" else { return true }
+            guard text.contains("\n"), model.editor.blocks.first(where: { $0.id == block })?.kind != "codeBlock" else { return true }
             let now = (view.text as NSString).replacingCharacters(in: range, with: text)
-            model.editor.typed(block.id, now, at: range.location + text.utf16.count)
+            model.editor.typed(block, now, at: range.location + text.utf16.count)
             return false
         }
 
         func textViewDidChange(_ view: UITextView) {
-            guard !drawing, let block else { return }
+            guard !drawing else { return }
             told = view.text
-            model.editor.typed(block.id, view.text, at: view.selectedRange.location + view.selectedRange.length)
+            model.editor.typed(block, view.text, at: view.selectedRange.location + view.selectedRange.length)
         }
 
         func textViewDidChangeSelection(_ view: UITextView) {
@@ -150,16 +174,20 @@ struct BlockText: UIViewRepresentable {
             writing(view)
         }
 
-        func textViewDidBeginEditing(_ view: UITextView) { writing(view) }
+        func textViewDidBeginEditing(_ view: UITextView) {
+            model.focus = self
+            writing(view)
+        }
 
         func textViewDidEndEditing(_: UITextView) {
-            if model.writing?.block == block?.id { model.writing = nil }
+            guard model.focus === self else { return }
+            model.focus = nil
+            model.writing = nil
         }
 
         private func writing(_ view: UITextView) {
-            guard let block else { return }
             let range = view.selectedRange
-            let now = Writing(block: block.id, from: range.location, until: range.location + range.length)
+            let now = Writing(block: block, from: range.location, until: range.location + range.length)
             if model.writing != now { model.writing = now }
         }
     }

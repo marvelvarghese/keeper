@@ -117,3 +117,7 @@ jobs:
           print(max(phones)[1])')
           xcodebuild test -project KeeperTrial.xcodeproj -scheme KeeperTrial -destination "id=$phone" -derivedDataPath DerivedData \
             | grep --line-buffered -E "Test Case|error:|Executed|\*\* "
+          # Letters lost to a race are lost now and then: this one has to hold each time.
+          xcodebuild test-without-building -project KeeperTrial.xcodeproj -scheme KeeperTrial -destination "id=$phone" -derivedDataPath DerivedData \
+            -only-testing:KeeperTrialUITests/WritingTests/testTypingOnAfterReturnLosesNothing -test-iterations 8 \
+            | grep --line-buffered -E "Test Case.*(passed|failed)|error:|Executed|\*\* "

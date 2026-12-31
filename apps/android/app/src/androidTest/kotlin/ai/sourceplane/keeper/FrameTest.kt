@@ -1,0 +1,143 @@
+package ai.sourceplane.keeper
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** The frame around the pages, on an Android phone, with the sample's pages (keeper-phones KZ-9). */
+@OptIn(ExperimentalTestApi::class)
+class FrameTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var app: AppModel
+
+    @Before
+    fun open() {
+        rule.runOnUiThread { app = AppModel(Sample(rule.activity)) }
+        rule.setContent { Ink { App(app) } }
+        shown("Recent pages")
+    }
+
+    private fun shown(words: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty() }
+
+    /** From a tenth to nine tenths of the screen, or back. */
+    private fun pull(right: Boolean, at: Float = 0.4f) = rule.onRoot().performTouchInput {
+        val y = height * at
+        down(Offset(width * if (right) 0.15f else 0.9f, y))
+        for (step in 1..12) moveTo(Offset(width * (if (right) 0.15f + step * 0.06f else 0.9f - step * 0.06f), y), 16)
+        up()
+    }
+
+    private val menuIsOpen get() = rule.onAllNodesWithContentDescription("Close the menu").fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun theSideMenuFollowsAPull() {
+        assertEquals(false, menuIsOpen)
+        pull(right = true)
+        rule.waitUntil(5_000) { menuIsOpen }
+        rule.onNodeWithText("Example workspace").assertIsDisplayed()
+        pull(right = false)
+        rule.waitUntil(5_000) { !menuIsOpen }
+        rule.onNodeWithContentDescription("Menu").performClick()
+        rule.waitUntil(5_000) { menuIsOpen }
+        rule.waitForIdle()
+        rule.onNodeWithText("Inbox").performClick()
+        shown("Budget, second draft")
+        assertEquals(Screen.Inbox, app.screen)
+        rule.waitUntil(5_000) { !menuIsOpen }
+    }
+
+    @Test
+    fun oneButtonHoldsThePlaces() {
+        rule.onNodeWithContentDescription("Home, Meetings or Ask. A recording waits for notes").performClick()
+        shown("Ask")
+        rule.onNodeWithText("Ask").performClick()
+        rule.waitUntil(5_000) { app.screen == Screen.Ask }
+        rule.waitForIdle()
+        // Press, slide to a name and let go.
+        val from = rule.onNodeWithContentDescription("Home, Meetings or Ask. A recording waits for notes").fetchSemanticsNode().boundsInRoot.center
+        val screen = rule.onRoot()
+        screen.performTouchInput { down(from) }
+        rule.mainClock.advanceTimeBy(400)
+        screen.performTouchInput { moveTo(Offset(width * 0.4f, from.y), 60) }
+        screen.performTouchInput { moveTo(Offset(width * 0.5f, from.y), 60) }
+        screen.performTouchInput { up() }
+        rule.waitUntil(5_000) { app.screen == Screen.Meetings }
+        shown("Call with a customer")
+    }
+
+    @Test
+    fun aRowSlidesAsideForFavoriteAndTrash() {
+        rule.runOnUiThread { app.go(Screen.Pages) }
+        shown("Weekly review")
+        fun slide() = rule.onNodeWithText("Weekly review").performTouchInput {
+            down(Offset(centerX, centerY))
+            repeat(10) { moveBy(Offset(-40f, 0f), 16) }
+            up()
+        }
+        slide()
+        rule.onNodeWithText("Favorite").performClick()
+        rule.waitUntil(5_000) { app.favorites.rows.orEmpty().any { it.title == "Weekly review" } }
+        rule.waitForIdle()
+        slide()
+        rule.onNodeWithText("Trash").performClick()
+        shown("Moved to the trash")
+        assertNull(app.library.rows!!.firstOrNull { it.title == "Weekly review" })
+        rule.onNodeWithText("Undo").performClick()
+        shown("Weekly review")
+        // To the right the finger is the side menu's.
+        assertEquals(false, menuIsOpen)
+        pull(right = true, at = 0.35f)
+        rule.waitUntil(5_000) { menuIsOpen }
+    }
+
+    @Test
+    fun aNoteBecomesAPageAndIsWrittenIn() {
+        rule.onNodeWithText("Write anything").performClick()
+        rule.onNodeWithContentDescription("Write anything").performTextInput("Call the printer\nAsk about paper")
+        rule.onNodeWithText("Save").performClick()
+        shown("Saved as a new page")
+        rule.onNodeWithText("Open").performClick()
+        rule.waitUntil(5_000) { app.page != null }
+        rule.waitForIdle()
+        val first = rule.onNodeWithContentDescription("first")
+        first.performClick()
+        first.assertIsFocused()
+        // While writing, the foot is out of the way.
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("New note").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Done").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("New note").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(5_000) { app.page == null }
+        shown("Call the printer")
+    }
+
+    @Test
+    fun searchFindsAPage() {
+        rule.onNodeWithContentDescription("Menu").performClick()
+        rule.waitUntil(5_000) { menuIsOpen }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Search").performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("trip")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Every kind of block").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Trip ideas").performClick()
+        rule.waitUntil(5_000) { app.page?.row?.title == "Trip ideas" }
+    }
+}

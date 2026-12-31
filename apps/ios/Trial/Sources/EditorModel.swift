@@ -27,16 +27,20 @@ struct Writing: Equatable {
 final class EditorModel {
     let editor: Editor
     private(set) var blocks: [Block]
-    /// Asked for and not yet given: the field that takes it calls `took`.
+    /// Asked for while no field has it, and not yet given: the field that takes it calls `took`.
     private(set) var caret: Caret?
     private(set) var canUndo = false
     private(set) var canRedo = false
     private(set) var saved: Saved
     var writing: Writing?
 
+    /// Which field each block is written in, and back; one that is not here has the field of its own name.
+    private var views: [String: String] = [:]
+    @ObservationIgnored private var held: [String: String] = [:]
+    /// The field with the caret.
+    @ObservationIgnored weak var focus: BlockText.Coordinator?
     @ObservationIgnored private let home: Home?
     @ObservationIgnored private var turn = 0
-    @ObservationIgnored private var askedAt = 0.0
     /// What the server is known to have.
     @ObservationIgnored private var sent: Data
     @ObservationIgnored private var sentEdits = 0
@@ -51,37 +55,47 @@ final class EditorModel {
         editor.onChange = { [weak self] in self?.changed() }
     }
 
-    /// After Return the caret needs a moment to reach the new line, on a slow
-    /// phone a long one. What is typed meanwhile still comes from the old
-    /// field: it goes where the caret was asked to be, a Return or a Backspace too.
-    func typedAhead(from: String, _ words: String) -> Bool {
-        // Five seconds without the caret arriving: it never will, and the field is itself again.
-        let now = ProcessInfo.processInfo.systemUptime
-        guard let asked = caret, asked.block != from, now - askedAt < 5,
-              let was = editor.blocks.first(where: { $0.id == asked.block })?.words as NSString? else { return false }
-        askedAt = now
-        let at = min(asked.at, was.length)
-        if words.isEmpty, at == 0 {
-            editor.backspaceAtStart(asked.block)
-            return true
-        }
-        // A Backspace takes a whole letter, however many units it has.
-        let taken = words.isEmpty ? was.rangeOfComposedCharacterSequence(at: at - 1) : NSRange(location: at, length: 0)
-        let after = taken.location + words.utf16.count
-        editor.typed(asked.block, was.replacingCharacters(in: taken, with: words), at: after)
-        if caret == asked { caret = Caret(block: asked.block, at: after, turn: asked.turn) }
-        return true
+    /// A block and the field it is written in.
+    struct Row: Identifiable {
+        /// The field, which can go from one block to another.
+        let id: String
+        let block: Block
+    }
+
+    var rows: [Row] { blocks.map { Row(id: views[$0.id] ?? $0.id, block: $0) } }
+
+    /// The block that a field is for, now.
+    func block(in view: String) -> String { held[view] ?? view }
+
+    /// The field with the caret goes to the block that the caret goes to, and
+    /// that block's own field, there or not yet, goes where it was. iOS gives
+    /// letters to a field for a while after the caret has left it, so in fast
+    /// typing the caret must not leave: the line above gets the new field.
+    private func trade(_ one: String, _ other: String) {
+        let (first, second) = (views[one] ?? one, views[other] ?? other)
+        (views[one], views[other]) = (second, first)
+        (held[second], held[first]) = (one, other)
     }
 
     /// A field that comes back on the screen later must not take the caret again.
     func took(_ asked: Caret) { if caret == asked { caret = nil } }
 
     private func changed() {
+        let before = blocks
         blocks = editor.blocks
         if let asked = editor.caret, asked.turn != turn {
             turn = asked.turn
-            caret = asked
-            askedAt = ProcessInfo.processInfo.systemUptime
+            if let focus {
+                if focus.block != asked.block { trade(focus.block, asked.block) }
+                focus.settle(at: asked.at)
+            } else {
+                caret = asked
+            }
+        } else if let focus, !blocks.contains(where: { $0.id == focus.block }), let index = before.firstIndex(where: { $0.id == focus.block }),
+                  let near = before[..<index].last(where: { one in one.editable && blocks.contains { $0.id == one.id } }) {
+            // Undo took the line away: the writing goes on in the one above.
+            trade(focus.block, near.id)
+            focus.settle(at: blocks.first { $0.id == near.id }?.words.utf16.count ?? 0)
         }
         canUndo = editor.canUndo
         canRedo = editor.canRedo
