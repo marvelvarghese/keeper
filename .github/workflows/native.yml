@@ -87,6 +87,20 @@ jobs:
           disable-animations: true
           working-directory: apps/android
           script: gradle :app:connectedDebugAndroidTest --no-daemon
+      # Gradle's own words leave out the line.
+      - name: If a check failed, where
+        if: failure()
+        working-directory: apps/android/app/build/outputs/androidTest-results
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as tree
+          for file in glob.glob("**/*.xml", recursive=True):
+              for case in tree.parse(file).iter("testcase"):
+                  for failure in case.findall("failure"):
+                      lines = failure.text.splitlines()
+                      print("==", case.get("classname"), case.get("name"), *lines[:3], *[line for line in lines if "sourceplane" in line][:8], sep="\n")
+          PY
+          find . -name "logcat-*NoteBecomes*" -exec grep -E " (E|F) |am_|ActivityTaskManager|ANR" {} + | tail -30 || true
 
   apple:
     name: the document in Swift, and the iPhone app
