@@ -25,9 +25,16 @@ final class WritingTests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 10), "a tap in \(id) does not start writing. \(seen())")
     }
 
+    /// Until it is well on the screen and the page is still: a tap on a page that glides only stops it.
     private func scroll(to element: XCUIElement) {
-        for _ in 0 ..< 20 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+        let low = app.frame.height * 0.8
+        for _ in 0 ..< 20 where !(element.exists && element.isHittable && element.frame.maxY < low) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(element.isHittable, "\(element) is not on the screen")
+        var was = CGRect.zero
+        wait("the page is still") {
+            defer { was = element.frame }
+            return element.frame == was
+        }
     }
 
     /// The fields on the screen, for a failure to say what it found.
@@ -96,6 +103,6 @@ final class WritingTests: XCTestCase {
         scroll(to: box)
         let was = box.isSelected
         box.tap()
-        wait("it is ticked") { box.isSelected != was }
+        wait("it is ticked, at \(box.frame)") { box.isSelected != was }
     }
 }
