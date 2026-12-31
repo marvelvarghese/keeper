@@ -350,7 +350,7 @@ final class KeeperApi: Source {
     }
 
     func rename(_ name: String?) async throws {
-        _ = try await call(Nothing.self, "PATCH", "/v1/auth/profile", ["displayName": name ?? NSNull()] as [String: Any])
+        _ = try await call(Nothing.self, "PATCH", "/v1/auth/profile", ["displayName": name as Any? ?? NSNull()] as [String: Any])
         account.displayName = name
     }
 
@@ -376,7 +376,7 @@ final class KeeperApi: Source {
     }
 
     func keep(_ habits: Habits) async throws {
-        _ = try await call(Nothing.self, "PATCH", "\(org)/meeting-prefs", ["autoEnhance": habits.writeNotes, "hideNumbers": habits.hideNumbers, "noticeText": habits.notice ?? NSNull()] as [String: Any])
+        _ = try await call(Nothing.self, "PATCH", "\(org)/meeting-prefs", ["autoEnhance": habits.writeNotes, "hideNumbers": habits.hideNumbers, "noticeText": habits.notice as Any? ?? NSNull()] as [String: Any])
     }
 
     func trashed() async throws -> [PageRow] {
