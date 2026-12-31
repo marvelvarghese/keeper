@@ -43,6 +43,7 @@ class Kept(private val home: File) {
     private val waiting = home.resolve("waiting")
     private val pages = home.resolve("pages")
     private val refusals = home.resolve("refused")
+    private var over = false
     private val written = waiting.list().orEmpty().filter { it.toLongOrNull() != null }.sortedBy { it.toLong() }
         .mapNotNull { name -> opOf(waiting.resolve(name).readText())?.let { name.toLong() to it } }.toMutableList()
 
@@ -111,8 +112,14 @@ class Kept(private val home: File) {
         refusals.resolve(one.key).delete()
     }
 
+    /** The person signed out: nothing is written here any more, by whoever is still busy. */
+    @Synchronized fun end() {
+        over = true
+    }
+
     /** All of it or none of it, also when the phone stops halfway. */
     private fun put(file: File, bytes: ByteArray) {
+        if (over) return
         file.parentFile!!.mkdirs()
         val part = File(file.path + PART)
         part.writeBytes(bytes)

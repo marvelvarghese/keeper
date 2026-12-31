@@ -66,7 +66,8 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -103,16 +104,29 @@ object Titles {
 /** Yellow means one thing: look here. */
 val Mark = Color(0xFFE8C33A)
 
-/** What outlives a turn of the phone. The session is only in memory: closing the app signs out. */
-class TrialModel : ViewModel() {
+/** What outlives a turn of the phone. Who signed in stays signed in, until they sign out or the server ends it. */
+class TrialModel(context: Application) : AndroidViewModel(context) {
+    val phone = Phone(context)
     var app by mutableStateOf<AppModel?>(null)
+        private set
+
+    init {
+        KeeperApi(phone).takeIf { it.resume() }?.let(::enter)
+    }
+
+    fun enter(source: Source) {
+        app?.source?.end()
+        app = AppModel(source) { app = null }
+    }
 }
 
 @Composable
 private fun Trial(trial: TrialModel = viewModel()) {
     val context = LocalContext.current.applicationContext
     val app = trial.app
-    if (app != null) App(app) else SignIn(onSample = { trial.app = AppModel(Sample(context)) { trial.app = null } }, onSignedIn = { trial.app = AppModel(it) { trial.app = null } })
+    // The server ended the session: what is on this phone stays for when they are back.
+    val again = app?.source?.line == Line.Out
+    if (app != null && !again) App(app) else SignIn(trial.phone, again, onSample = { trial.enter(Sample(context)) }, onSignedIn = trial::enter)
 }
 
 /** The whole app: the page over the side menu, the foot, and what comes over them. */
@@ -139,6 +153,7 @@ fun App(app: AppModel) {
     }
     RuleDialog(recording)
     ChangeDialog(app)
+    RefusedDialog(app)
     recording.problem?.let { AlertDialog({ recording.problem = null }, { TextButton({ recording.problem = null }) { Text("OK") } }, text = { Text(it) }) }
 }
 
@@ -252,8 +267,8 @@ private fun Said(notice: Notice, onGone: () -> Unit) {
 }
 
 @Composable
-private fun SignIn(onSample: () -> Unit, onSignedIn: (KeeperApi) -> Unit) {
-    val api = remember { KeeperApi() }
+private fun SignIn(phone: Phone, again: Boolean, onSample: () -> Unit, onSignedIn: (KeeperApi) -> Unit) {
+    val api = remember { KeeperApi(phone) }
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -275,7 +290,7 @@ private fun SignIn(onSample: () -> Unit, onSignedIn: (KeeperApi) -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding().padding(24.dp), Arrangement.spacedBy(14.dp)) {
         Text("All your notes", style = Titles.large, color = MaterialTheme.colorScheme.onBackground)
-        Text("A trial. It opens Keeper's test copy, not your real pages.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+        Text(if (again) "Please sign in again. What you wrote is still on this phone." else "A trial. It opens Keeper's test copy, not your real pages.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
         Button(onSample, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Try it with sample pages", fontSize = 16.sp) }
         val asked = challenge
         if (asked == null) {

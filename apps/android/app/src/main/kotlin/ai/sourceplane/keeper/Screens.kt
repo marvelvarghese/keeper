@@ -94,7 +94,11 @@ fun Place(app: AppModel, onMenu: () -> Unit) {
     if (app.screen == Screen.Ask) return AskScreen(app, onMenu)
     val today = remember { LocalDate.now() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(R.drawable.ic_menu, "Menu", onMenu) }
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(R.drawable.ic_menu, "Menu", onMenu)
+            Spacer(Modifier.weight(1f))
+            if (app.source.line == Line.Off) NoLine()
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("list"), contentPadding = LIST) {
             when (app.screen) {
                 Screen.Home -> home(app, today)
@@ -326,6 +330,10 @@ fun SearchScreen(app: AppModel, onBack: () -> Unit) {
         }
     }
 }
+
+/** All that says there is no connection: the app goes on with what is on the phone. */
+@Composable
+fun NoLine() = Icon(painterResource(R.drawable.ic_offline), "No connection", Modifier.padding(horizontal = 10.dp).size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** The dark behind a sheet. Beside the sheet and not around it: a button reads out all that is in it as one. */
 @Composable

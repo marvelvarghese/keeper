@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -40,6 +43,10 @@ fun LazyListScope.settings(app: AppModel) {
     val who = app.source.account
     item { Entry("Name", who.displayName ?: "Not set") { app.changing = Changing.Name } }
     item { Entry("Email", who.email ?: "Not signed in", null) }
+    if (app.refused.isNotEmpty()) {
+        part("Not taken by the server")
+        items(app.refused, key = { "refused ${it.key}" }) { one -> Entry(one.title, "Send it somewhere or put it away") { app.reading = one } }
+    }
     part("Your meetings")
     val habits = app.habits.rows?.firstOrNull()
     item { app.habits.problem?.let { Quiet(it) } }
@@ -85,6 +92,20 @@ private fun Toggle(name: String, words: String, on: Boolean, onChange: (Boolean)
     Switch(on, null)
 }
 
+/** Writing that the server did not take: a page that is gone, or closed to this person. It is only here. */
+@Composable
+fun RefusedDialog(app: AppModel) {
+    val one = app.reading ?: return
+    val context = LocalContext.current
+    AlertDialog(
+        { app.reading = null },
+        { TextButton({ pass(context, "${one.title}\n\n${one.words}") }) { Text("Send it somewhere", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton({ app.forget(one) }) { Text("Delete it", color = MaterialTheme.colorScheme.error) } },
+        title = { Text(one.title) },
+        text = { Text(one.words, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) },
+    )
+}
+
 enum class Changing { Name, Notice, Leaving }
 
 @Composable
@@ -101,7 +122,7 @@ fun ChangeDialog(app: AppModel) {
         },
         dismissButton = { TextButton(close) { Text("Cancel") } },
         title = { Text("Sign out of Keeper?") },
-        text = { Text(if (app.unsaved) "Something you wrote has not reached the server yet. It is lost if you sign out now." else "Your notes stay in your workspace.") },
+        text = { Text(if (app.unsaved) "Something you did here has not reached the server yet. It is lost if you sign out now." else "Your notes stay in your workspace.") },
     )
     val name = what == Changing.Name
     var text by remember(what) { mutableStateOf((if (name) app.source.account.displayName else app.habits.rows?.firstOrNull()?.notice).orEmpty()) }

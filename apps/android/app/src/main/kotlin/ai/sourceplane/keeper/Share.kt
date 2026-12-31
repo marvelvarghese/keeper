@@ -131,7 +131,7 @@ class Sharing(private val source: Source, private val scope: CoroutineScope) {
     fun publish(on: Boolean) = work({ if (it is ApiError) notPublished(it.status, it.code) else said(it) }) { source.publish(it, on) }
 }
 
-private fun pass(context: Context, words: String) = context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words), null))
+fun pass(context: Context, words: String) = context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words), null))
 
 @Composable
 fun ShareSheet(app: AppModel) {

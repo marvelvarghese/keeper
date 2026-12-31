@@ -8,6 +8,7 @@ import java.util.Base64
 import java.util.UUID
 import keeper.document.Chunk
 import keeper.document.PageDoc
+import keeper.editor.Refused
 import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
@@ -48,9 +49,22 @@ data class ChatRow(val id: String, val title: String, val at: Instant)
 /** A question that was taken, and the answer that is being written. */
 class Asked(val chat: String, val question: Talk, val answer: Talk)
 
+/** Is there a connection: yes, no, or the server wants the person to sign in again. */
+enum class Line { On, Off, Out }
+
 /** Where the app's pages come from: Keeper's test copy, or a sample that stays on the phone. */
 interface Source {
     val account: Account
+    val line: Line
+    /** How much was done here that the server has not got. */
+    val waiting: Int
+    /** Sends what waits and brings what is worth having here; answers what to tell the person. */
+    suspend fun sync(): List<String>
+    /** What the server did not take. */
+    fun refused(): List<Refused>
+    fun forget(one: Refused)
+    /** Another takes its place: nothing more is written here. */
+    fun end() = Unit
     suspend fun library(): List<PageRow>
     suspend fun favorites(): List<PageRow>
     suspend fun meetings(): List<MeetingRow>
@@ -115,6 +129,11 @@ class Sample(context: Context) : Source {
     override var account = Account("Example workspace", "Ada Example", null)
         private set
     private var habits = Habits(false, true, null)
+    override val line = Line.On
+    override val waiting = 0
+    override suspend fun sync() = emptyList<String>()
+    override fun refused() = emptyList<Refused>()
+    override fun forget(one: Refused) = Unit
 
     override suspend fun rename(name: String?) {
         account = account.copy(displayName = name)

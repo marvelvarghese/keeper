@@ -6,10 +6,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import keeper.document.DocException
+import keeper.editor.Refused
 import keeper.frame.Place
 import keeper.frame.noteOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 enum class Screen(val title: String, val place: Place?) {
     Home("Home", Place.Home), Meetings("Meetings", Place.Meetings), Ask("Ask", Place.Ask), Pages("All pages", null), Inbox("Inbox", null), Settings("Settings", null)
@@ -75,10 +77,16 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
 
     init {
         refresh()
+        viewModelScope.launch { keepUp() }
     }
 
     fun refresh() {
-        for (shelf in listOf(library, favorites, meetings, inbox, asking.earlier)) viewModelScope.launch { shelf.load() }
+        for (shelf in listOf(meetings, inbox, asking.earlier)) viewModelScope.launch { shelf.load() }
+        viewModelScope.launch {
+            library.load()
+            favorites.load()
+            catchUp()
+        }
         if (screen == Screen.Settings) for (shelf in listOf(members, habits, trashed)) viewModelScope.launch { shelf.load() }
     }
 
@@ -115,8 +123,6 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
 
     private suspend fun opened(row: PageRow): OpenPage {
         val model = source.open(row)
-        drafts.removeAll { it.saved != Saved.Saving && it.saved != Saved.Offline }
-        if (model !in drafts) drafts += model
         return OpenPage(row, model, null)
     }
 
@@ -145,6 +151,7 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
             val made = source.create(title, words)
             library.load()
             notice = Notice("Saved as a new page", "Open") { open(made) }
+            catchUp()
         }
     }
 
@@ -218,9 +225,42 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
         notice = Notice("Put back")
     }
 
-    /** Written here and not yet on the server. */
-    private val drafts = mutableListOf<EditorModel>()
-    val unsaved get() = drafts.any { it.saved == Saved.Saving || it.saved == Saved.Offline }
+    /** Something done here has not reached the server. */
+    val unsaved get() = source.waiting > 0
+
+    var refused by mutableStateOf(source.refused())
+        private set
+    /** One of those, to read, pass on or put away. */
+    var reading by mutableStateOf<Refused?>(null)
+
+    fun forget(one: Refused) {
+        source.forget(one)
+        refused = source.refused()
+        reading = null
+    }
+
+    private val syncing = Mutex()
+
+    /** What waits here goes to the server, and what is worth having comes. */
+    private suspend fun catchUp() {
+        if (!syncing.tryLock()) return
+        try {
+            source.sync().firstOrNull()?.let { notice = Notice(it) }
+            refused = source.refused()
+        } finally {
+            syncing.unlock()
+        }
+    }
+
+    /** Often while something waits or there is no connection, seldom otherwise. */
+    private suspend fun keepUp() {
+        while (source.line != Line.Out) {
+            delay(if (source.waiting > 0 || source.line == Line.Off) 10_000 else 120_000)
+            val away = source.line == Line.Off
+            catchUp()
+            if (away && source.line == Line.On) refresh()
+        }
+    }
 
     fun leave() {
         if (recording.phase != Recording.Phase.Idle) {
