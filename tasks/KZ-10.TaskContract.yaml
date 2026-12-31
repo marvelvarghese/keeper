@@ -5,6 +5,7 @@ metadata:
 spec:
   goal: "The iPhone trial app has the design's frame: the side menu, the one button for Home, Meetings and Ask, and the lists of pages."
   affects:
+    - "apps/android/app/**"
     - "apps/ios/**"
     - "docs/keeper/STATE.md"
     - "specs/epics/keeper-phones/**"

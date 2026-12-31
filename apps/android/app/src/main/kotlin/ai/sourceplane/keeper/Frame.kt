@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -205,7 +206,7 @@ private fun MenuRow(name: String, picture: Int?, here: Boolean, count: String? =
             .clickable(onClick = onClick).semantics { selected = here }.padding(horizontal = 12.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
-        if (icon != null) Text(icon, Modifier.width(24.dp), fontSize = 18.sp)
+        if (icon != null) Text(icon, Modifier.width(24.dp).clearAndSetSemantics {}, fontSize = 18.sp)
         else Icon(painterResource(picture ?: R.drawable.ic_page), null, Modifier.size(22.dp), if (here) colours.onBackground else colours.onSurfaceVariant)
         Text(name, Modifier.weight(1f), fontSize = 17.sp, fontWeight = if (here) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (count != null) Text(count, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colours.onSurfaceVariant)
