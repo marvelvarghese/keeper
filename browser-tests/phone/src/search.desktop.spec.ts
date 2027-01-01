@@ -75,6 +75,6 @@ test("All pages sorts by any column, opens a page beside it, and moves several a
   const into = page.getByRole("dialog", { name: "Move 1 page into" });
   await into.getByPlaceholder("Find a page").fill("roadmap");
   await into.getByRole("option", { name: ROADMAP.title }).click();
-  await expect(page.getByText(`Moved 1 page into ${ROADMAP.title}`)).toBeVisible();
+  await expect(page.getByText(`Moved 1 page into ${ROADMAP.title}`, { exact: true })).toBeVisible();
   await expect.poll(() => seen.filter((s) => s.method !== "GET" && s.path.includes(SHORT.id) && JSON.stringify(s.body).includes(ROADMAP.id)).length).toBeGreaterThan(0);
 });
