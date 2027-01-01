@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -432,7 +433,7 @@ private fun PropertyLine(property: Property, value: Value?, names: Map<String, S
 
 @Composable
 private fun TypeIn(property: Property, value: Value?, onClose: () -> Unit, onSet: (Value?) -> Unit) {
-    var text by remember { mutableStateOf(property.typedAs(value)) }
+    var text by rememberSaveable { mutableStateOf(property.typedAs(value)) }
     var wrong by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onClose,

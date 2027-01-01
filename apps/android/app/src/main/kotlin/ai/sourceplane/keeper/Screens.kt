@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,7 +96,11 @@ fun Place(app: AppModel, onMenu: () -> Unit) {
     if (app.screen == Screen.Ask) return AskScreen(app, onMenu)
     val today = remember { LocalDate.now() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(R.drawable.ic_menu, "Menu", onMenu) }
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(R.drawable.ic_menu, "Menu", onMenu)
+            Spacer(Modifier.weight(1f))
+            if (app.source.reach == Reach.Off) NoLine()
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("list"), contentPadding = LIST) {
             when (app.screen) {
                 Screen.Home -> home(app, today)
@@ -282,7 +288,7 @@ private fun Action(picture: Int, words: String, fill: Color, ink: Color, onClick
 /** Search over everything, from the side menu. */
 @Composable
 fun SearchScreen(app: AppModel, onBack: () -> Unit) {
-    var words by remember { mutableStateOf("") }
+    var words by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<Hit>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
@@ -327,6 +333,10 @@ fun SearchScreen(app: AppModel, onBack: () -> Unit) {
     }
 }
 
+/** All that says there is no connection: the app goes on with what is on the phone. */
+@Composable
+fun NoLine() = Icon(painterResource(R.drawable.ic_offline), "No connection", Modifier.padding(horizontal = 10.dp).size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+
 /** The dark behind a sheet. Beside the sheet and not around it: a button reads out all that is in it as one. */
 @Composable
 fun Behind(onClose: () -> Unit) = Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)).clickable(onClick = onClose).semantics { contentDescription = "Close" })
@@ -334,7 +344,7 @@ fun Behind(onClose: () -> Unit) = Box(Modifier.fillMaxSize().background(Color.Bl
 /** What the box at the foot opens: a note that becomes a page, or a question, as large as it needs. */
 @Composable
 fun NoteSheet(words: String, button: String, start: String = "", onSave: (String) -> Unit) {
-    var text by remember { mutableStateOf(start) }
+    var text by rememberSaveable { mutableStateOf(start) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val colours = MaterialTheme.colorScheme

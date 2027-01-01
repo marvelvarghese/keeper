@@ -7,8 +7,27 @@ import android.content.Context
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import keeper.document.Chunk
 import keeper.document.PageDoc
+import keeper.document.seed
+import keeper.editor.Act
+import keeper.editor.Answer
+import keeper.editor.Candidate
+import keeper.editor.Editor
+import keeper.editor.Kept
+import keeper.editor.KeptPage
+import keeper.editor.Op
+import keeper.editor.Refused
+import keeper.editor.answerOf
+import keeper.editor.fallenWith
+import keeper.editor.with
+import keeper.editor.words
+import keeper.editor.worthKeeping
 import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
@@ -30,10 +49,13 @@ import keeper.frame.Verdict
 import keeper.frame.Who
 import keeper.frame.noticeText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -46,15 +68,40 @@ import org.json.JSONObject
 /** What the server said when it said no. */
 class ApiError(val status: Int, val code: String, message: String, /** A rule's own words, when one refused. */ val detail: String? = null) : Exception(message)
 
-class LoadedDoc(val state: ByteArray, val schemaVersion: Int)
-
-/** The few calls the app makes, on Keeper's test copy. */
-class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpool.workers.dev", private val web: String = "https://keeper-web-console-next-stage.cookpool.workers.dev") : Source {
+/** The few calls the app makes, on Keeper's test copy, and what stays on the phone for when there is no connection. */
+class KeeperApi(private val phone: Phone, private val edge: String = "https://keeper-api-edge-stage.cookpool.workers.dev", private val web: String = "https://keeper-web-console-next-stage.cookpool.workers.dev") : Source {
     private var token: String? = null
     private var org = ""
     override var account = Account("", null, null)
         private set
     private var slug: String? = null
+    private lateinit var kept: Kept
+    override var reach by mutableStateOf(Reach.On)
+        private set
+    override var waiting by mutableIntStateOf(0)
+        private set
+
+    private val signedIn get() = org.isNotEmpty()
+    @Volatile private var ended = false
+
+    /** Someone is signed in here since before: false when not. */
+    fun resume(): Boolean {
+        phone.session?.let(::enter)
+        return signedIn
+    }
+
+    private fun enter(session: Session) {
+        token = session.token
+        org = "/v1/organizations/${session.org}"
+        slug = session.slug
+        account = session.account
+        kept = Kept(phone.home(session))
+        count()
+    }
+
+    private fun count() {
+        waiting = kept.ops.size + kept.unsent().size
+    }
 
     /** Sends a code to `email`; answers the challenge it belongs to. */
     suspend fun startLogin(email: String): String = call("POST", "/v1/auth/login/start", JSONObject().put("email", email)).getString("challengeId")
@@ -64,16 +111,154 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
         token = call("POST", "/v1/auth/login/complete", JSONObject().put("challengeId", challenge).put("code", code)).getString("token")
         val user = call("GET", "/v1/auth/session").getJSONObject("user")
         val first = call("GET", "/v1/organizations").getJSONArray("organizations").rows { it }.firstOrNull() ?: return false
-        org = "/v1/organizations/${first.getString("id")}"
-        slug = first.text("slug")
-        account = Account(first.getString("name"), user.text("displayName"), user.text("email"))
+        val session = Session(token!!, user.getString("id"), first.getString("id"), first.text("slug"), Account(first.getString("name"), user.text("displayName"), user.text("email")))
+        withContext(Dispatchers.IO) {
+            phone.session = session
+            enter(session)
+        }
         return true
     }
 
-    override suspend fun library() = call("GET", "$org/pages?all=1&sort=edited&limit=100").getJSONArray("pages").rows(::page)
-    override suspend fun favorites() = call("GET", "$org/favorites").getJSONArray("favorites").rows { page(it.getJSONObject("page")) }
+    /** Asks, and keeps the answer; without a connection the last answer is it. */
+    private suspend fun read(path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
+        val question = path + body?.toString().orEmpty()
+        return try {
+            call(method, path, body).also { withContext(Dispatchers.IO) { kept.keep(question, it.toString()) } }
+        } catch (error: Exception) {
+            if (error !is IOException && !(error is ApiError && answerOf(error.status) == Answer.Later)) throw error
+            withContext(Dispatchers.IO) { kept.answer(question) }?.let(::JSONObject) ?: throw error
+        }
+    }
 
-    override suspend fun meetings() = call("GET", "$org/meetings").getJSONArray("meetings").rows(::meetingOf)
+    // --- Changes that wait for a connection (keeper-offline section 3) ---
+
+    private val sending = Mutex()
+    /** Pages that were opened, to not send for one that sends for itself. */
+    private val opened = java.util.concurrent.ConcurrentHashMap<String, EditorModel>()
+
+    /** Kept first, then sent. The server's no is the caller's; no connection is nobody's trouble. */
+    private suspend fun change(act: Act, page: String, title: String, method: String, path: String, body: JSONObject? = null) {
+        val op = Op("${UUID.randomUUID()}", act, page, title, method, path, body?.toString(), System.currentTimeMillis())
+        withContext(Dispatchers.IO) { kept.add(op) }
+        count()
+        send(op.key)
+    }
+
+    /** Sends what waits, in its order; answers what the server did not take, but throws its no to `mine`. */
+    private suspend fun send(mine: String? = null): List<String> = sending.withLock {
+        val news = mutableListOf<String>()
+        try {
+            while (true) {
+                val op = kept.ops.firstOrNull() ?: break
+                try {
+                    send(op.method, op.path, op.body?.toByteArray(), "application/json", mapOf("idempotency-key" to op.key))
+                    kept.remove(listOf(op))
+                } catch (_: IOException) {
+                    break
+                } catch (error: ApiError) {
+                    if (answerOf(error.status) != Answer.Refused) break
+                    val fallen = fallenWith(op, error.status, kept.ops)
+                    // A page that was not made: what was written in it is not lost with it.
+                    if (op.act == Act.Create) putAside(op.page)
+                    kept.remove(fallen)
+                    if (op.key == mine) throw error
+                    news += "The server did not take a change to “${op.title.ifBlank { "Untitled" }}”. ${said(error)}"
+                }
+            }
+        } finally {
+            count()
+        }
+        news
+    }
+
+    override suspend fun sync(): List<String> = withContext(Dispatchers.IO) {
+        val news = send().toMutableList()
+        if (reach == Reach.Off) {
+            // Is there a connection again?
+            try {
+                call("GET", "/v1/auth/session")
+            } catch (_: IOException) {
+                return@withContext news
+            } catch (_: ApiError) {
+                return@withContext news
+            }
+            news += send()
+        }
+        if (reach != Reach.On) return@withContext news
+        for (id in kept.unsent()) {
+            if (opened[id]?.owes == true) continue
+            val mine = kept.page(id) ?: continue
+            try {
+                val doc = PageDoc.open(mine.state, mine.version.toUInt())
+                val now = doc.stateVector()
+                doc.apply(save(id, doc.changesSince(mine.sent), now, SCHEMA_VERSION))
+                // Someone may have opened it, and written on, meanwhile.
+                if (kept.page(id)?.state.contentEquals(mine.state)) kept.keep(KeptPage(id, mine.title, doc.state(), now, mine.version, mine.seen, mine.opened, false))
+            } catch (_: IOException) {
+                break
+            } catch (error: ApiError) {
+                if (answerOf(error.status) == Answer.Refused && error.code != TOO_NEW) news += "What you wrote in “${mine.title}” was not taken. It is in Settings."
+            }
+        }
+        fill()
+        count()
+        news
+    }
+
+    /** Favourites and what was opened lately come to the phone, one at a time. */
+    private suspend fun fill() {
+        val pages = kept.answer(library)?.let(::JSONObject)?.getJSONArray("pages")?.rows { it }.orEmpty().filter { it.optString("kind", "page") == "page" }
+        val stars = kept.answer("$org/favorites")?.let(::JSONObject)?.getJSONArray("favorites")?.rows { it.getJSONObject("page") }.orEmpty()
+        if (pages.isEmpty()) return
+        val starred = stars.map { it.getString("id") }.toSet()
+        val all = (pages + stars).associateBy { it.getString("id") }.values
+        val (fetch, drop) = worthKeeping(all.map { Candidate(it.getString("id"), it.getString("updatedAt"), it.getString("id") in starred) }, kept.all(), System.currentTimeMillis())
+        for (id in drop) if (opened[id]?.owes != true) kept.drop(id)
+        for (id in fetch) {
+            val row = all.first { it.getString("id") == id }
+            try {
+                val doc = call("GET", "$org/pages/$id/doc")
+                if (opened[id]?.owes == true) continue
+                val state = doc.getString("state").decoded()
+                val version = doc.getInt("schemaVersion")
+                val had = kept.page(id)
+                if (had?.unsent == true) continue
+                kept.keep(KeptPage(id, titled(row.text("title")), state, PageDoc.open(state, version.toUInt()).stateVector(), version, row.getString("updatedAt"), had?.opened ?: 0, false))
+            } catch (error: ApiError) {
+                if (answerOf(error.status) != Answer.Refused) return
+            } catch (_: IOException) {
+                return
+            } catch (_: keeper.document.DocException) {
+                continue
+            }
+        }
+    }
+
+    /** The words of a page that cannot be sent stay, in Settings, until the person puts them away. */
+    private fun putAside(id: String) {
+        val mine = kept.page(id) ?: return
+        if (mine.unsent) kept.refuse("$id ${System.currentTimeMillis()}", mine.title, PageDoc.open(mine.state, mine.version.toUInt()).blocks().joinToString("\n") { it.words })
+        kept.drop(id)
+    }
+
+    override fun refused(): List<Refused> = if (signedIn) kept.refused() else emptyList()
+    override fun forget(one: Refused) = kept.forget(one)
+    override fun end() {
+        ended = true
+        reach = Reach.Out
+        if (signedIn) kept.end()
+    }
+
+    private val library get() = "$org/pages?all=1&sort=edited&limit=100"
+
+    /** A page as it is known here, by an op that says little of it. */
+    private fun rowOf(op: Op): PageRow = kept.answer(library)?.let(::JSONObject)?.getJSONArray("pages")?.rows { it }?.firstOrNull { it.getString("id") == op.page }?.let(::page)
+        ?: PageRow(op.page, titled(op.title), null, Instant.ofEpochMilli(op.at))
+
+    override suspend fun library() = read(library).getJSONArray("pages").rows(::page).with(kept.ops, listOf(Act.Create, Act.Restore), listOf(Act.Trash), { it.id }, ::rowOf)
+    override suspend fun favorites() = read("$org/favorites").getJSONArray("favorites").rows { page(it.getJSONObject("page")) }.with(kept.ops, listOf(Act.Star), listOf(Act.Unstar, Act.Trash), { it.id }, ::rowOf)
+
+    override suspend fun meetings() = read("$org/meetings").getJSONArray("meetings").rows(::meetingOf)
     override suspend fun meeting(id: String) = meetingOf(call("GET", "$org/meetings/$id").getJSONObject("meeting"))
     override suspend fun startMeeting() = meetingOf(call("POST", "$org/meetings", JSONObject()).getJSONObject("meeting"))
     override fun microphone(context: Context) = PhoneMicrophone(context)
@@ -169,7 +354,7 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     private val filters = mutableMapOf<String, JSONObject>()
 
     override suspend fun database(id: String): Database {
-        val all = call("GET", "$org/databases/$id").getJSONObject("database")
+        val all = read("$org/databases/$id").getJSONObject("database")
         val properties = all.getJSONArray("properties").rows { one ->
             val config = one.optJSONObject("config") ?: JSONObject()
             Property(one.getString("id"), one.getString("name"), one.getString("type"), config.optJSONArray("options")?.rows { Option(it.getString("id"), it.getString("name"), it.optString("color")) }.orEmpty(), config.text("numberFormat"))
@@ -190,11 +375,14 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
             val within = JSONObject().put("property", by).put("op", "within").put("value", JSONObject().put("start", "$first").put("end", "$last"))
             asked.put("filter", JSONObject().put("and", JSONArray(listOfNotNull(filters[view.id], within))))
         }
-        val got = call("POST", "$org/databases/$database/query", asked)
+        val got = read("$org/databases/$database/query", "POST", asked)
         val related = got.optJSONObject("related")
+        val changes = kept.ops.filter { it.act == Act.Set }
         return Rows(
             got.getJSONArray("rows").rows { one ->
                 val values = one.getJSONObject("values")
+                // What was set here and is not sent yet.
+                for (op in changes) if (op.page == one.getString("id")) op.body?.let(::JSONObject)?.let { set -> for (key in set.keys()) values.put(key, set.get(key)) }
                 DataRow(one.getString("id"), one.getString("title"), one.text("icon"), values.keys().asSequence().mapNotNull { key -> valueOf(values.opt(key))?.let { key to it } }.toMap())
             },
             got.text("nextCursor"),
@@ -203,7 +391,7 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     }
 
     override suspend fun setValue(row: String, property: Property, value: Value?) {
-        call("PATCH", "$org/pages/$row/values", JSONObject().put(property.id, jsonOf(value)))
+        change(Act.Set, row, property.name, "PATCH", "$org/pages/$row/values", JSONObject().put(property.id, jsonOf(value)))
     }
 
     override suspend fun addRow(database: String, title: String, values: Map<Property, Value>) {
@@ -213,6 +401,7 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     override suspend fun rename(name: String?) {
         call("PATCH", "/v1/auth/profile", JSONObject().put("displayName", name ?: JSONObject.NULL))
         account = account.copy(displayName = name)
+        phone.session?.let { phone.session = Session(it.token, it.user, it.org, it.slug, account) }
     }
 
     override suspend fun members() = call("GET", "$org/members").getJSONArray("members").rows { it }.filter { it.optString("subjectType") == "user" }.map { one ->
@@ -226,11 +415,18 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
         call("PATCH", "$org/meeting-prefs", JSONObject().put("autoEnhance", habits.writeNotes).put("hideNumbers", habits.hideNumbers).put("noticeText", habits.notice ?: JSONObject.NULL))
     }
 
-    override suspend fun trashed() = call("GET", "$org/trash?limit=100").getJSONArray("pages").rows { page(it) }
+    override suspend fun trashed() = read("$org/trash?limit=100").getJSONArray("pages").rows { page(it) }.with(kept.ops, listOf(Act.Trash), listOf(Act.Restore), { it.id }, ::rowOf)
 
     override suspend fun signOut() {
-        call("POST", "/v1/auth/logout")
-        token = null
+        try {
+            call("POST", "/v1/auth/logout")
+        } finally {
+            token = null
+            withContext(NonCancellable + Dispatchers.IO) {
+                end()
+                phone.wipe()
+            }
+        }
     }
 
     override suspend fun readInbox(id: String) {
@@ -243,45 +439,100 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
 
     private fun verdictOf(check: JSONObject) = check.optJSONObject("rule")?.let { Verdict(it.getString("ruleId"), it.getString("action"), it.text("message"), it.getString("version")) }
 
-    override suspend fun inbox() = call("GET", "$org/inbox?filter=all").getJSONArray("items").rows {
+    override suspend fun inbox() = read("$org/inbox?filter=all").getJSONArray("items").rows {
         InboxRow(it.getString("id"), it.getString("pageId"), titled(it.text("pageTitle")), it.getString("kind"), it.optString("snippet"), Instant.parse(it.getString("createdAt")), it.text("readAt") == null, it.text("commentId") != null)
     }
 
-    override suspend fun search(words: String) = call("GET", "$org/search?q=${URLEncoder.encode(words, "UTF-8")}").getJSONArray("results").rows {
-        // The matched words come between two control characters.
-        Hit(page(it.getJSONObject("page")), it.optString("snippet").filter { letter -> letter >= ' ' })
+    override suspend fun search(words: String) = try {
+        call("GET", "$org/search?q=${URLEncoder.encode(words, "UTF-8")}").getJSONArray("results").rows {
+            // The matched words come between two control characters.
+            Hit(page(it.getJSONObject("page")), it.optString("snippet").filter { letter -> letter >= ' ' })
+        }
+    } catch (_: IOException) {
+        // Without a connection, by their names.
+        library().filter { it.title.contains(words.trim(), ignoreCase = true) }.map { Hit(it, "") }
     }
 
+    /** Made here, so it works without a connection: its id, and its first bytes, are the ones the server would make. */
     override suspend fun create(title: String, words: String): PageRow {
-        val body = JSONObject().put("title", title)
-        if (words.isNotEmpty()) body.put("content", JSONObject().put("markdown", words))
-        return page(call("POST", "$org/pages", body).getJSONObject("page"))
+        val id = "pg_" + "${UUID.randomUUID()}".replace("-", "")
+        val now = System.currentTimeMillis()
+        withContext(Dispatchers.IO) {
+            val doc = PageDoc.open(seed(id)!!, SCHEMA_VERSION.toUInt())
+            val first = doc.stateVector()
+            if (words.isNotBlank()) Editor(doc).write(words)
+            kept.keep(KeptPage(id, titled(title), doc.state(), first, SCHEMA_VERSION, "", now, words.isNotBlank()))
+        }
+        change(Act.Create, id, title, "POST", "$org/pages", JSONObject().put("id", id).put("title", title))
+        return PageRow(id, titled(title), null, Instant.ofEpochMilli(now))
     }
 
-    override suspend fun favorite(page: String, on: Boolean) {
-        call(if (on) "PUT" else "DELETE", "$org/favorites/$page")
-    }
+    override suspend fun favorite(page: String, on: Boolean) = change(if (on) Act.Star else Act.Unstar, page, titleOf(page), if (on) "PUT" else "DELETE", "$org/favorites/$page")
+    override suspend fun trash(page: String) = change(Act.Trash, page, titleOf(page), "DELETE", "$org/pages/$page")
+    override suspend fun restore(page: String) = change(Act.Restore, page, titleOf(page), "POST", "$org/pages/$page/restore")
 
-    override suspend fun trash(page: String) {
-        call("DELETE", "$org/pages/$page")
-    }
-
-    override suspend fun restore(page: String) {
-        call("POST", "$org/pages/$page/restore")
+    private suspend fun titleOf(page: String): String = withContext(Dispatchers.IO) {
+        for ((question, list) in listOf(library to "pages", "$org/trash?limit=100" to "pages")) {
+            kept.answer(question)?.let(::JSONObject)?.getJSONArray(list)?.rows { it }?.firstOrNull { it.getString("id") == page }?.let { return@withContext titled(it.text("title")) }
+        }
+        kept.page(page)?.title.orEmpty()
     }
 
     /** The page as the server has it. */
     suspend fun state(page: String): ByteArray = call("GET", "$org/pages/$page/doc").getString("state").decoded()
 
+    /** From the server, with what was written here and is not there yet; without a connection, as this phone has it. */
     override suspend fun open(page: PageRow): EditorModel {
-        val doc = call("GET", "$org/pages/${page.id}/doc")
-        return EditorModel(PageDoc.open(doc.getString("state").decoded(), doc.getInt("schemaVersion").toUInt()), Home(this, page.id))
+        opened[page.id]?.takeIf { it.owes }?.let { return it }
+        val mine = withContext(Dispatchers.IO) { kept.page(page.id) }
+        val got = if (mine != null && kept.ops.any { it.act == Act.Create && it.page == page.id }) null else try {
+            call("GET", "$org/pages/${page.id}/doc")
+        } catch (error: Exception) {
+            if (error is ApiError && answerOf(error.status) == Answer.Refused) {
+                withContext(Dispatchers.IO) { putAside(page.id) }
+                count()
+            }
+            if (mine == null || error !is IOException && !(error is ApiError && answerOf(error.status) == Answer.Later)) throw error
+            null
+        }
+        val version = got?.getInt("schemaVersion") ?: mine!!.version
+        val doc = PageDoc.open(got?.getString("state")?.decoded() ?: mine!!.state, version.toUInt())
+        val sent = if (got != null) doc.stateVector() else mine!!.sent
+        val owes = mine?.unsent == true
+        if (owes && got != null) doc.apply(mine!!.state)
+        val home = Home(this, page.id, page.title, version, if (got != null) "${page.updatedAt}" else mine!!.seen)
+        home.keep(doc.state(), sent, owes)
+        return EditorModel(doc, home, sent, owes).also {
+            if (opened.size > 50) opened.values.removeAll { one -> !one.owes }
+            opened[page.id] = it
+        }
+    }
+
+    suspend fun keep(page: KeptPage) {
+        withContext(Dispatchers.IO) { kept.keep(page) }
+        count()
     }
 
     /** Sends a change; answers what the server has that this phone lacks. */
-    suspend fun save(page: String, update: ByteArray, stateVector: ByteArray, schemaVersion: Int): ByteArray =
-        call("POST", "$org/pages/$page/doc", JSONObject().put("update", update.encoded()).put("stateVector", stateVector.encoded()).put("schemaVersion", schemaVersion))
-            .getString("update").decoded()
+    suspend fun save(page: String, update: ByteArray, stateVector: ByteArray, schemaVersion: Int): ByteArray {
+        // The page itself comes first, when it was made here.
+        if (kept.ops.any { it.act == Act.Create && it.page == page }) {
+            send()
+            if (kept.ops.any { it.act == Act.Create && it.page == page }) throw IOException("The page is not made yet")
+        }
+        try {
+            return call("POST", "$org/pages/$page/doc", JSONObject().put("update", update.encoded()).put("stateVector", stateVector.encoded()).put("schemaVersion", schemaVersion))
+                .getString("update").decoded()
+        } catch (error: ApiError) {
+            // Others are writing in it at this moment: the server asks for the same again, in a while.
+            if (error.status == 409 && error.code == "conflict") throw IOException("The page is being written by others")
+            if (answerOf(error.status) == Answer.Refused && error.code != TOO_NEW) {
+                withContext(Dispatchers.IO) { putAside(page) }
+                count()
+            }
+            throw error
+        }
+    }
 
     override suspend fun chats() = call("GET", "$org/chats?limit=30").getJSONArray("chats").rows { ChatRow(it.getString("id"), titled(it.text("title")), Instant.parse(it.getString("updatedAt"))) }
     override suspend fun chat(id: String) = call("GET", "$org/chats/$id").getJSONArray("messages").rows(::talkOf)
@@ -338,6 +589,7 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
     private suspend fun call(method: String, path: String, body: JSONObject? = null) = send(method, path, body?.toString()?.toByteArray(), "application/json")
 
     private suspend fun send(method: String, path: String, body: ByteArray?, type: String, headers: Map<String, String> = emptyMap(), wait: Int = 30_000): JSONObject = withContext(Dispatchers.IO) {
+        if (ended) throw ApiError(401, "ended", "")
         val connection = URL(edge + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
@@ -352,6 +604,7 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
                 connection.outputStream.use { it.write(body) }
             }
             val status = connection.responseCode
+            reach = if (status == 401 && signedIn) Reach.Out else Reach.On
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.bufferedReader()?.readText().orEmpty()
             val answer = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
             if (status >= 400) {
@@ -359,11 +612,17 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
                 throw ApiError(status, error?.optString("code").orEmpty(), error?.optString("message").orEmpty(), error?.optJSONObject("details")?.optJSONObject("rule")?.text("message"))
             }
             answer.optJSONObject("data") ?: JSONObject()
+        } catch (error: IOException) {
+            reach = Reach.Off
+            throw error
         } finally {
             connection.disconnect()
         }
     }
 }
+
+/** The server's no to a page written by a newer app: it stays here until this one is newer too. */
+const val TOO_NEW = "schema_too_new"
 
 private fun String.decoded(): ByteArray = java.util.Base64.getDecoder().decode(this)
 private fun ByteArray.encoded(): String = java.util.Base64.getEncoder().encodeToString(this)
@@ -391,7 +650,7 @@ private fun jsonOf(value: Value?): Any = when (value) {
 }
 
 /** A string, or null where the server says null or says nothing. */
-private fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name)
+fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name)
 
 /** A message as the server sends it (packages/contracts/src/chat.ts). */
 fun talkOf(message: JSONObject): Talk {

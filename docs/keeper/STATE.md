@@ -643,3 +643,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   as a table, a board, a list and a calendar. Next: settings, the copy.
 - 2027-01-01, Claude Code. keeper-phones KZ-17: settings, the trash and signing
   out in both native apps. Next: the copy on the phone.
+- 2027-01-01, Claude Code. keeper-phones KZ-18: notes without a connection and
+  staying signed in, in both native apps. Next: a real phone.

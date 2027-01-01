@@ -6,13 +6,23 @@ import KeeperEditor
 let schemaVersion = 9
 
 enum Saved: String {
-    case here = "Sample", saving = "Saving", yes = "Saved", offline = "Not saved yet", readOnly = "Read only"
+    case here = "Sample", saving = "Saving", yes = "Saved", offline = "Kept on this phone", readOnly = "Read only"
 }
 
-/// Where a page goes when it changes; none for the sample, which stays on the phone.
+/// Where a page goes when it changes: this phone, then the server. None for the sample, which only stays while the app is open.
+@MainActor
 struct Home {
     let api: KeeperApi
     let page: String
+    let title: String
+    let version: Int
+    let seen: String
+    var opened = milliseconds()
+
+    /// `sent`: what the server is known to have.
+    func keep(_ state: Data, sent: Data, unsent: Bool) {
+        api.keep(KeptPage(id: page, title: title, state: state, sent: sent, version: version, seen: seen, opened: opened, unsent: unsent))
+    }
 }
 
 /// Where the person is writing.
@@ -44,14 +54,20 @@ final class EditorModel {
     @ObservationIgnored private var sent: Data
     @ObservationIgnored private var sentEdits = 0
     @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private let doc: PageDoc
+    /// There is writing here that the server has not got.
+    @ObservationIgnored private(set) var owes: Bool
 
-    init(_ doc: PageDoc, home: Home?) {
+    /// `sent`: what the server has of it; `owes`: there is writing in it from before, that the server has not got.
+    init(_ doc: PageDoc, home: Home?, sent: Data? = nil, owes: Bool = false) {
+        (self.doc, self.owes) = (doc, owes)
         editor = Editor(doc)
         blocks = editor.blocks
         saved = !editor.writable ? .readOnly : home == nil ? .here : .yes
-        sent = editor.stateVector()
+        self.sent = sent ?? editor.stateVector()
         self.home = home
         editor.onChange = { [weak self] in self?.changed() }
+        if owes, editor.writable { later(after: .zero) }
     }
 
     /// A block and the field it is written in.
@@ -98,7 +114,10 @@ final class EditorModel {
         }
         canUndo = editor.canUndo
         canRedo = editor.canRedo
-        if home != nil, editor.writable, editor.edits > sentEdits { later() }
+        if home != nil, editor.writable, editor.edits > sentEdits {
+            owes = true
+            later()
+        }
     }
 
     /// What was written on the server meanwhile comes into the page; what was typed here stays.
@@ -115,19 +134,30 @@ final class EditorModel {
             do { try await Task.sleep(for: after) } catch { return }
             let now = editor.stateVector()
             let edits = editor.edits
+            // On the phone first: whatever happens to the app or the connection, it is written.
+            home.keep(doc.state(), sent: sent, unsent: true)
             saved = .saving
             do {
                 let answer = try await home.api.save(home.page, update: try editor.changes(since: sent), stateVector: now, schemaVersion: schemaVersion)
                 sent = now
                 sentEdits = edits
                 saved = .yes
+                owes = editor.edits > edits
                 editor.takeIn(answer)
-            } catch let error as ApiError where error.status < 500 {
-                saved = error.code == "schema_too_new" || error.status == 403 ? .readOnly : .offline
+                home.keep(doc.state(), sent: sent, unsent: owes)
             } catch {
-                saved = .offline
-                saving = nil
-                later(after: .seconds(5))
+                switch (error as? ApiError).map({ answer(of: $0.status) }) {
+                case .refused:
+                    saved = .readOnly
+                    owes = false
+                case .signIn:
+                    // Signing in again opens the page anew, with this in it.
+                    saved = .offline
+                default:
+                    saved = .offline
+                    saving = nil
+                    later(after: .seconds(5))
+                }
             }
         }
     }

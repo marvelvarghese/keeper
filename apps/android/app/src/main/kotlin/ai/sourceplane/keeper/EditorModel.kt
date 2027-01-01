@@ -7,8 +7,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import keeper.document.Block
 import keeper.document.PageDoc
+import keeper.editor.Answer
 import keeper.editor.Caret
 import keeper.editor.Editor
+import keeper.editor.KeptPage
+import keeper.editor.answerOf
 import keeper.editor.words
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,10 +22,16 @@ const val SCHEMA_VERSION = 9
 
 enum class Saved { Here, Saving, Yes, Offline, ReadOnly }
 
-/** Where a page goes when it changes; none for the sample, which stays on the phone. */
-class Home(val api: KeeperApi, val page: String)
+/** Where a page goes when it changes: this phone, then the server. None for the sample, which only stays while the app is open. */
+class Home(val api: KeeperApi, val page: String, private val title: String, private val version: Int, private val seen: String) {
+    private val opened = System.currentTimeMillis()
 
-class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
+    /** `sent`: what the server is known to have. */
+    suspend fun keep(state: ByteArray, sent: ByteArray, unsent: Boolean) = api.keep(KeptPage(page, title, state, sent, version, seen, opened, unsent))
+}
+
+/** `sent`: what the server has of it; `owes`: there is writing in it from before, that the server has not got. */
+class EditorModel(private val doc: PageDoc, private val home: Home?, private var sent: ByteArray = doc.stateVector(), owes: Boolean = false) : ViewModel() {
     val editor = Editor(doc)
     var blocks by mutableStateOf<List<Block>>(editor.blocks)
         private set
@@ -41,8 +50,9 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
     /** The person is writing in it: the frame keeps out of the way. */
     var caretIn by mutableStateOf(false)
 
-    /** What the server is known to have. */
-    private var sent = editor.stateVector()
+    /** There is writing here that the server has not got. */
+    var owes = owes
+        private set
     private var sentEdits = 0
     private var saving: Job? = null
 
@@ -56,8 +66,12 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
             }
             canUndo = editor.canUndo
             canRedo = editor.canRedo
-            if (home != null && editor.writable && editor.edits > sentEdits) later()
+            if (home != null && editor.writable && editor.edits > sentEdits) {
+                this.owes = true
+                later()
+            }
         }
+        if (owes && home != null && editor.writable) later(0)
     }
 
     private var askedAt = 0L
@@ -107,16 +121,21 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
             delay(after)
             val now = editor.stateVector()
             val edits = editor.edits
+            // On the phone first: whatever happens to the app or the connection, it is written.
+            home!!.keep(doc.state(), sent, true)
             saved = Saved.Saving
             val answer = try {
-                home!!.api.save(home.page, editor.changesSince(sent), now, SCHEMA_VERSION)
+                home.api.save(home.page, editor.changesSince(sent), now, SCHEMA_VERSION)
             } catch (error: Exception) {
-                if (error is ApiError && error.status < 500) {
-                    saved = if (error.code == "schema_too_new" || error.status == 403) Saved.ReadOnly else Saved.Offline
+                if (error !is ApiError && error !is java.io.IOException) throw error
+                if (error is ApiError && answerOf(error.status) == Answer.Refused) {
+                    saved = Saved.ReadOnly
+                    owes = false
                     return@launch
                 }
-                if (error !is ApiError && error !is java.io.IOException) throw error
                 saved = Saved.Offline
+                // Signing in again opens the page anew, with this in it.
+                if (error is ApiError && answerOf(error.status) == Answer.SignIn) return@launch
                 saving = null
                 later(5_000)
                 return@launch
@@ -125,7 +144,9 @@ class EditorModel(doc: PageDoc, private val home: Home?) : ViewModel() {
             sentEdits = edits
             saved = Saved.Yes
             saving = null
+            owes = editor.edits > edits
             editor.takeIn(answer)
+            home.keep(doc.state(), sent, owes)
         }
     }
 }

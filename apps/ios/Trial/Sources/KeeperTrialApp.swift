@@ -3,10 +3,14 @@ import SwiftUI
 
 @main
 struct KeeperTrialApp: App {
-    /// The session is only in memory: closing the app signs out.
+    /// Who signed in stays signed in, until they sign out or the server ends it.
     @State private var app: AppModel?
+    @State private var looked = false
 
     init() {
+        #if DEBUG
+        Pretend.begin()
+        #endif
         if let letters = Bundle.main.url(forResource: "FamiljenGrotesk-Bold", withExtension: "ttf") {
             CTFontManagerRegisterFontsForURL(letters as CFURL, .process, nil)
         }
@@ -15,11 +19,24 @@ struct KeeperTrialApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if let app { Whole(app: app) } else { SignIn { app = AppModel($0) { app = nil } } }
+                // The server ended the session: what is on this phone stays for when they are back.
+                let again = app?.source.reach == .out
+                if let app, !again { Whole(app: app) } else if looked { SignIn(again: again, onOpen: enter) } else { Ink.paper.ignoresSafeArea() }
+            }
+            .task {
+                guard !looked else { return }
+                let api = KeeperApi()
+                if api.resume() { enter(api) }
+                looked = true
             }
             .foregroundStyle(Ink.ink)
             .tint(Ink.ink)
         }
+    }
+
+    private func enter(_ source: Source) {
+        app?.source.end()
+        app = AppModel(source) { app = nil }
     }
 }
 
@@ -58,6 +75,7 @@ enum Ink {
 }
 
 private struct SignIn: View {
+    let again: Bool
     let onOpen: (Source) -> Void
     @State private var api = KeeperApi()
     @State private var email = ""
@@ -70,7 +88,7 @@ private struct SignIn: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("All your notes").font(Titles.large)
-                Text("A trial. It opens Keeper's test copy, not your real pages.").foregroundStyle(Ink.quiet)
+                Text(again ? "Please sign in again. What you wrote is still on this phone." : "A trial. It opens Keeper's test copy, not your real pages.").foregroundStyle(Ink.quiet)
                 Button {
                     if let sample = Sample() { onOpen(sample) } else { problem = "The sample pages are missing from this build." }
                 } label: {

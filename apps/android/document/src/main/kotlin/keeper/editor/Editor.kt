@@ -67,6 +67,21 @@ class Editor(private val doc: PageDoc, private val newId: () -> String = { UUID.
         block to place
     }
 
+    /** Puts a note in a page that is still empty, a line to a block: what starts with "- " and the like becomes that. */
+    fun write(text: String) {
+        var id = blocks.firstOrNull()?.id ?: return
+        for ((index, line) in text.lines().map { it.trim() }.filter { it.isNotEmpty() }.withIndex()) {
+            run {
+                if (index > 0) {
+                    id = doc.insertAfter(id, "paragraph", 0u, newId()).block
+                }
+                doc.replace(id, 0u, 0u, line.filter { it != ATOM })
+                null
+            }
+            shortcut(id)
+        }
+    }
+
     /** "# " at the start of a line and the like: the block becomes what they stand for. */
     private fun shortcut(id: String) {
         val block = block(id) ?: return

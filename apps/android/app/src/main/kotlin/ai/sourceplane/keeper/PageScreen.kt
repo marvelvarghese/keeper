@@ -115,7 +115,7 @@ fun PageScreen(model: EditorModel, title: String, comments: Comments, onShare: (
                     Saved.Here -> "Sample"
                     Saved.Saving -> "Saving"
                     Saved.Yes -> "Saved"
-                    Saved.Offline -> "Not saved yet"
+                    Saved.Offline -> "Kept on this phone"
                     Saved.ReadOnly -> "Read only"
                 },
                 Modifier.padding(end = 8.dp),
