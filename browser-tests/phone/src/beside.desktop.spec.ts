@@ -211,7 +211,8 @@ test("with less room the menu steps aside, and comes from the edge", async ({ pa
   await expect(menu(page)).toBeHidden();
   await beside(page).getByRole("button", { name: "Close the second page" }).click();
   await expect(menu(page)).toBeVisible();
-  expect((await box(main(page))).x).toBeGreaterThan(200);
+  // It comes back beside the page, which makes room as it does.
+  await expect.poll(async () => (await box(main(page))).x).toBe(264);
 });
 
 test("in a narrow window the second card lies over the page", async ({ page }) => {
