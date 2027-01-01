@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16), settings (KZ-17); the rest is not cut yet | #289, #290, #291, #292, #293, #294, #295, #296 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16), settings (KZ-17), notes without a connection (KZ-18), a recording kept until it is sent (KZ-19); real phones next | #289 to #299 |
 
 ## KZ-2 as built
 
@@ -285,7 +285,19 @@ the code departed from `design.md`.
   gets another look: the app is drawn again where it stands. When the phone does
   start its screen again, as for another language, an unsaved note, comment or
   search comes back.
-- **Not there:** recording without a connection (its chunks still wait in
-  memory), a cap by size, adding a row or commenting without a connection.
+- **Not there:** starting a recording without a connection, a cap by size,
+  adding a row or commenting without a connection.
 - **Not tested:** against a real server. The tests have one of their own, with
   real documents, that comes and goes.
+
+## KZ-19 as built
+
+- A recording's chunks are on the phone from the moment they are said until the
+  server has them, in the same folder as the rest (`Kept`). An app that is
+  closed while it records loses at most the last half minute.
+- The next start with a connection sends what is left of it, in its order, and
+  then its end, so its transcript is written.
+- What the server refuses is not kept: a recording that someone stopped, or that
+  a rule forbids, is gone from the phone at once.
+- Signing out waits for a recording, and takes the sound with it.
+- **Not tested:** against a real server, or with a phone's own microphone.

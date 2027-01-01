@@ -14,6 +14,7 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.Base64
+import keeper.document.Chunk
 import keeper.document.PageDoc
 import keeper.document.seed
 import keeper.editor.Editor
@@ -38,6 +39,10 @@ private class Pretend(private val port: Int = 0) {
     /** Pages that this person may not write in any more. */
     val shut: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     @Volatile var knows = true
+    /** The meetings were ended on the website. */
+    @Volatile var over = false
+    /** What came of recordings, in the order it came. */
+    val heard: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
     /** So many saves come while others write: they are asked for again. */
     val busy = java.util.concurrent.atomic.AtomicInteger()
     private var socket: ServerSocket? = null
@@ -63,7 +68,7 @@ private class Pretend(private val port: Int = 0) {
                             if (header.startsWith("content-length:", ignoreCase = true)) length = header.substringAfter(':').trim().toInt()
                         }
                         val body = ByteArray(length).also { bytes -> java.io.DataInputStream(from).readFully(bytes) }
-                        val (status, said) = answer(method, path.substringBefore('?'), if (length == 0) JSONObject() else JSONObject(String(body)))
+                        val (status, said) = answer(method, path.substringBefore('?'), runCatching { JSONObject(String(body)) }.getOrDefault(JSONObject()))
                         val bytes = said.toString().toByteArray()
                         it.getOutputStream().write("HTTP/1.1 $status X\r\ncontent-type: application/json\r\ncontent-length: ${bytes.size}\r\nconnection: close\r\n\r\n".toByteArray() + bytes)
                     }
@@ -119,6 +124,8 @@ private class Pretend(private val port: Int = 0) {
                 ok("update", Base64.getEncoder().encodeToString(doc.changesSince(Base64.getDecoder().decode(body.getString("stateVector")))))
             }
             parts[0] == "pages" && method == "DELETE" -> ok("page", JSONObject()).also { pages.remove(id) }
+            parts.size > 2 && parts[0] == "meetings" && over -> no(409, "conflict")
+            parts.size > 2 && parts[0] == "meetings" -> ok("meeting", JSONObject()).also { heard += parts.drop(1).joinToString(" ") }
             parts[0] == "meetings" -> ok("meetings", JSONArray())
             parts[0] == "inbox" -> ok("items", JSONArray())
             parts[0] == "chats" -> ok("chats", JSONArray())
@@ -258,6 +265,32 @@ class KeptOnThePhoneTest {
         rule.onNodeWithText("First line, and more").assertExists()
         rule.onNodeWithText("Delete it").performClick()
         rule.waitUntil(5_000) { app.refused.isEmpty() }
+    }
+
+    @Test
+    fun aRecordingThatTheAppWasClosedInIsSentLater() {
+        signIn()
+        server.stop()
+        app.source.listening("mtg_1")
+        for (seq in 0u..2u) app.source.keepChunk("mtg_1", Chunk(seq, 30_000u, byteArrayOf(1, 2, 3)))
+        again()
+        assertTrue(app.unsaved)
+        server.start()
+        rule.waitUntil(40_000) { !app.unsaved }
+        assertEquals(listOf("mtg_1 audio 0", "mtg_1 audio 1", "mtg_1 audio 2", "mtg_1 stop"), server.heard.toList())
+    }
+
+    @Test
+    fun soundOfAMeetingThatIsOverIsNotDroppedWithoutAWord() {
+        signIn()
+        server.stop()
+        app.source.listening("mtg_1")
+        for (seq in 0u..1u) app.source.keepChunk("mtg_1", Chunk(seq, 30_000u, byteArrayOf(1, 2, 3)))
+        again()
+        server.over = true
+        server.start()
+        rule.waitUntil(40_000) { app.notice?.words?.contains("already over") == true }
+        rule.waitUntil(10_000) { !app.unsaved }
     }
 
     @Test

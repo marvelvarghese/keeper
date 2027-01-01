@@ -92,6 +92,9 @@ interface Source {
     suspend fun confirmRule(meeting: String, rule: Verdict): Verdict?
     /** What to tell the people who are recorded, with a link to see and stop it. */
     suspend fun recordingNotice(meeting: String): String
+    /** The microphone is open for this meeting: from here its sound is kept until the server has it. */
+    fun listening(meeting: String)
+    fun keepChunk(meeting: String, chunk: Chunk)
     suspend fun sendChunk(meeting: String, chunk: Chunk)
     suspend fun stopMeeting(meeting: String)
     suspend fun meeting(id: String): MeetingRow
@@ -186,6 +189,8 @@ class Sample(context: Context) : Source {
         return MeetingRow(UUID.randomUUID().toString(), made.id, made.title, "recording", Instant.now(), false).also { met = listOf(it) + met }
     }
 
+    override fun listening(meeting: String) = Unit
+    override fun keepChunk(meeting: String, chunk: Chunk) = Unit
     override suspend fun sendChunk(meeting: String, chunk: Chunk) {
         heard[meeting] = (heard[meeting] ?: 0) + chunk.durationMs.toLong()
     }

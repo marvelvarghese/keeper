@@ -34,6 +34,8 @@ final class KeeperApi: Source {
     @ObservationIgnored private var ended = false
     /// Pages that were opened, to not send for one that sends for itself.
     @ObservationIgnored private var opened: [String: EditorModel] = [:]
+    /// The meeting that is being recorded now: `Recording` sends its sound.
+    @ObservationIgnored private var recorded: String?
     private var signedIn: Bool { !org.isEmpty }
 
     /// Someone is signed in here since before: false when not.
@@ -51,7 +53,7 @@ final class KeeperApi: Source {
         count()
     }
 
-    private func count() { waiting = kept.ops.count + kept.unsent().count }
+    private func count() { waiting = kept.ops.count + kept.unsent().count + kept.meetings().filter { $0 != recorded }.count }
 
     private struct Told<T: Decodable>: Decodable { let data: T }
     private struct Refusal: Decodable {
@@ -205,6 +207,7 @@ final class KeeperApi: Source {
                 } else { break }
             }
         }
+        news += await sendSound()
         await fill()
         count()
         return news
@@ -293,7 +296,14 @@ final class KeeperApi: Source {
 
     func meeting(_ id: String) async throws -> MeetingRow { try await call(OneMeeting.self, "GET", "\(org)/meetings/\(id)").meeting.row }
     func startMeeting() async throws -> MeetingRow { try await call(OneMeeting.self, "POST", "\(org)/meetings", [:]).meeting.row }
-    func microphone() -> Microphone { PhoneMicrophone() }
+    func microphone() -> Microphone {
+        #if DEBUG
+        // A simulator's own microphone hears whatever its Mac does.
+        if Pretend.isOn { return SampleMicrophone() }
+        #endif
+        return PhoneMicrophone()
+    }
+
     func recordingRule(_ meeting: String) async throws -> Verdict? { try await call(Checked.self, "GET", "\(org)/meetings/\(meeting)/recording-check").rule }
 
     func confirmRule(_ meeting: String, _ rule: Verdict) async throws -> Verdict? {
@@ -309,12 +319,61 @@ final class KeeperApi: Source {
         return noticeText(workspace: said.workspace?.noticeText, own: said.prefs.noticeText, link: "\(web)/r/\(token)")
     }
 
-    func sendChunk(_ meeting: String, _ chunk: Chunk) async throws {
-        // The microphone alone: who spoke is told apart by the voices, from the whole of it.
-        _ = try await send(Nothing.self, "PUT", "\(org)/meetings/\(meeting)/audio/\(chunk.seq)?sources=1", chunk.bytes, "audio/webm", ["x-audio-duration-ms": "\(chunk.durationMs)"])
+    func listening(_ meeting: String) {
+        recorded = meeting
+        kept.listen(to: meeting)
     }
 
-    func stopMeeting(_ meeting: String) async throws { _ = try await call(Nothing.self, "POST", "\(org)/meetings/\(meeting)/stop", ["day": today()]) }
+    func keepChunk(_ meeting: String, _ chunk: Chunk) { kept.keep(chunk, of: meeting) }
+
+    func sendChunk(_ meeting: String, _ chunk: Chunk) async throws {
+        do {
+            // The microphone alone: who spoke is told apart by the voices, from the whole of it.
+            _ = try await send(Nothing.self, "PUT", "\(org)/meetings/\(meeting)/audio/\(chunk.seq)?sources=1", chunk.bytes, "audio/webm", ["x-audio-duration-ms": "\(chunk.durationMs)"])
+        } catch let error as ApiError {
+            if recordingEnded(error.code, message: error.detail) != nil { silence(meeting) } else if isRefused(error) { kept.drop(chunk.seq, of: meeting) }
+            throw error
+        }
+        kept.drop(chunk.seq, of: meeting)
+    }
+
+    func stopMeeting(_ meeting: String) async throws {
+        do { _ = try await call(Nothing.self, "POST", "\(org)/meetings/\(meeting)/stop", ["day": today()]) } catch {
+            if isRefused(error) { silence(meeting) }
+            throw error
+        }
+        silence(meeting)
+    }
+
+    private func silence(_ meeting: String) {
+        kept.silence(meeting)
+        if recorded == meeting { recorded = nil }
+        count()
+    }
+
+    /// A recording that the app was closed in: the rest of its sound goes, then its end. Answers what to tell the person.
+    private func sendSound() async -> [String] {
+        var news: [String] = []
+        for meeting in kept.meetings() where meeting != recorded {
+            for seq in kept.chunks(of: meeting) {
+                guard let chunk = kept.chunk(seq, of: meeting) else { continue }
+                do { try await sendChunk(meeting, chunk) } catch {
+                    guard isRefused(error), let error = error as? ApiError else { return news }
+                    // Never dropped without a word.
+                    let why = recordingEnded(error.code, message: error.detail) ?? "Part of a recording from before was not taken: the meeting was already over."
+                    if !news.contains(why) { news.append(why) }
+                }
+            }
+            guard kept.meetings().contains(meeting) else { continue }
+            do {
+                try await stopMeeting(meeting)
+                news.append("A recording from before is with the server now. It is being written out.")
+            } catch {
+                if !isRefused(error) { return news }
+            }
+        }
+        return news
+    }
 
     func writeNotes(_ meeting: String) async throws {
         // A model writes them while this waits.

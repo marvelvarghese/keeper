@@ -86,6 +86,22 @@ final class KeptTests: XCTestCase {
         XCTAssertEqual(Set(drop), ["old", "gone"])
     }
 
+    func testSoundIsThereUntilTheServerHasIt() {
+        let kept = Kept(home)
+        kept.listen(to: "mtg_1")
+        for seq: UInt32 in [10, 2, 1] { kept.keep(Chunk(seq: seq, durationMs: 30_000 + seq, bytes: Data([UInt8(seq), 7])), of: "mtg_1") }
+        let again = Kept(home)
+        XCTAssertEqual(again.meetings(), ["mtg_1"])
+        XCTAssertEqual(again.chunks(of: "mtg_1"), [1, 2, 10])
+        let two = again.chunk(2, of: "mtg_1")
+        XCTAssertEqual(two?.durationMs, 30_002)
+        XCTAssertEqual(two?.bytes, Data([2, 7]))
+        again.drop(1, of: "mtg_1")
+        XCTAssertEqual(again.chunks(of: "mtg_1"), [2, 10])
+        again.silence("mtg_1")
+        XCTAssertEqual(Kept(home).meetings(), [])
+    }
+
     func testWhatWasNotTakenIsShownUntilItIsPutAway() {
         let kept = Kept(home)
         kept.refuse("\(page) 1", "Trip", "Bring the tickets\nWater")

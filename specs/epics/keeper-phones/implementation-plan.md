@@ -67,6 +67,7 @@ is the page's body only.
 - KZ-16: Databases on both: table, board, list and calendar, and a row.
 - KZ-17: Settings on both: you, your meetings, the workspace, the trash, sign out.
 - KZ-18: Notes without a connection, and staying signed in, on both.
+- KZ-19: A recording's sound is on the phone until the server has it, on both.
 
 ## Sequencing note
 

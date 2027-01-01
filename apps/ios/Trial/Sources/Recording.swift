@@ -88,10 +88,20 @@ final class Recording {
             self?.problem = "The microphone went away, so the recording ended. What was said until then is kept."
             self?.stop()
         }
+        source.listening(of.id)
         (voice, chunks, phase) = (hearing, out, .on)
         onStarted(of)
+        // On the phone first, then in the row to be sent: an app that is closed loses no more than the last half minute.
+        let (held, row) = AsyncStream<Chunk>.makeStream()
+        Task {
+            for await chunk in stream {
+                source.keepChunk(of.id, chunk)
+                row.yield(chunk)
+            }
+            row.finish()
+        }
         sending = Task {
-            for await chunk in stream where await !send(of.id, chunk) { break }
+            for await chunk in held where await !send(of.id, chunk) { break }
         }
         Task {
             while voice === hearing {

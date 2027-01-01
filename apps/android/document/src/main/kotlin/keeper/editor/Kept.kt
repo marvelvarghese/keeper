@@ -5,6 +5,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
+import keeper.document.Chunk
 
 /*
  * What stays on the phone, to read and write without a connection
@@ -43,6 +44,7 @@ class Kept(private val home: File) {
     private val waiting = home.resolve("waiting")
     private val pages = home.resolve("pages")
     private val refusals = home.resolve("refused")
+    private val sound = home.resolve("sound")
     private var over = false
     private val written = waiting.list().orEmpty().filter { it.toLongOrNull() != null }.sortedBy { it.toLong() }
         .mapNotNull { name -> opOf(waiting.resolve(name).readText())?.let { name.toLong() to it } }.toMutableList()
@@ -111,6 +113,26 @@ class Kept(private val home: File) {
         .filter { it.second.size == 3 }.sortedBy { it.second[0] }.map { (name, parts) -> Refused(name, parts[1], parts[2]) }
     @Synchronized fun forget(one: Refused) {
         refusals.resolve(one.key).delete()
+    }
+
+    // Sound that is not with the server yet, by meeting: its folder is there
+    // from the first moment until the server knows that the recording is over.
+
+    @Synchronized fun listen(meeting: String) = put(sound.resolve(nameOf(meeting)).resolve("about"), meeting.toByteArray())
+    /** Its length is in its name, so that neither is there without the other. */
+    @Synchronized fun keep(meeting: String, chunk: Chunk) = put(sound.resolve(nameOf(meeting)).resolve("${chunk.seq}-${chunk.durationMs}"), chunk.bytes)
+    @Synchronized fun meetings(): List<String> = sound.listFiles().orEmpty().mapNotNull { at -> at.resolve("about").takeIf { it.exists() }?.readText() }
+    /** What is left of a meeting, in the order it was said. */
+    @Synchronized fun chunks(meeting: String): List<UInt> = files(meeting).map { it.first }.sorted()
+    @Synchronized fun chunk(meeting: String, seq: UInt): Chunk? = files(meeting).firstOrNull { it.first == seq }?.let { (_, length, file) -> Chunk(seq, length, file.readBytes()) }
+    @Synchronized fun drop(meeting: String, seq: UInt) = files(meeting).filter { it.first == seq }.forEach { it.third.delete() }
+    @Synchronized fun silence(meeting: String) {
+        sound.resolve(nameOf(meeting)).deleteRecursively()
+    }
+
+    private fun files(meeting: String): List<Triple<UInt, UInt, File>> = sound.resolve(nameOf(meeting)).listFiles().orEmpty().mapNotNull { file ->
+        val (seq, length) = file.name.split('-').map { it.toUIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
+        if (seq == null || length == null) null else Triple(seq, length, file)
     }
 
     /** The person signed out: nothing is written here any more, by whoever is still busy. */

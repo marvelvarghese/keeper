@@ -11,15 +11,23 @@ final class Pretend: URLProtocol {
         var titles: [String: String] = [:]
         var docs: [String: Data] = [:]
         var stars: Set<String> = []
+        /// The page of the one meeting there can be, how many parts of its sound came, and whether its end did.
+        var meeting: String?
+        var heard: Set<String> = []
+        var over = false
     }
 
     private static let file = URL.temporaryDirectory.appending(path: "pretend.json")
     private static let lock = NSLock()
     private static var isAway: Bool { ProcessInfo.processInfo.arguments.contains("-offline") }
 
+    static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-pretend") }
+    /// Everything gets through but sound.
+    private static var isDeaf: Bool { ProcessInfo.processInfo.arguments.contains("-deaf") }
+
     static func begin() {
         let said = ProcessInfo.processInfo.arguments
-        guard said.contains("-pretend") else { return }
+        guard isOn else { return }
         if said.contains("-anew") {
             try? FileManager.default.removeItem(at: file)
             MainActor.assumeIsolated { Phone.wipe() }
@@ -32,7 +40,7 @@ final class Pretend: URLProtocol {
     override func stopLoading() {}
 
     override func startLoading() {
-        guard !Self.isAway, let url = request.url else {
+        guard !Self.isAway, let url = request.url, !(Self.isDeaf && url.path.contains("/audio/")) else {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
@@ -57,6 +65,9 @@ final class Pretend: URLProtocol {
         defer { try? JSONEncoder().encode(all).write(to: file, options: .atomic) }
         func ok(_ name: String, _ value: Any) -> (Int, [String: Any]) { (200, ["data": [name: value]]) }
         func page(_ id: String) -> [String: Any] { ["id": id, "title": all.titles[id] ?? "", "updatedAt": "2027-01-01T00:00:00Z", "kind": "page"] }
+        func meeting() -> [String: Any] {
+            ["id": "mtg_1", "pageId": all.meeting ?? "", "state": all.over ? "ready" : "recording", "createdAt": "2027-01-01T00:00:00Z", "title": all.over ? "Heard \(all.heard.count) and the end" : "New meeting"]
+        }
         switch path {
         case "/v1/auth/login/start": return ok("challengeId", "c")
         case "/v1/auth/login/complete": return ok("token", "t")
@@ -86,7 +97,19 @@ final class Pretend: URLProtocol {
                   (try? doc.apply(update: update)) != nil, let theirs = try? doc.changesSince(stateVector: vector) else { break }
             all.docs[id] = doc.state()
             return ok("update", theirs.base64EncodedString())
-        case ("GET", "meetings", _): return ok("meetings", [])
+        case ("POST", "meetings", 1):
+            let made = "pg_" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+            (all.meeting, all.titles[made], all.docs[made]) = (made, "New meeting", seed(page: made))
+            return ok("meeting", meeting())
+        case ("GET", "meetings", 1): return ok("meetings", all.meeting == nil ? [] : [meeting()])
+        case ("GET", "meetings", 2): return ok("meeting", meeting())
+        case ("GET", "meetings", 3) where parts[2] == "recording-check": return ok("rule", NSNull())
+        case ("PUT", "meetings", 4) where parts[2] == "audio" && !all.over:
+            all.heard.insert(parts[3])
+            return ok("chunk", [:])
+        case ("POST", "meetings", 3) where parts[2] == "stop":
+            all.over = true
+            return ok("meeting", meeting())
         case ("GET", "inbox", _): return ok("items", [])
         case ("GET", "chats", _): return ok("chats", [])
         case ("GET", "trash", _): return ok("pages", [])
