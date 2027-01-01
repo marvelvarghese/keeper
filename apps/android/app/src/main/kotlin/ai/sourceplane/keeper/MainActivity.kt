@@ -3,6 +3,7 @@ package ai.sourceplane.keeper
 import android.Manifest
 import android.content.Intent
 import android.os.Build
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.app.Application
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
@@ -78,6 +80,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { Ink { Trial() } }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The clock and the battery are dark on paper and light on ink.
+        enableEdgeToEdge()
     }
 }
 
@@ -175,7 +183,7 @@ private fun recorder(app: AppModel): () -> Unit {
 @Composable
 private fun Screens(app: AppModel) {
     val record = recorder(app)
-    var searching by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     val page = app.page
     val base = app.base.takeIf { page == null }
     LaunchedEffect(page, base) { if (page != null || base != null) searching = false }
@@ -270,9 +278,9 @@ private fun Said(notice: Notice, onGone: () -> Unit) {
 private fun SignIn(phone: Phone, again: Boolean, onSample: () -> Unit, onSignedIn: (KeeperApi) -> Unit) {
     val api = remember { KeeperApi(phone) }
     val scope = rememberCoroutineScope()
-    var email by remember { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var challenge by remember { mutableStateOf<String?>(null) }
+    var challenge by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     fun attempt(work: suspend () -> Unit) {

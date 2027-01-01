@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -287,7 +288,7 @@ private fun Action(picture: Int, words: String, fill: Color, ink: Color, onClick
 /** Search over everything, from the side menu. */
 @Composable
 fun SearchScreen(app: AppModel, onBack: () -> Unit) {
-    var words by remember { mutableStateOf("") }
+    var words by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<Hit>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
@@ -343,7 +344,7 @@ fun Behind(onClose: () -> Unit) = Box(Modifier.fillMaxSize().background(Color.Bl
 /** What the box at the foot opens: a note that becomes a page, or a question, as large as it needs. */
 @Composable
 fun NoteSheet(words: String, button: String, start: String = "", onSave: (String) -> Unit) {
-    var text by remember { mutableStateOf(start) }
+    var text by rememberSaveable { mutableStateOf(start) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val colours = MaterialTheme.colorScheme

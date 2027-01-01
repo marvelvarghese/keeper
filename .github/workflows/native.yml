@@ -91,7 +91,7 @@ jobs:
           script: gradle :app:connectedDebugAndroidTest --no-daemon
       # Gradle's own words leave out the line.
       - name: If a check failed, where
-        if: failure()
+        if: ${{ !cancelled() }}
         working-directory: apps/android/app/build/outputs/androidTest-results
         run: |
           python3 - <<'PY'
@@ -103,8 +103,12 @@ jobs:
                       print("==", case.get("classname"), case.get("name"), *lines[:3], *[line for line in lines if "sourceplane" in line][:8], sep="\n")
                       # What else was on the screen, from the phone's own log of that test.
                       for log in glob.glob(f"**/logcat-*{case.get('name')}*", recursive=True):
-                          said = [line.rstrip() for line in open(log, errors="replace")]
-                          print("-- its log", *[line for line in said if any(one in line for one in (" E ", " F ", "ActivityTaskManager", "ActivityManager", "WindowManager", "ANR"))][-40:], sep="\n")
+                          said = [line.rstrip() for line in open(log, errors="replace") if "\tat " not in line]
+                          print("-- its log", *[line for line in said if any(one in line for one in (" E ", " F ", "ActivityTaskManager", "ActivityManager", "WindowManager", "LifecycleMonitor", "Configuration", "ANR"))][-60:], sep="\n")
+          # A screen that the phone itself closes or starts again takes a test's content with it, whether or not the test then fails.
+          for log in sorted(glob.glob("**/logcat-*", recursive=True)):
+              for line in open(log, errors="replace"):
+                  if "Config changes=" in line or "elaunch" in line: print("==", log.split("/")[-1], line.rstrip())
           PY
 
   apple:
