@@ -281,6 +281,10 @@ the code departed from `design.md`.
   the iPhone in the Keychain. Neither goes into a backup. When the server ends
   it, the app asks to sign in and keeps what is here. Signing out, or someone
   else signing in, empties it.
+- On Android, what is being typed stays when the phone is turned, goes dark or
+  gets another look: the app is drawn again where it stands. When the phone does
+  start its screen again, as for another language, an unsaved note, comment or
+  search comes back.
 - **Not there:** recording without a connection (its chunks still wait in
   memory), a cap by size, adding a row or commenting without a connection.
 - **Not tested:** against a real server. The tests have one of their own, with
