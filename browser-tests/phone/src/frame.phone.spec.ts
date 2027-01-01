@@ -219,7 +219,8 @@ test("the same words are saved or asked", async ({ page }) => {
   await open(page, HOME);
   await page.getByRole("button", { name: "Write anything" }).click();
   await page.getByRole("textbox", { name: "Your note" }).fill("What did we decide about pricing?");
-  await expect(page.getByRole("button", { name: /^(Add to Pricing notes|Save as a new page)$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Save to: (Pricing notes|A new page)$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   await page.waitForTimeout(300);
   await picture(page, "write");
   await page.getByRole("radio", { name: "Ask" }).click();

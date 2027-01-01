@@ -12,6 +12,7 @@ import { LineWords } from "@/components/phone/page-line";
 import { cn } from "@/lib/cn";
 import { pagePath } from "@/lib/routes";
 import { ROW_HEIGHT, formatValue, nearEnd, visibleProperties, visibleRange } from "@/lib/database-values";
+import { OptionChip } from "./cells";
 import type { useDatabaseActions } from "./use-database";
 
 /** A row of a phone's list: a title and a line under it. */
@@ -79,10 +80,11 @@ export function ListView({
             const index = range.start + i;
             const words = columns.map((p) => ({ p, text: formatValue(p, row.values[p.id], people) })).filter((v) => v.text);
             const status = words.find((v) => v.p.type === "status");
+            const option = status?.p.config.options?.find((o) => o.id === row.values[status.p.id]);
             const body = phone ? (
               <>
                 <LineWords title={row.title || "Untitled"} faint={!row.title} sub={words.filter((v) => v !== status).map((v) => v.text).join(", ") || null} />
-                {status ? <span className="db-tag">{status.text}</span> : null}
+                {option ? <OptionChip option={option} /> : null}
               </>
             ) : (
               <>

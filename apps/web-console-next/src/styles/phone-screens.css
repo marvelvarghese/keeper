@@ -65,6 +65,7 @@
   }
   .sheet.sheet {
     padding: 0 20px 28px;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
     scrollbar-width: none;
     font-size: 17px;
@@ -410,7 +411,7 @@
     padding: 8px 0;
   }
   .meeting-row + .meeting-row > div {
-    box-shadow: 0 -9px 0 -8px var(--border);
+    box-shadow: 0 -1px 0 var(--border);
   }
   .meeting-row > svg {
     width: 40px;
@@ -1043,6 +1044,7 @@
     flex: none;
     align-items: center;
     gap: 7px;
+    white-space: nowrap;
     font-size: 14px;
     color: var(--muted-foreground);
   }
@@ -1216,7 +1218,7 @@
     line-height: 46px;
   }
   .find [cmdk-item] + [cmdk-item] > :nth-child(2) {
-    box-shadow: 0 -9px 0 -8px var(--border);
+    box-shadow: 0 -1px 0 var(--border);
   }
   .find [cmdk-item] .text-xs {
     font-size: 14px;
@@ -1387,7 +1389,19 @@
     font-size: 15px;
     line-height: 1.4;
   }
+  .pop-sheet :is(button, a).h-8 {
+    height: 44px;
+    border-radius: 22px;
+    padding-inline: 14px;
+    white-space: nowrap;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  html[data-android] .pop-sheet :is(button, a).h-8 {
+    border-radius: 14px;
+  }
   .pop-field.pop-field {
+    height: 50px;
     margin: 6px 8px 10px;
     gap: 10px;
     border: 0;
@@ -1458,6 +1472,9 @@
   .share-row.share-row {
     min-height: 58px;
     gap: 12px;
+  }
+  .share-row button {
+    white-space: nowrap;
   }
   .share-row > :first-child {
     width: 38px;
@@ -1537,11 +1554,11 @@
   .db-chip > span:first-child {
     display: none;
   }
-  .db-chip[data-group="in_progress"] {
+  .db-chip[data-group="In progress"] {
     background: var(--ink-tint);
     color: var(--ink-violet);
   }
-  .db-chip[data-group="done"] {
+  .db-chip[data-group="Complete"] {
     background: rgb(var(--primary));
     color: rgb(var(--primary-foreground));
   }
@@ -1578,10 +1595,10 @@
   .db-column-head > .db-chip {
     color: var(--foreground);
   }
-  .db-column-head > .db-chip[data-group="in_progress"] {
+  .db-column-head > .db-chip[data-group="In progress"] {
     color: var(--ink-violet);
   }
-  .db-column-head > .db-chip[data-group="done"] {
+  .db-column-head > .db-chip[data-group="Complete"] {
     color: rgb(var(--primary-foreground));
   }
   .db-board ul {
@@ -1639,15 +1656,6 @@
   html[data-database="add"] :is(.db-table, [aria-label="Database"] > div:not(.db-board)) > .db-add {
     display: none;
   }
-  .db-tag {
-    flex: none;
-    border-radius: 10px;
-    padding: 4px 10px;
-    background: var(--selected);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.45;
-  }
   .db-table.db-table {
     margin: 0 -22px;
     border: 0;
@@ -1661,7 +1669,9 @@
     font-size: 14px;
     font-weight: 600;
   }
-  .db-table [role="columnheader"]:first-child,
+  .db-table [role="columnheader"]:first-child {
+    padding-left: 22px;
+  }
   .db-table [role="gridcell"]:first-child {
     padding-left: 14px;
   }

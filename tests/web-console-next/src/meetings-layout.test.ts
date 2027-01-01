@@ -1,5 +1,5 @@
 import { dayLanes, defaultSelection, foldLanes, shownSelection } from "@web-console-next/lib/meetings-week";
-import { meetingLine } from "@web-console-next/lib/meetings/meeting-line";
+import { meetingLine, meetingPeople } from "@web-console-next/lib/meetings/meeting-line";
 
 describe("KP-18: overlapping meetings sit side by side", () => {
   it("gives blocks that do not overlap the whole day", () => {
@@ -65,6 +65,12 @@ describe("KP-18: the line under a meeting's title", () => {
   it("says the day, the time and who else was there", () => {
     const m = { calendarEvent: ev([{ name: "Asha", email: "a@x" }, { name: null, email: "tomas@x" }, { name: "Linh", email: "l@x" }, { name: "Me", email: "me@x" }]), startedAt: null, createdAt: now.toISOString() };
     expect(meetingLine(m, now, "ME@x")).toBe("Today, 15:30, with Asha, tomas and Linh");
+  });
+  it("leaves the people out where they are shown beside it (KZ-21)", () => {
+    const m = { calendarEvent: ev([{ name: "Asha", email: "a@x" }, { name: null, email: "tomas@x" }, { name: "Me", email: "me@x" }]), startedAt: null, createdAt: now.toISOString() };
+    expect(meetingLine(m, now, "me@x", false)).toBe("Today, 15:30");
+    expect(meetingPeople(m, "me@x")).toEqual(["Asha", "tomas"]);
+    expect(meetingPeople({ calendarEvent: null })).toEqual([]);
   });
   it("falls back to when it started, with no one named", () => {
     const m = { calendarEvent: null, startedAt: new Date(2026, 11, 20, 9, 5).toISOString(), createdAt: now.toISOString() };

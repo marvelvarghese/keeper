@@ -49,6 +49,14 @@ describe("KG-24: the week", () => {
     expect(weekLabel(shiftWeek(monday, 2))).toBe("28 December to 1 January");
   });
 
+  it("has all seven days and every hour in a phone's list (KZ-21)", () => {
+    expect(weekDays(monday, 7).map((d) => d.getDate())).toEqual([14, 15, 16, 17, 18, 19, 20]);
+    expect(weekWindow(monday, 7).to.getDate()).toBe(21);
+    expect(weekLabel(monday, 7)).toBe("14 to 20 December");
+    const items = weekItems(monday, [event("google:weekend", at(19, 10), at(19, 11)), event("google:night", at(16, 21), at(16, 22)), event("google:next", at(21, 9), at(21, 10))], [], 7);
+    expect(items.map((i) => [i.key, i.day])).toEqual([["google:night", 2], ["google:weekend", 5]]);
+  });
+
   it("places events between 08:00 and 18:00 and folds an event's meeting into it", () => {
     const items = weekItems(
       monday,

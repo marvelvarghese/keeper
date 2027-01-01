@@ -166,6 +166,7 @@ export function TableView(props: TableViewProps) {
               <RowLine
                 key={row.id}
                 index={range.start + i}
+                tall={tall}
                 row={row}
                 columns={columns}
                 width={width}
@@ -203,6 +204,7 @@ function HeaderCell({ width, icon: Icon, name }: { width: number; icon: LucideIc
 
 function RowLine({
   index,
+  tall,
   row,
   columns,
   width,
@@ -216,6 +218,7 @@ function RowLine({
   onOpenRow,
 }: TableViewProps & {
   index: number;
+  tall: number;
   row: PublicRow;
   columns: PublicProperty[];
   width: (p: PublicProperty) => number;
@@ -231,7 +234,7 @@ function RowLine({
       role="row"
       aria-rowindex={index + 2}
       className="group/row absolute left-0 right-0 flex border-b border-border hover:bg-hover/60"
-      style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT }}
+      style={{ top: index * tall, height: tall }}
     >
       <div role="gridcell" style={{ width: TITLE_WIDTH }} className="relative flex shrink-0 items-center border-r border-border">
         <TitleCell row={row} editable={editable} onRename={(title) => actions.setTitle.mutate({ rowId: row.id, title })} />

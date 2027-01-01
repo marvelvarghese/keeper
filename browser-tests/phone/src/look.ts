@@ -1,0 +1,26 @@
+import type { Locator } from "@playwright/test";
+
+/** What a browser made of an element: its letters, its size, its corners and its colours. */
+export const look = (at: Locator) =>
+  at.first().evaluate((el) => {
+    const s = getComputedStyle(el);
+    const { width, height, left, right, top } = el.getBoundingClientRect();
+    const round = (n: number) => Math.round(n * 10) / 10;
+    return {
+      font: s.fontFamily.split(",")[0]!.replace(/"/g, ""),
+      size: parseFloat(s.fontSize),
+      weight: s.fontWeight,
+      color: s.color,
+      background: s.backgroundColor,
+      radius: parseFloat(s.borderTopLeftRadius),
+      width: round(width),
+      height: round(height),
+      left: round(left),
+      right: round(window.innerWidth - right),
+      top: round(top),
+    };
+  });
+
+/** The design's colours, as a browser says them. */
+export const LIGHT = { background: "rgb(255, 255, 255)", side: "rgb(244, 244, 248)", ink: "rgb(28, 27, 46)", muted: "rgb(92, 90, 114)", selected: "rgb(239, 239, 245)", violet: "rgb(63, 59, 125)" };
+export const DARK = { background: "rgb(24, 23, 32)", side: "rgb(30, 29, 40)", ink: "rgb(233, 232, 242)", muted: "rgb(169, 167, 191)", selected: "rgb(43, 42, 55)", violet: "rgb(165, 160, 230)" };

@@ -137,7 +137,6 @@ export function SearchDialog({
           <div className="search-body find-body">
           <CommandList className="max-md:max-h-none max-md:flex-1 max-md:overscroll-contain max-md:pb-[calc(env(safe-area-inset-bottom)+8px)]">
             {searching || commands.length > 0 ? null : <CommandEmpty>No results</CommandEmpty>}
-            {phone && !query.trim() && results.length > 0 ? <p className="phone-group">Recent</p> : null}
             {commands.map((c) => (
               <CommandItem
                 key={c.id}
@@ -153,6 +152,7 @@ export function SearchDialog({
                 <span className="truncate">{c.label}</span>
               </CommandItem>
             ))}
+            {phone && !query.trim() && results.length > 0 ? <p className="phone-group">Recent</p> : null}
             {results.map((r) => (
               <CommandItem
                 key={r.id}

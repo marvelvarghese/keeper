@@ -2,8 +2,9 @@ import type { CalendarEvent } from "@saas/contracts/calendar";
 import type { Page, Route } from "@playwright/test";
 import type { GetChatResponse, PublicChat } from "@saas/contracts/chat";
 import type { PublicDatabase, PublicRow } from "@saas/contracts/databases";
+import type { PublicMember } from "@saas/contracts/membership";
 import type { PublicMeeting, PublicTodo, TranscriptSegment } from "@saas/contracts/meetings";
-import type { PublicLibraryPage, PublicPage } from "@saas/contracts/pages";
+import type { GetPageAccessResponse, PublicInboxItem, PublicLibraryPage, PublicPage } from "@saas/contracts/pages";
 import { docState, LONG_PAGE, SHORT_PAGE, type Block } from "./docs";
 
 /** A made-up workspace, answered in the browser: no request leaves it. */
@@ -68,8 +69,48 @@ const BOOKS_DATABASE: PublicDatabase = {
   properties: [{ id: AUTHOR, databaseId: BOOKS.id, name: "Author", type: "text", config: {}, position: "a0" }],
   views: [{ id: `view_${hex(1)}`, databaseId: BOOKS.id, name: "All", type: "table", config: {}, position: "a0" }],
 };
+/** The same database with a stage, a date and a subject, as a board, a list and a month: `shelf`. */
+const [STAGE, DUE, SUBJECT] = [2, 3, 4].map((n) => `prop_${hex(n)}`) as [string, string, string];
+const STAGES = ["To read", "Reading", "Read"].map((name, i) => ({ id: `opt_${hex(i + 1)}`, name, color: "default" as const, group: (["To-do", "In progress", "Complete"] as const)[i]! }));
+const NOVEL = { id: `opt_${hex(9)}`, name: "Novel", color: "blue" as const };
+/** Days of this month: the 8th, the 15th and the 22nd. */
+const DUE_DAYS = [8, 15, 22].map((d) => `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+const SHELF_DATABASE: PublicDatabase = {
+  ...BOOKS_DATABASE,
+  properties: [
+    ...BOOKS_DATABASE.properties,
+    { id: STAGE, databaseId: BOOKS.id, name: "Stage", type: "status", config: { options: STAGES }, position: "a1" },
+    { id: DUE, databaseId: BOOKS.id, name: "Finish by", type: "date", config: {}, position: "a2" },
+    { id: SUBJECT, databaseId: BOOKS.id, name: "Kind", type: "select", config: { options: [NOVEL] }, position: "a3" },
+  ],
+  views: (["board", "list", "table", "calendar"] as const).map((type, i) => ({
+    id: `view_${hex(i + 1)}`,
+    databaseId: BOOKS.id,
+    name: ["Stages", "List", "Table", "Month"][i]!,
+    type,
+    config: type === "board" ? { groupBy: STAGE } : type === "calendar" ? { dateProperty: DUE } : {},
+    position: `a${i}`,
+  })),
+};
 const AUTHORS = ["Ursula K. Le Guin", "Susanna Clarke", "J. L. Carr"];
 export const PAGES = [LONG, SHORT, CALL, ...OTHERS];
+
+const LINH = `usr_${hex(2)}`;
+const INBOX = (["mention", "comment"] as const).map((kind, i): PublicInboxItem => ({
+  id: `inb_${hex(i + 1)}`,
+  kind,
+  actor: LINH,
+  actorType: "user",
+  pageId: SHORT.id,
+  pageTitle: SHORT.title,
+  pageIcon: null,
+  blockId: "",
+  commentId: null,
+  snippet: ["Can you look at the second plan?", "Agreed, let us keep three."][i]!,
+  createdAt: at(i + 1),
+  readAt: i === 0 ? null : at(0),
+  archivedAt: null,
+}));
 
 const MEETING: PublicMeeting = {
   id: `mtg_${hex(1)}`,
@@ -174,9 +215,10 @@ const WEEK_EVENTS = [
 /**
  * `calendar`: a connected one, with two events this week; the second has the
  * call's page. `call`: the call as it is given here, with who was there and
- * what was said. `chats`: one from before.
+ * what was said. `chats`: one from before. `shelf`: the database with more to
+ * show, in four views. `inbox`: two items in it, one not read.
  */
-export async function withFakeApi(browserPage: Page, { calendar = false, call, chats = false }: { calendar?: boolean; call?: Partial<PublicMeeting>; chats?: boolean } = {}): Promise<{ seen: Seen[] }> {
+export async function withFakeApi(browserPage: Page, { calendar = false, call, chats = false, shelf = false, inbox = false }: { calendar?: boolean; call?: Partial<PublicMeeting>; chats?: boolean; shelf?: boolean; inbox?: boolean } = {}): Promise<{ seen: Seen[] }> {
   const seen: Seen[] = [];
   const favorites = new Set([LONG.id]);
   const trashed = new Set<string>();
@@ -189,6 +231,7 @@ export async function withFakeApi(browserPage: Page, { calendar = false, call, c
     const q = url.searchParams;
     if (path === "/organizations") return { organizations: [{ id: ORG, name: "Field Notes", slug: SLUG, createdAt: at(900), role: "owner" }] };
     if (path === "/auth/profile") return { user: { id: ADA, email: "ada@example.com", displayName: "Ada", lastOrgSlug: SLUG } };
+    if (path === "/auth/oauth/providers") return { providers: [] };
     if (path === "/shared-with-me") return { workspaces: [] };
     if (path === "/auth/joinable-workspaces") return { workspaces: [] };
     const inOrg = `/organizations/${ORG}`;
@@ -218,12 +261,12 @@ export async function withFakeApi(browserPage: Page, { calendar = false, call, c
       }
       if (one[2] === "/backlinks") return { pages: [] };
       if (one[2] === "/comments") return { threads: [] };
-      if (one[2] === "/access") return { level: "full", grants: [], restricted: false };
+      if (one[2] === "/access") return { read: true, write: true, level: "full", canShare: true, restricted: null, entries: [] } satisfies GetPageAccessResponse;
     }
-    if (rest === `/databases/${BOOKS.id}`) return { database: BOOKS_DATABASE };
+    if (rest === `/databases/${BOOKS.id}`) return { database: shelf ? SHELF_DATABASE : BOOKS_DATABASE };
     if (rest === `/databases/${BOOKS.id}/query`) {
       const asked = JSON.stringify(body);
-      const rows = BOOK_ROWS.map((p, i): PublicRow => ({ id: p.id, title: edited.get(p.id)?.title ?? p.title, icon: null, createdAt: at(9), createdBy: ADA, updatedAt: at(9), position: `a${i}`, values: { [AUTHOR]: AUTHORS[i]! } }));
+      const rows = BOOK_ROWS.map((p, i): PublicRow => ({ id: p.id, title: edited.get(p.id)?.title ?? p.title, icon: null, createdAt: at(9), createdBy: ADA, updatedAt: at(9), position: `a${i}`, values: { [AUTHOR]: AUTHORS[i]!, ...(shelf ? { [STAGE]: STAGES[i]!.id, [DUE]: { start: DUE_DAYS[i]! }, [SUBJECT]: NOVEL.id } : {}) } }));
       const named = asked.includes('"equals"') ? rows.filter((r) => asked.includes(JSON.stringify(r.title))) : rows;
       return { rows: named, nextCursor: null, total: named.length };
     }
@@ -240,9 +283,9 @@ export async function withFakeApi(browserPage: Page, { calendar = false, call, c
     if (rest === "/shared") return { pages: [] };
     if (rest === "/teamspaces") return { teamspaces: [] };
     if (rest === "/templates") return { templates: [] };
-    if (rest === "/inbox") return { items: [], unreadCount: 2, nextCursor: null };
+    if (rest === "/inbox" || rest === "/inbox/read-all") return { items: inbox ? INBOX : [], unreadCount: 2, nextCursor: null };
     if (rest === "/reminders") return { reminders: [] };
-    if (rest === "/members") return { members: [] };
+    if (rest === "/members") return { members: inbox ? [{ id: `mem_${hex(1)}`, subjectType: "user", subjectId: LINH, status: "active", joinedAt: at(99), roles: [], displayName: "Linh Tran", email: "linh@example.com" } satisfies PublicMember] : [] };
     if (rest === "/todos") return { todos: TODOS.map((t) => ({ ...t, dueDay: q.get("day") })) };
     if (rest === "/meeting-people") return { offered: false, waiting: 0 };
     if (rest === "/meeting-templates") return { templates: [] };
