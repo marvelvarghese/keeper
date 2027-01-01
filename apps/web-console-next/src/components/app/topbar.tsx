@@ -40,6 +40,7 @@ export function Topbar({
   const sidebarHint = useShortcutHint("\\");
   return (
     <header
+      data-tauri-drag-region
       className={cn(
         "app-topbar flex h-11 shrink-0 max-md:h-[52px] items-center gap-1 border-b px-3 transition-colors",
         scrolled ? "border-border bg-background" : "border-transparent",
@@ -60,7 +61,7 @@ export function Topbar({
           </svg>
         </button>
       </Tooltip>
-      <div ref={titleSlotRef} className="flex min-w-0 flex-1 items-center truncate px-1 text-sm">
+      <div ref={titleSlotRef} data-tauri-drag-region className="flex min-w-0 flex-1 items-center truncate px-1 text-sm">
         {/* In an element of its own: a screen portals its breadcrumb into this
             box, and React writes a bare string by replacing all the box holds. */}
         {title ? <span className="truncate">{title}</span> : null}

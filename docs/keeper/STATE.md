@@ -661,3 +661,6 @@ One task, one branch, one pull request. Everything below is done with `git`,
   All pages by any column, sources with their heading. Next: KL-5, meetings.
 - 2027-01-01, Claude Code. keeper-desktop KL-5: a meeting opens beside the
   week. Next: KL-6, the desktop app's window without a title bar.
+- 2027-01-01, Claude Code. keeper-desktop KL-6: the macOS window without a title
+  bar, in the code. It needs a desktop release, which is the owner's. The epic
+  has no task left.

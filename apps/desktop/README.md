@@ -79,13 +79,20 @@ build's `KEEPER_APP_URL`:
 | `remote.urls` | `<app origin>/*` only; `local: false` (not the bundled placeholder) |
 | permissions | `allow-audio-start`, `-stop`, `-status`, `-pending-chunks`, `-chunk-bytes`, `-chunk-done`, `-wipe`; `core:event:allow-listen`, `core:event:allow-unlisten` |
 
+On macOS the main window has no title bar (keeper-desktop KL-6): the three
+buttons lie over the app's menu, and the page moves the window by its top. For
+that the same pages get a second grant, `keeper-window`:
+`core:window:allow-start-dragging` and
+`core:window:allow-internal-toggle-maximize` (a double click), on `main` only.
+Windows and Linux keep the system's title bar and have no such grant.
+
 `app.security.capabilities` in `tauri.conf.json` stays empty and
 `withGlobalTauri` stays off. Tauri 2 injects `window.__TAURI_INTERNALS__`
 into every page regardless, so the injection is not the gate — the ACL is:
 `build.rs` declares the seven commands (`AppManifest::commands`), which makes
 Tauri check every app command against a capability, and plugin commands are
-always checked. So the app's own pages can call exactly those commands and
-listen to events; another site the window navigates to, the quick-note
+always checked. So the app's own pages can call exactly those commands,
+listen to events and, on macOS, drag the main window; another site the window navigates to, the quick-note
 window and the placeholder can call nothing. There is no fs, shell, http,
 opener or other plugin permission, and the page cannot emit events to Rust.
 The commands take a meeting id (`mtg_<32 hex>`, checked before it becomes a
