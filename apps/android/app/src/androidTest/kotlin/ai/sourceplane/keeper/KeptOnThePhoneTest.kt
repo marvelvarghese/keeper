@@ -41,6 +41,8 @@ private class Pretend(private val port: Int = 0) {
     @Volatile var knows = true
     /** What came of recordings, in the order it came. */
     val heard: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+    /** So many saves come while others write: they are asked for again. */
+    val busy = java.util.concurrent.atomic.AtomicInteger()
     private var socket: ServerSocket? = null
     var at = port
         private set
@@ -114,6 +116,7 @@ private class Pretend(private val port: Int = 0) {
             parts.size == 3 && parts[2] == "doc" && method == "GET" -> 200 to JSONObject().put("data", JSONObject().put("state", Base64.getEncoder().encodeToString(docs[id]!!.state())).put("schemaVersion", 9))
             parts.size == 3 && parts[2] == "doc" -> {
                 if (id in shut) return no(403, "forbidden")
+                if (busy.getAndUpdate { maxOf(0, it - 1) } > 0) return no(409, "conflict")
                 val doc = docs[id]!!
                 doc.apply(Base64.getDecoder().decode(body.getString("update")))
                 ok("update", Base64.getEncoder().encodeToString(doc.changesSince(Base64.getDecoder().decode(body.getString("stateVector")))))
@@ -221,6 +224,22 @@ class KeptOnThePhoneTest {
         val both = listOf("First line, from the phone", "From the website")
         rule.waitUntil(40_000) { app.page!!.model.blocks.map { it.words } == both }
         assertEquals(both, server.words(id))
+    }
+
+    @Test
+    fun writingWhileOthersWriteIsSentAgain() {
+        signIn()
+        rule.runOnUiThread { app.save("Plan\nFirst line") }
+        rule.waitUntil(20_000) { server.pages.isNotEmpty() && !app.unsaved }
+        val id = server.pages.keys.single()
+        rule.runOnUiThread { app.openById(id, "Plan") }
+        rule.waitUntil(20_000) { app.page != null }
+        server.busy.set(2)
+        write("First line, and more")
+        rule.waitUntil(40_000) { server.words(id) == listOf("First line, and more") }
+        rule.waitUntil(20_000) { app.page!!.model.saved == Saved.Yes }
+        assertEquals(0, server.busy.get())
+        assertTrue(app.source.refused().isEmpty())
     }
 
     @Test
