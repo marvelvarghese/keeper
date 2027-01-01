@@ -141,6 +141,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     private suspend fun change(act: Act, page: String, title: String, method: String, path: String, body: JSONObject? = null) {
         val op = Op("${UUID.randomUUID()}", act, page, title, method, path, body?.toString(), System.currentTimeMillis())
         withContext(Dispatchers.IO) { kept.add(op) }
+        count()
         send(op.key)
     }
 
