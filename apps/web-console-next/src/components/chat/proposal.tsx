@@ -36,7 +36,7 @@ export function Proposal({ part, messageId, slug, enabled, teamspaceName, onDeci
   };
   const note = trouble ?? (part.moved && state === "open" ? proposalTrouble("apply", "changed") : null);
   return (
-    <section ref={card} tabIndex={-1} aria-labelledby={id} className="overflow-hidden rounded-[14px] border text-[14px] outline-none">
+    <section ref={card} tabIndex={-1} aria-labelledby={id} className="ask-change overflow-hidden rounded-[14px] border text-[14px] outline-none">
       <h3 id={id} className="break-words border-b px-3 py-2 text-[13px] font-medium text-muted-foreground">
         {proposalTitle(part, change.kind === "create_page" && change.teamspaceId ? teamspaceName(change.teamspaceId) : null)}{" "}
         {target ? (

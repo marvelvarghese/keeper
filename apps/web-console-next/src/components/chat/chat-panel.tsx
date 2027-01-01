@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Check, ChevronDown, History, Plus, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, History, MessageCircle, Plus, Square, SquarePen, Trash2, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import { CHAT_TEXT_MAX_LENGTH, type ChatDepth, type ChatScope, type PublicChat } from "@saas/contracts/chat";
@@ -10,6 +10,7 @@ import { useFrame } from "@/components/app/frame-context";
 import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
 import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
 import { usePage } from "@/components/pages/use-pages";
+import { BackGlyph } from "@/components/phone/back-glyph";
 import { PlaceNav } from "@/components/phone/place-nav";
 import { useTeamspaces } from "@/components/teamspaces/use-teamspaces";
 import { Button } from "@/components/ui/button";
@@ -151,19 +152,23 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
         if (e.key === "Escape" && !e.defaultPrevented) onClose();
       }}
       className={cn(
-        "flex flex-col bg-background text-sm outline-none",
+        "ask flex flex-col bg-background text-sm outline-none",
         "max-md:fixed max-md:inset-0 max-md:z-50 max-md:animate-rise-in max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)]",
       )}
     >
-      <div className="flex h-12 shrink-0 items-center gap-0.5 pl-4 pr-2">
-        <h2 className="min-w-0 flex-1 truncate font-semibold text-foreground">{history ? "Chats" : chat.chat?.title || "Chat"}</h2>
-        <button type="button" aria-label="New chat" title="New chat" className={ICON} onClick={() => start(null)}>
-          <Plus className="h-4 w-4" aria-hidden />
+      <div className="ask-head flex h-12 shrink-0 items-center gap-0.5 pl-4 pr-2">
+        <button type="button" aria-label="Close chat" className="head-button md:hidden" onClick={() => (history ? setHistory(false) : onClose())}>
+          <BackGlyph />
         </button>
-        <button ref={historyButton} type="button" aria-label="Earlier chats" title="Earlier chats" aria-pressed={history} className={cn(ICON, history && "bg-selected text-foreground")} onClick={() => setHistory((on) => !on)}>
+        <h2 className="min-w-0 flex-1 truncate font-semibold text-foreground">{history ? "Chats" : chat.chat?.title || <><span className="max-md:hidden">Chat</span><span className="md:hidden">Ask</span></>}</h2>
+        <button type="button" aria-label="New chat" title="New chat" className={cn(ICON, "ask-new", chat.messages.length === 0 && "max-md:hidden")} onClick={() => start(null)}>
+          <Plus className="h-4 w-4 max-md:hidden" aria-hidden />
+          <SquarePen className="h-[22px] w-[22px] md:hidden" aria-hidden />
+        </button>
+        <button ref={historyButton} type="button" aria-label="Earlier chats" title="Earlier chats" aria-pressed={history} className={cn(ICON, "ask-history", history && "bg-selected text-foreground")} onClick={() => setHistory((on) => !on)}>
           <History className="h-4 w-4" aria-hidden />
         </button>
-        <button type="button" aria-label="Close chat" title="Close" className={ICON} onClick={onClose}>
+        <button type="button" aria-label="Close chat" title="Close" className={cn(ICON, "max-md:hidden")} onClick={onClose}>
           <X className="h-4 w-4" aria-hidden />
         </button>
       </div>
@@ -181,8 +186,17 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
               const el = e.currentTarget;
               stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
             }}
-            className="scrollbar-thin min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-3"
+            className="ask-list scrollbar-thin min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-3"
           >
+            {empty ? (
+              <div className="ask-hero md:hidden">
+                <span>
+                  <MessageCircle className="h-[30px] w-[30px]" aria-hidden />
+                </span>
+                <h1>Ask your notes</h1>
+                <p>Answers come only from pages you can open, and say which.</p>
+              </div>
+            ) : null}
             {chat.loading ? <Loading /> : null}
             {chat.broken ? (
               <p className="text-muted-foreground">
@@ -215,7 +229,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
             {chat.sending !== null ? <Question text={chat.sending} /> : null}
           </div>
           {empty && canAsk ? (
-            <ul className="shrink-0 space-y-1 px-2 pb-2">
+            <ul className="ask-ideas shrink-0 space-y-1 px-2 pb-2">
               {suggestions(scope, live).map((s) => (
                 <li key={s}>
                   <button type="button" onClick={() => void send(s)} className="w-full rounded-[10px] px-2 py-2 text-left text-muted-foreground hover:bg-hover hover:text-foreground touch:min-h-11">
@@ -230,7 +244,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
 
       <form
         hidden={history}
-        className="shrink-0 px-3 pb-3"
+        className="ask-foot shrink-0 px-3 pb-3"
         onSubmit={(e) => {
           e.preventDefault();
           void send(text);
@@ -252,8 +266,8 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
         <div className="app-foot-row !items-end">
         <PlaceNav current="ask" waiting={waiting} onPlace={onPlace} className="md:hidden" />
         <span className="w-[54px] shrink-0 md:hidden" aria-hidden />
-        <div hidden={off && !chat.running} className="min-w-0 flex-1 rounded-[14px] border border-input bg-background p-1.5 focus-within:border-ring max-md:rounded-[22px]">
-          <div className="flex items-center gap-1">
+        <div hidden={off && !chat.running} className="ask-box min-w-0 flex-1 rounded-[14px] border border-input bg-background p-1.5 focus-within:border-ring">
+          <div className="ask-tools flex items-center gap-1">
             <ScopePicker orgId={orgId} pageId={pageId} scope={scope} onChange={setChosen} />
             {fixed ? null : <DepthPicker depth={depth} onChange={chooseDepth} />}
             <PromptMenu
@@ -266,7 +280,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
               }}
             />
           </div>
-          <div className="flex items-end gap-1.5">
+          <div className="ask-words flex items-end gap-1.5">
             <textarea
               ref={input}
               rows={1}
@@ -285,7 +299,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
               className="max-h-40 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[15px] leading-5 outline-none [field-sizing:content] placeholder:text-faint disabled:opacity-50 touch:text-base"
             />
             {chat.running ? (
-              <button type="button" aria-label="Stop" title="Stop" onClick={() => void chat.stop()} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground touch:h-10 touch:w-10">
+              <button type="button" aria-label="Stop" title="Stop" onClick={() => void chat.stop()} className="ask-send inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground touch:h-10 touch:w-10">
                 <Square className="h-3 w-3 fill-current" aria-hidden />
               </button>
             ) : (
@@ -294,7 +308,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
                 aria-label="Send"
                 title="Send"
                 disabled={!text.trim() || busy || !canAsk}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40 touch:h-10 touch:w-10"
+                className="ask-send inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40 touch:h-10 touch:w-10"
               >
                 <ArrowUp className="h-4 w-4" aria-hidden />
               </button>
@@ -308,7 +322,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
 }
 
 function Question({ text }: { text: string }) {
-  return <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-[14px] bg-hover px-3 py-2 text-[15px] leading-[1.5]">{text}</p>;
+  return <p className="ask-question ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-[14px] bg-hover px-3 py-2 text-[15px] leading-[1.5]">{text}</p>;
 }
 
 function Loading() {
@@ -390,7 +404,7 @@ function ChatHistory({ orgId, current, online, onOpen, onRemove, onRemoved }: { 
   const [removing, setRemoving] = React.useState<PublicChat | null>(null);
   const all = chats.data?.pages.flatMap((p) => p.chats) ?? [];
   return (
-    <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+    <div className="ask-chats scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
       {chats.isPending && online ? (
         <div className="px-2 py-2">
           <Loading />

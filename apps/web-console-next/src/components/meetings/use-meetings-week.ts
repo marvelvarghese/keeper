@@ -7,11 +7,11 @@ import { useSession } from "@/lib/session";
 import { hasActiveCalendar, useCalendarAccounts } from "./use-calendar";
 
 /** The workspace's meetings of the week `monday` starts (KG-24). */
-export function useWeekMeetings(orgId: string, monday: Date) {
+export function useWeekMeetings(orgId: string, monday: Date, days = 5) {
   const { client } = useSession();
-  const { from, to } = weekWindow(monday);
+  const { from, to } = weekWindow(monday, days);
   return useQuery({
-    queryKey: qk.meetingsWeek(orgId, from.toISOString()),
+    queryKey: [...qk.meetingsWeek(orgId, from.toISOString()), days],
     queryFn: () => client.meetings.list(orgId, { from: from.toISOString(), to: to.toISOString(), limit: 100 }),
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
@@ -20,13 +20,13 @@ export function useWeekMeetings(orgId: string, monday: Date) {
 }
 
 /** The member's calendar events of that week, when a calendar is connected. */
-export function useWeekEvents(orgId: string, monday: Date) {
+export function useWeekEvents(orgId: string, monday: Date, days = 5) {
   const { client } = useSession();
   const accounts = useCalendarAccounts(orgId);
   const active = hasActiveCalendar(accounts.data);
-  const { from, to } = weekWindow(monday);
+  const { from, to } = weekWindow(monday, days);
   const events = useQuery({
-    queryKey: qk.calendarWeek(orgId, from.toISOString()),
+    queryKey: [...qk.calendarWeek(orgId, from.toISOString()), days],
     queryFn: () => client.integrations.calendar.events(orgId, { from, to }),
     enabled: active,
     staleTime: 2 * 60_000,

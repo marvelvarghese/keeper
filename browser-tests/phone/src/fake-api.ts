@@ -1,7 +1,8 @@
 import type { CalendarEvent } from "@saas/contracts/calendar";
 import type { Page, Route } from "@playwright/test";
+import type { GetChatResponse, PublicChat } from "@saas/contracts/chat";
 import type { PublicDatabase, PublicRow } from "@saas/contracts/databases";
-import type { PublicMeeting, PublicTodo } from "@saas/contracts/meetings";
+import type { PublicMeeting, PublicTodo, TranscriptSegment } from "@saas/contracts/meetings";
 import type { PublicLibraryPage, PublicPage } from "@saas/contracts/pages";
 import { docState, LONG_PAGE, SHORT_PAGE, type Block } from "./docs";
 
@@ -87,6 +88,44 @@ const MEETING: PublicMeeting = {
   updatedAt: at(2),
 };
 
+/** The call, as one of the calendar with two more people, for what shows who was there (KZ-21). */
+const CALL_EVENT: PublicMeeting["calendarEvent"] = {
+  provider: "google",
+  eventId: "call",
+  title: CALL.title,
+  startsAt: at(3),
+  endsAt: at(2),
+  attendees: [
+    { email: "tomas@example.com", name: "Tomás Reyes" },
+    { email: "linh@example.com", name: "Linh Tran" },
+  ],
+};
+const SAID: TranscriptSegment[] = [
+  ["me", "Thanks for making the time. How did the first week go?"],
+  ["them", "Better than we thought. Two people still print the plan."],
+  ["me", "Then let us start with the plan on paper."],
+].map(([speaker, text], i) => ({ seq: i * 1000, startMs: i * 23_000, endMs: i * 23_000 + 9_000, speaker: speaker!, text: text!, source: "batch" }));
+
+/** A conversation from before, with an answer and its sources. */
+const CHAT: PublicChat = { id: `chat_${hex(7)}`, title: "What the plans cost", scope: { kind: "all" }, createdAt: at(30), updatedAt: at(26) };
+const CHAT_MESSAGES: GetChatResponse["messages"] = [
+  { id: `msg_${hex(1)}`, seq: 1, role: "user", parts: [{ type: "text", text: "What do the plans cost?" }], status: "done", error: null, tokens: 0, createdAt: at(26) },
+  {
+    id: `msg_${hex(2)}`,
+    seq: 2,
+    role: "assistant",
+    parts: [
+      { type: "text", text: "There are three plans. The smallest one is free for two people [1], and the talk with Tomás moved the second to Friday [2]." },
+      { type: "source", n: 1, kind: "page", pageId: SHORT.id, title: SHORT.title },
+      { type: "source", n: 2, kind: "meeting", pageId: CALL.id, title: CALL.title, meetingId: MEETING.id },
+    ],
+    status: "done",
+    error: null,
+    tokens: 0,
+    createdAt: at(26),
+  },
+];
+
 const TODOS: PublicTodo[] = ["Send Tomás the export", "Read the interview notes"].map((text, i) => ({
   id: `todo_${hex(i + 1)}`,
   text,
@@ -132,12 +171,17 @@ const WEEK_EVENTS = [
   }),
 );
 
-/** `calendar`: a connected one, with two events this week; the second has the call's page. */
-export async function withFakeApi(browserPage: Page, { calendar = false }: { calendar?: boolean } = {}): Promise<{ seen: Seen[] }> {
+/**
+ * `calendar`: a connected one, with two events this week; the second has the
+ * call's page. `call`: the call as it is given here, with who was there and
+ * what was said. `chats`: one from before.
+ */
+export async function withFakeApi(browserPage: Page, { calendar = false, call, chats = false }: { calendar?: boolean; call?: Partial<PublicMeeting>; chats?: boolean } = {}): Promise<{ seen: Seen[] }> {
   const seen: Seen[] = [];
   const favorites = new Set([LONG.id]);
   const trashed = new Set<string>();
   const edited = new Map<string, Partial<PublicPage>>();
+  const meeting: PublicMeeting = call ? { ...MEETING, calendarEvent: CALL_EVENT, ...call } : MEETING;
   const live = () => PAGES.filter((p) => !trashed.has(p.id));
 
   const answer = (method: string, url: URL, body: unknown): unknown => {
@@ -224,12 +268,13 @@ export async function withFakeApi(browserPage: Page, { calendar = false }: { cal
       return { meetings: [{ ...MEETING, startedAt: e.startsAt, endedAt: e.endsAt, calendarEvent: { provider: e.provider, eventId: e.id, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, attendees: [] } }], nextCursor: null };
     }
     if (rest === "/meetings" && method === "GET") {
-      if (q.get("pageId")) return { meetings: q.get("pageId") === CALL.id ? [MEETING] : [], nextCursor: null };
-      return { meetings: [MEETING], nextCursor: null };
+      if (q.get("pageId")) return { meetings: q.get("pageId") === CALL.id ? [meeting] : [], nextCursor: null };
+      return { meetings: [meeting], nextCursor: null };
     }
-    if (rest === `/meetings/${MEETING.id}`) return { meeting: MEETING };
-    if (rest === `/meetings/${MEETING.id}/transcript`) return { segments: [], nextCursor: null };
-    if (rest === "/chats" && method === "GET") return { chats: [], nextCursor: null };
+    if (rest === `/meetings/${MEETING.id}`) return { meeting };
+    if (rest === `/meetings/${MEETING.id}/transcript`) return { segments: call && meeting.state === "ready" ? SAID : [], nextCursor: null };
+    if (rest === "/chats" && method === "GET") return { chats: chats ? [CHAT] : [], nextCursor: null };
+    if (chats && rest === `/chats/${CHAT.id}`) return { chat: CHAT, messages: CHAT_MESSAGES } satisfies GetChatResponse;
     if (rest === "/chats" && method === "POST")
       return { chat: { id: `chat_${hex(1)}`, title: "", scope: (body as { scope?: unknown })?.scope ?? { kind: "all" }, createdAt: at(0), updatedAt: at(0) } };
     return undefined;

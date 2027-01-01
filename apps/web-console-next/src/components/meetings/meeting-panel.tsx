@@ -14,6 +14,8 @@ import {
   type TranscriptSegment,
   type TranscriptSpeaker,
 } from "@saas/contracts/meetings";
+import { Letter } from "@/components/phone/letter";
+import { usePhone } from "@/components/phone/use-phone";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
@@ -49,6 +51,7 @@ import { slidesLine, withSlides } from "@/lib/meetings/slides";
 import { findInTranscript, markText, nameSuggestions, stepMatch, transcriptText, type TranscriptMatch } from "@/lib/meetings/transcript-tools";
 import { DETECT, followLabel, languageOptions } from "@/lib/meetings/vocabulary";
 import { pickerValue } from "@/lib/meetings/templates";
+import { onPageCall } from "@/lib/phone/page-call";
 import { outboxFor } from "@/lib/outbox-runtime";
 import { qk } from "@/lib/query-keys";
 import { useSession } from "@/lib/session";
@@ -178,6 +181,15 @@ export function MeetingBar({
     // Once, when the recorder is first idle: `record` is re-made every render.
   }, [rec.phase]);
 
+  // KZ-21: on a phone the bar is two lines and one button. What else it has is
+  // behind "Meeting options", in the page's menu too; once there are notes the
+  // bar is away until it is asked for, and the page has its usual foot.
+  const phone = usePhone();
+  const [more, setMore] = React.useState(false);
+  React.useEffect(() => (phone ? onPageCall("meeting", () => setMore((on) => !on)) : undefined), [phone]);
+  const resting = phone && !more && meetingRests(meeting) && rec.phase !== "recording" && rec.phase !== "stopping";
+  const mainIsNotes = rec.phase === "ready" || rec.phase === "failed";
+
   return (
     <>
       {indicatorSlot && rec.phase === "recording"
@@ -203,14 +215,17 @@ export function MeetingBar({
       ) : null}
       {/* Floats at the foot of the page, so Stop and Enhance (KP-13) and the
           notice (KW-1) stay in reach while the notes grow. */}
-      <div className="pointer-events-none sticky bottom-5 z-20 mb-5 mt-10 [&>*]:pointer-events-auto">
+      <div className="meeting-bar-box pointer-events-none sticky bottom-5 z-20 mb-5 mt-10 [&>*]:pointer-events-auto" data-over-foot={phone && meetingRests(meeting) ? "" : undefined} hidden={resting}>
         {rec.phase === "recording" ? <RecordingNotice orgId={orgId} meeting={meeting} hearsCall={rec.hasTabAudio} slides={rec.slides.kind === "on" || (rec.slides.kind === "none" && rec.slides.kept > 0)} covered={transcriptOpen} /> : null}
         <div
           role="region"
           aria-label="Meeting"
           // KP-13: the canvas's control bar, dark ink.
-          className="ink-bar mx-auto flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-[22px] py-2.5 pl-5 pr-2.5 text-[15px] shadow-[0_14px_34px_-10px_rgba(28,27,46,0.45)]"
+          data-more={more ? "" : undefined}
+          data-main={mainIsNotes ? "notes" : "record"}
+          className="meeting-bar ink-bar mx-auto flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-[22px] py-2.5 pl-5 pr-2.5 text-[15px] shadow-[0_14px_34px_-10px_rgba(28,27,46,0.45)]"
         >
+          {phone ? <PhoneBarWords rec={rec} meeting={meeting} waiting={waiting.pending} editable={editable} /> : null}
           <RecordControls
             rec={rec}
             waiting={waiting.pending}
@@ -231,26 +246,39 @@ export function MeetingBar({
             checking={gate.busy}
           onRecord={record}
           />
-          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          <div className="meeting-bar-rest ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            {more ? (
+              <button type="button" aria-label="Close meeting options" onClick={() => setMore(false)} className="meeting-bar-more">
+                <X aria-hidden />
+              </button>
+            ) : null}
             <Button
               variant="quiet"
               aria-pressed={transcriptOpen}
               onClick={onToggleTranscript}
-              className={cn("h-11 rounded-[14px] px-3.5 font-semibold", transcriptOpen && "bg-selected text-foreground")}
+              className={cn("max-md:hidden h-11 rounded-[14px] px-3.5 font-semibold", transcriptOpen && "bg-selected text-foreground")}
             >
               <PanelRight aria-hidden />
               Transcript
             </Button>
             {onFollowUp && meeting.notesAt && rec.phase !== "recording" && rec.phase !== "stopping" ? (
-              <Button variant="quiet" onClick={onFollowUp} className="h-11 rounded-[14px] px-3.5 font-semibold">
+              <Button variant="quiet" onClick={onFollowUp} className="meeting-option h-11 rounded-[14px] px-3.5 font-semibold">
                 <Mail aria-hidden />
-                <span className="max-md:sr-only">Follow-up</span>
+                Follow-up
               </Button>
             ) : null}
             {editable ? (
               <>
-                {waiting.created && canSetLanguage(rec.phase) ? <LanguagePicker orgId={orgId} meeting={meeting} /> : null}
-                {waiting.created && !notesOff ? <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} /> : null}
+                {waiting.created && canSetLanguage(rec.phase) ? (
+                  <span className="meeting-option">
+                    <LanguagePicker orgId={orgId} meeting={meeting} />
+                  </span>
+                ) : null}
+                {waiting.created && !notesOff ? (
+                  <span className="meeting-option">
+                    <TemplatePicker orgId={orgId} meeting={meeting} value={templateId} />
+                  </span>
+                ) : null}
                 {notesOff ? null : (
                   <EnhanceButton
                     orgId={orgId}
@@ -288,6 +316,59 @@ export function MeetingBar({
         }}
       />
     </>
+  );
+}
+
+/** Nothing is recorded any more and the notes are written: a phone's page is then like any other. */
+export function meetingRests(meeting: Pick<PublicMeeting, "state" | "notesAt">): boolean {
+  return Boolean(meeting.notesAt) && (meeting.state === "ready" || meeting.state === "failed");
+}
+
+/** What a phone's bar says (KZ-21): where the meeting is, and a smaller line under it. */
+function PhoneBarWords({ rec, meeting, waiting, editable }: { rec: MeetingRecording; meeting: PublicMeeting; waiting: boolean; editable: boolean }) {
+  const line = (title: React.ReactNode, under: string | null) => (
+    <span className="meeting-bar-words" role="status">
+      <b>{title}</b>
+      {under ? <small>{under}</small> : null}
+    </span>
+  );
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (rec.phase === "recording") {
+    const summary = chunkSummary(rec.chunks);
+    const kept = rec.deferred || summary.saved > 0;
+    return (
+      <span className="meeting-bar-words">
+        <b>
+          <i className="meeting-bar-red" aria-hidden />
+          <span className="tabular-nums" aria-label={`Recording, ${formatElapsed(rec.elapsedMs)}`}>
+            {formatElapsed(rec.elapsedMs)}
+          </span>
+          <Wave level={rec.level} />
+        </b>
+        <small aria-live="polite">{summary.failed > 0 ? "Part of it wasn't sent" : kept ? "Recording, kept on this phone" : "Recording"}</small>
+      </span>
+    );
+  }
+  if (rec.phase === "stopping") return line("Saving the recording", rec.stopBlocked ? "Part of it wasn't sent" : null);
+  if (meeting.stoppedByParticipant) return line("Not recorded", "Someone in the meeting stopped it");
+  if (rec.phase === "transcribing") return line("Writing it down", waiting ? (offline ? "Kept on this phone until you're online" : "Sending the recording") : "The transcript comes next");
+  if (rec.phase === "ready") return meeting.notesAt ? line("Notes written", "From the transcript") : line("No notes yet", "The transcript is ready");
+  if (rec.phase === "failed") return line("No transcript", "It couldn't be written down");
+  if (rec.phase === "interrupted") return line("Recording stopped", "Resume, or finish it here");
+  if (!editable) return line("Not recorded yet", null);
+  if (!rec.support.contentType) return line("Can't record here", "This browser can't record audio");
+  return line("Ready to record", "Tell people before you start");
+}
+
+/** Six lines that stand as high as what is heard. */
+function Wave({ level }: { level: number }) {
+  const heard = Math.min(1, Math.max(0, level));
+  return (
+    <span className="meeting-bar-wave" aria-hidden>
+      {[0.5, 0.9, 0.65, 1, 0.75, 0.45].map((part, i) => (
+        <i key={i} style={{ height: `${Math.round(5 + 17 * part * heard)}px` }} />
+      ))}
+    </span>
   );
 }
 
@@ -800,6 +881,8 @@ function EnhanceButton({
     [client, meeting.id, onEnhanced, refetchRuns, orgId, queue, setMeeting, templateId, toast, user?.displayName, waiting],
   );
 
+  // KZ-21: a phone says what it does; the bar has the room of one button.
+  const first = usePhone() && !meeting.notesAt;
   const enabled = canEnhance(meeting.state, hasNotes, waiting) && !busyElsewhere && !queued && !writing;
 
   return (
@@ -824,14 +907,14 @@ function EnhanceButton({
         </span>
       ) : null}
       <Button
-        className="ink-bar-action h-11 rounded-[14px] px-5 font-bold"
+        className="meeting-bar-enhance ink-bar-action h-11 rounded-[14px] px-5 font-bold"
         disabled={!enabled}
         loading={running || writing}
         onClick={() => void run(false)}
         title={enabled ? undefined : enhanceHint(meeting, hasNotes, busyElsewhere)}
       >
         <Sparkles aria-hidden />
-        {writing ? "Writing notes…" : running ? "Enhancing…" : queued ? "Enhance queued" : "Enhance"}
+        {writing ? "Writing notes…" : running ? "Enhancing…" : queued ? "Enhance queued" : first ? "Write the notes" : "Enhance"}
       </Button>
       <ConfirmDialog
         open={confirm}
@@ -972,10 +1055,21 @@ export function TranscriptPanel({
   const onScroll = React.useCallback(() => {
     if (scroller.current) stick.current = isNearBottom(scroller.current);
   }, []);
+  // KZ-21: on a phone it is in the page, under its tabs, and the page scrolls.
+  const phone = usePhone();
+  React.useEffect(() => {
+    const main = phone ? scroller.current?.closest("main") : null;
+    if (!main) return;
+    const moved = () => {
+      stick.current = isNearBottom(main);
+    };
+    main.addEventListener("scroll", moved, { passive: true });
+    return () => main.removeEventListener("scroll", moved);
+  }, [phone]);
   React.useLayoutEffect(() => {
-    const el = scroller.current;
+    const el = phone ? (scroller.current?.closest("main") ?? null) : scroller.current;
     if (el && stick.current && capturing) el.scrollTop = el.scrollHeight;
-  }, [rows.length, capturing]);
+  }, [rows.length, capturing, phone]);
 
   let body: React.ReactNode;
   if (!visible) body = <p className="px-6 py-4 text-muted-foreground">{TRANSCRIPT_PRIVATE}</p>;
@@ -1024,7 +1118,8 @@ export function TranscriptPanel({
             data-seq={s.seq}
             className={cn("-mx-2 rounded-lg px-2 transition-colors duration-700", marked === s.seq && "bg-[var(--ink-mark)]")}
           >
-            <div className="mb-0.5 flex items-baseline gap-2.5 text-sm">
+            <div className="transcript-who mb-0.5 flex items-baseline gap-2.5 text-sm">
+              {phone && s.speaker ? <Letter name={nameOf(s.speaker)} size={26} /> : null}
               {s.speaker ? (
                 editable && !capturing && SPEAKER_KEY_PATTERN.test(s.speaker) ? (
                   <SpeakerName orgId={orgId} meeting={meeting} speaker={s.speaker} label={nameOf(s.speaker)} names={t.speakers} />
@@ -1078,10 +1173,10 @@ export function TranscriptPanel({
   return (
     <aside
       aria-label="Transcript"
-      className="app-transcript flex flex-col bg-background max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-full max-md:max-w-[360px] max-md:border-l max-md:pr-[env(safe-area-inset-right)] max-md:pt-[env(safe-area-inset-top)] max-md:shadow-float max-sm:max-w-none max-sm:border-l-0"
+      className="app-transcript flex flex-col bg-background"
     >
-      <div className="flex h-14 shrink-0 items-center gap-2.5 pl-6 pr-3">
-        <h2 className="shrink-0 text-lg font-bold">Transcript</h2>
+      <div className="transcript-head flex h-14 shrink-0 items-center gap-2.5 pl-6 pr-3">
+        <h2 className="shrink-0 text-lg font-bold max-md:sr-only">Transcript</h2>
         {status ? <LiveStatus text={status.text} tone={status.tone} /> : null}
         <div className="ml-auto flex shrink-0 items-center">
           {segments.length > 0 ? (
@@ -1095,7 +1190,7 @@ export function TranscriptPanel({
               ) : null}
             </>
           ) : null}
-          <Button ref={closeButton} size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose}>
+          <Button ref={closeButton} size="icon" variant="quiet" aria-label="Close transcript" onClick={onClose} className="max-md:hidden">
             <X aria-hidden />
           </Button>
         </div>

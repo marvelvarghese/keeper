@@ -61,7 +61,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               if (!open) setItems((cur) => cur.filter((x) => x.id !== t.id));
             }}
             className={cn(
-              t.options.long ? "min-h-9 rounded-2xl py-2" : "h-9 rounded-full",
+              "note",
+              t.options.long ? "note-long min-h-9 rounded-2xl py-2" : "h-9 rounded-full",
               "pointer-events-auto flex max-w-full items-center gap-3 bg-toast px-4 text-sm text-toast-foreground shadow-float data-[state=closed]:animate-fade-out data-[state=open]:animate-toast-in",
             )}
           >
@@ -70,7 +71,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <ToastPrimitive.Action
                 altText={t.options.action.label}
                 onClick={t.options.action.onSelect}
-                className="-mr-1 shrink-0 rounded-full px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                className="note-button -mr-1 shrink-0 rounded-full px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
               >
                 {t.options.action.label}
               </ToastPrimitive.Action>
@@ -79,14 +80,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <ToastPrimitive.Action
                 altText={t.options.secondAction.label}
                 onClick={t.options.secondAction.onSelect}
-                className="-mr-1 shrink-0 rounded-full px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                className="note-button -mr-1 shrink-0 rounded-full px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
               >
                 {t.options.secondAction.label}
               </ToastPrimitive.Action>
             ) : null}
           </ToastPrimitive.Root>
         ))}
-        <ToastPrimitive.Viewport className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)] max-md:pb-[calc(env(safe-area-inset-bottom)+80px)] outline-none" />
+        <ToastPrimitive.Viewport className="notes pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)] max-md:pb-[calc(env(safe-area-inset-bottom)+80px)] outline-none" />
       </ToastPrimitive.Provider>
     </Ctx.Provider>
   );

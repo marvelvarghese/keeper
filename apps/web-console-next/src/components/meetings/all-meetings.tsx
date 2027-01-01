@@ -58,11 +58,11 @@ export function AllMeetings() {
   return (
     <section aria-labelledby="all-meetings-heading" className="min-w-0">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <h2 id="all-meetings-heading" className="mr-auto text-[24px] font-bold leading-tight tracking-[-0.02em]">
+        <h2 id="all-meetings-heading" className="home-heading mr-auto text-[24px] font-bold leading-tight tracking-[-0.02em]">
           All meetings
         </h2>
         {typed ? null : (
-          <div role="group" aria-label="Whose meetings" className="flex gap-0.5 rounded-xl bg-selected p-1">
+          <div role="group" aria-label="Whose meetings" className="phone-chips flex gap-0.5 rounded-xl bg-selected p-1">
             {SHOW.map((s) => (
               <button
                 key={s.id}
@@ -86,7 +86,7 @@ export function AllMeetings() {
           maxLength={200}
           aria-label="Search meetings by title or notes"
           placeholder="Search titles and notes"
-          className="h-11 w-full rounded-[10px] border-[1.5px] border-input bg-background px-3.5 text-[15px] sm:w-[280px]"
+          className="phone-field h-11 w-full rounded-[10px] border-[1.5px] border-input bg-background px-3.5 text-[15px] sm:w-[280px]"
         />
       </div>
       {/* KG-M: said beside Everyone, that these are the ones they can open. */}
@@ -182,7 +182,7 @@ function Listed({
         : null}
       {months.map((month) => (
         <section key={month.key} aria-labelledby={`month-${month.key}`} className="mt-6">
-          <h3 id={`month-${month.key}`} className="border-b pb-2 text-sm font-semibold text-muted-foreground">
+          <h3 id={`month-${month.key}`} className="phone-group border-b pb-2 text-sm font-semibold text-muted-foreground">
             {month.label}
           </h3>
           <ul>
@@ -217,9 +217,9 @@ function Listed({
   );
 }
 
-const ROW = "relative flex min-h-[62px] items-center gap-3 border-b py-2.5 hover:bg-hover";
+const ROW = "meeting-row relative flex min-h-[62px] items-center gap-3 border-b py-2.5 hover:bg-hover";
 // The title's link covers the row; what is above it can still be clicked.
-const TITLE = "block truncate text-[15px] font-semibold after:absolute after:inset-0";
+const TITLE = "meeting-row-title block truncate text-[15px] font-semibold after:absolute after:inset-0";
 
 function Row({ meeting }: { meeting: PublicMeeting }) {
   const { workspace, user } = useFrame();
@@ -234,7 +234,7 @@ function Row({ meeting }: { meeting: PublicMeeting }) {
         <Link href={pagePath(workspace.slug, meeting.pageId)} data-meeting={meeting.id} className={TITLE}>
           {meetingTitle(meeting)}
         </Link>
-        <p className="flex min-w-0 flex-wrap gap-x-1.5 text-[13px] text-muted-foreground">
+        <p className="meeting-row-sub flex min-w-0 flex-wrap gap-x-1.5 text-[13px] text-muted-foreground">
           <time dateTime={at.toISOString()}>{dayAndTime(at)}</time>
           <span aria-hidden>·</span>
           <span className="max-w-full truncate">{ownerName(meeting.createdBy, members.data ?? [], user?.id ?? null)}</span>
@@ -258,7 +258,7 @@ function Row({ meeting }: { meeting: PublicMeeting }) {
       </div>
       {state ? (
         <span className={cn("shrink-0 text-[13px] font-semibold", state === "Not recorded" ? "text-muted-foreground" : "text-foreground")}>
-          {state === "Needs notes" ? <span className="ink-mark px-1 py-px">{state}</span> : state}
+          {state === "Needs notes" ? <span className="line-tag ink-mark px-1 py-px">{state}</span> : state}
         </span>
       ) : null}
     </li>

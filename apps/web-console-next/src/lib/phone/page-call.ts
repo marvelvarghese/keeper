@@ -1,10 +1,10 @@
 /**
  * What a phone's foot and header ask of the page under them (keeper-phones
- * KZ-20): "Write on this page", "Add cover". The button is in one part of the
+ * KZ-20): "Write on this page", "Add cover", "Meeting options". The button is in one part of the
  * screen and what it opens in another; an event of the window takes the word
  * across at once, while the tap still lets the keyboard come.
  */
-export type PageCall = "write" | "cover";
+export type PageCall = "write" | "cover" | "meeting";
 
 const EVENT = "keeper:page-call";
 
