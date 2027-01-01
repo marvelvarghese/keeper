@@ -16,8 +16,10 @@ export function useStack(pathname: string): { pushed: boolean; fromRoot: () => v
   const [stack, setStack] = React.useState<readonly string[]>([pathname]);
   React.useEffect(() => {
     const back = () => say("history");
-    window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
+    // Before the router's own listener: React draws the page gone back to at
+    // once, between that one and the next.
+    window.addEventListener("popstate", back, true);
+    return () => window.removeEventListener("popstate", back, true);
   }, [say]);
   React.useEffect(() => {
     const by = way.current;

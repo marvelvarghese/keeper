@@ -119,6 +119,11 @@ test("the title comes into the header once it has gone up, and the header fades 
   await expect(page.locator("main").getByRole("heading", { name: /^Part 1:/ })).toBeVisible();
   const words = page.locator("main .bn-editor [data-content-type=paragraph]");
   expect(await look(words)).toMatchObject({ font: android() ? "Roboto" : "-apple-system", size: 17, left: 22 });
+  // The header's last button ends where the first begins, from its own side.
+  const width = page.viewportSize()!.width;
+  const first = (await page.getByRole("button", { name: "Open sidebar" }).boundingBox())!;
+  const last = (await page.locator(".app-topbar").getByRole("button", { name: "More" }).boundingBox())!;
+  expect([first.x, width - last.x - last.width].map(Math.round)).toEqual([12, 12]);
   await picture(page, "page");
   await page.locator("main").evaluate((el) => el.scrollTo(0, 500));
   await expect(name).toHaveText(LONG.title);
