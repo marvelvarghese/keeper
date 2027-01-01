@@ -349,60 +349,6 @@ final class KeeperApi: Source {
         }
     }
 
-    func access(_ page: String) async throws -> Access {
-        struct Said: Decodable {
-            struct Shut: Decodable { let title: String?; let inherited: Bool? }
-            struct Whom: Decodable { let workspace: Bool?, userId: String?, email: String?, groupId: String? }
-            struct One: Decodable { let grantId: String, principal: Whom, role: String, fromTitle: String?, inherited: Bool? }
-            struct Allowed: Decodable { let publish: Bool? }
-            let canShare: Bool
-            let restricted: Shut?
-            let entries: [One]
-            let allowed: Allowed?
-        }
-        let said = try await call(Said.self, "GET", "\(org)/pages/\(page)/access")
-        let grants = said.entries.map { one in
-            let whom = one.principal
-            let who: Who = whom.workspace != nil ? .everyone : whom.userId.map { .member($0) } ?? whom.email.map { .mail($0) } ?? .other(group: whom.groupId != nil)
-            // A role this version does not know is shown as the least.
-            return Grant(one.grantId, who, Role(rawValue: one.role) ?? .view, from: one.inherited == true ? titled(one.fromTitle ?? "") : nil)
-        }
-        let above = said.restricted.flatMap { $0.inherited == true ? titled($0.title ?? "") : nil }
-        return Access(canShare: said.canShare, closed: said.restricted != nil, above: above, grants: grants, mayPublish: said.allowed?.publish ?? true)
-    }
-
-    func share(_ page: String, _ change: Change) async throws {
-        let at = "\(org)/pages/\(page)"
-        switch change {
-        case .close: _ = try await call(Nothing.self, "PUT", "\(at)/restriction")
-        case .open: _ = try await call(Nothing.self, "DELETE", "\(at)/restriction")
-        case let .take(grant): _ = try await call(Nothing.self, "DELETE", "\(at)/grants/\(grant)")
-        case let .give(who, role):
-            let whom: [String: Any]
-            switch who {
-            case .everyone: whom = ["workspace": true]
-            case let .member(id): whom = ["userId": id]
-            case let .mail(address): whom = ["email": address]
-            case .other: return
-            }
-            _ = try await call(Nothing.self, "PUT", "\(at)/grants", ["principal": whom, "role": role.rawValue])
-        }
-    }
-
-    func published(_ page: String) async throws -> String? {
-        struct Said: Decodable {
-            struct Link: Decodable { let slug: String }
-            let publicLink: Link?
-        }
-        return try await call(Said.self, "GET", "\(org)/pages/\(page)/public-link").publicLink.map { "\(web)/s/\($0.slug)" }
-    }
-
-    func publish(_ page: String, _ on: Bool) async throws {
-        _ = try await call(Nothing.self, on ? "PUT" : "DELETE", "\(org)/pages/\(page)/public-link", on ? [:] : nil)
-    }
-
-    func address(_ page: String) -> String? { slug.map { "\(web)/w/\($0)/p/\(page)" } }
-
     func readInbox(_ id: String) async throws { _ = try await call(Nothing.self, "PATCH", "\(org)/inbox/\(id)", ["read": true]) }
 
     private struct Loaded: Decodable { let state: Data; let schemaVersion: UInt32 }
