@@ -101,8 +101,11 @@ jobs:
                   for failure in case.findall("failure"):
                       lines = failure.text.splitlines()
                       print("==", case.get("classname"), case.get("name"), *lines[:3], *[line for line in lines if "sourceplane" in line][:8], sep="\n")
+                      # What else was on the screen, from the phone's own log of that test.
+                      for log in glob.glob(f"**/logcat-*{case.get('name')}*", recursive=True):
+                          said = [line.rstrip() for line in open(log, errors="replace")]
+                          print("-- its log", *[line for line in said if any(one in line for one in (" E ", " F ", "ActivityTaskManager", "ActivityManager", "WindowManager", "ANR"))][-40:], sep="\n")
           PY
-          find . -name "logcat-*NoteBecomes*" -exec grep -E " (E|F) |am_|ActivityTaskManager|ANR" {} + | tail -30 || true
 
   apple:
     name: the document in Swift, and the iPhone app
