@@ -108,6 +108,11 @@ protocol Source: AnyObject {
     func publish(_ page: String, _ on: Bool) async throws
     /// Where the website has it, for who can open it.
     func address(_ page: String) -> String?
+    func database(_ id: String) async throws -> Database
+    /// The view's rows from a cursor on.
+    func rows(_ database: String, _ view: DataView, from: String?, _ days: Within?) async throws -> Rows
+    func setValue(_ row: String, _ property: Property, _ value: Value?) async throws
+    func addRow(_ database: String, _ title: String, _ values: [String: Value]) async throws
 }
 
 /// Invented pages, to try the app without an account. What is written stays until the app closes.
@@ -149,6 +154,9 @@ final class Sample: Source {
             page("trip", "Trip ideas", "🧭", 24 * 12),
             page("budget", "Budget, second draft", nil, 24 * 40, "Team"),
         ]
+        var tasks = page("tasks", "Launch tasks", "🚀", 24 * 6)
+        tasks.kind = "database"
+        pages.append(tasks)
     }
 
     private static func back(_ hours: Double) -> Date { Date().addingTimeInterval(-hours * 3600) }
@@ -184,6 +192,22 @@ final class Sample: Source {
     }
 
     private var read: Set<String> = []
+    private let tasks = Database(id: "tasks", title: "Launch tasks", properties: [
+        Property("p1", "Stage", "status", options: [Option("o1", "To do", "gray"), Option("o2", "Doing", "blue"), Option("o3", "Done", "green")]),
+        Property("p2", "Due", "date"), Property("p3", "Who", "person"), Property("p4", "Price", "number", format: "currency"),
+        Property("p5", "Tags", "multi_select", options: [Option("t1", "Paper", "red"), Option("t2", "Web", "purple")]), Property("p6", "Paid", "checkbox"), Property("p7", "Link", "url"),
+    ], views: [DataView("v1", "All", "table"), DataView("v2", "Board", "board"), DataView("v3", "Names", "list", shown: ["p2", "p5"]), DataView("v4", "Month", "calendar"), DataView("v5", "Chart", "chart")])
+    private lazy var lines = [
+        DataRow(id: "r1", title: "Print the poster", values: ["p1": .words("o2"), "p2": .day(isoDay(Date()), until: nil), "p3": .many([ada.id]), "p4": .number(240), "p5": .many(["t1"])]),
+        DataRow(id: "r2", title: "Write the page", values: ["p1": .words("o1"), "p2": .day(isoDay(Self.back(-72)), until: nil), "p3": .many([grace.id]), "p5": .many(["t2"])]),
+        DataRow(id: "r3", title: "Pick the name", values: ["p1": .words("o3"), "p6": .flag(true)]),
+    ]
+
+    func database(_: String) async throws -> Database { tasks }
+    func rows(_: String, _: DataView, from _: String?, _ days: Within?) async throws -> Rows { Rows(rows: lines.filter { days == nil || $0.values[days!.property] != nil }, next: nil) }
+    func setValue(_ row: String, _ property: Property, _ value: Value?) async throws { if let i = lines.firstIndex(where: { $0.id == row }) { lines[i].values[property.id] = value } }
+    func addRow(_: String, _ title: String, _ values: [String: Value]) async throws { lines.append(DataRow(id: UUID().uuidString, title: title, values: values)) }
+
     private var doors: [String: Access] = [:]
     private var open: Set<String> = []
 

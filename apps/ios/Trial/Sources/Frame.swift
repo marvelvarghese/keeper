@@ -94,17 +94,22 @@ struct Whole: View {
     private func over(_ width: Double) -> some View {
         ZStack(alignment: .bottom) {
             if let page = app.page {
-                PageScreen(model: page.model, title: page.row.title, comments: app.comments, onShare: { app.sharing.show(page.row) }, onMenu: { move(to: menuWidth(width)) }) { now in
+                PageScreen(model: page.model, title: page.row.title, comments: app.comments, onBack: app.base == nil ? nil : { app.back() }, onShare: { app.sharing.show(page.row) }, onMenu: { move(to: menuWidth(width)) }) { now in
                     let next = awayAfter(away, from: down, to: now)
                     if abs(now - down) > 5 { down = now }
                     if next != away { away = next }
                 }
                 .id(page.id)
+            } else if let base = app.base {
+                BaseScreen(base: base, onMenu: { move(to: menuWidth(width)) }) { row in
+                    app.open(PageRow(id: row.id, title: row.title.isEmpty ? "Untitled" : row.title, icon: row.icon, updatedAt: Date(), under: base.row.title))
+                }
+                .id(ObjectIdentifier(base))
             } else {
                 if app.screen == .ask { AskScreen(app: app) } else { PlaceScreen(app: app) }
             }
             if !writing {
-                Foot(here: app.page == nil ? app.screen.place : nil, waiting: app.meetings.rows?.contains(where: \.waits) ?? false, away: away && app.page != nil) { place in
+                Foot(here: app.page == nil && app.base == nil ? app.screen.place : nil, waiting: app.meetings.rows?.contains(where: \.waits) ?? false, away: away && app.page != nil) { place in
                     app.go(Screen.allCases.first { $0.place == place }!)
                 } beside: {
                     if let waits = app.unwritten {
@@ -112,6 +117,8 @@ struct Whole: View {
                     } else if app.page != nil {
                         FootBox(words: "Ask about this page") { app.wondering = true }
                         RoundButton(symbol: "square.and.pencil", name: "New note") { app.writing = true }
+                    } else if let base = app.base {
+                        if base.about != nil { WideButton(words: "New row", symbol: "plus") { base.naming = true } }
                     } else if app.screen == .home {
                         FootBox(words: "Write anything") { app.writing = true }
                     } else if app.screen == .meetings, app.recording.phase == .idle {
@@ -221,8 +228,8 @@ private struct Menu: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     let unread = app.inbox.rows?.count(where: \.unread) ?? 0
-                    row("Inbox", "tray", here: app.page == nil && app.screen == .inbox, count: unread) { app.go(.inbox) }
-                    row("All pages", "doc.on.doc", here: app.page == nil && app.screen == .pages) { app.go(.pages) }
+                    row("Inbox", "tray", here: app.page == nil && app.base == nil && app.screen == .inbox, count: unread) { app.go(.inbox) }
+                    row("All pages", "doc.on.doc", here: app.page == nil && app.base == nil && app.screen == .pages) { app.go(.pages) }
                     let favorites = app.favorites.rows ?? []
                     if !favorites.isEmpty { title("Favorites") }
                     ForEach(favorites) { page($0) }
@@ -250,7 +257,7 @@ private struct Menu: View {
     }
 
     private func page(_ one: PageRow) -> some View {
-        row(one.title, "doc.text", icon: one.icon, here: app.page?.id == one.id) { app.open(one) }
+        row(one.title, "doc.text", icon: one.icon, here: (app.page?.id ?? app.base?.row.id) == one.id) { app.open(one) }
     }
 
     private func row(_ name: String, _ symbol: String, icon: String? = nil, here: Bool, count: Int = 0, act: @escaping () -> Void) -> some View {

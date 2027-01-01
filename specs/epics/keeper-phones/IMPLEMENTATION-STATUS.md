@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15); the rest is not cut yet | #289, #290, #291, #292, #293, #294 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16); the rest is not cut yet | #289, #290, #291, #292, #293, #294, #295 |
 
 ## KZ-2 as built
 
@@ -221,4 +221,22 @@ the code departed from `design.md`.
   key (they are listed without a name), sharing a meeting with its attendees,
   the invite link that stage answers with.
 - The sample's address is an example: nothing is published from it.
+- **Not tested:** against a real server.
+
+## KZ-16 as built
+
+- The rules are `keeper.frame`'s `Data.kt` and `KeeperFrame`'s `Data.swift`,
+  with the same tests: what a value says, what was typed for one, a board's
+  columns, a card's lines, and a month's days.
+- Table, board, list and calendar are drawn, each with its view's own filter,
+  sorts, properties and grouping. The other kinds say that they are on the
+  website.
+- A calendar is a month with a dot on each day that has a row, and the chosen
+  day's rows under it: a phone has no room for names in the days.
+- A row opens as a sheet with every property, and from there as its page. A
+  change is shown at once; when the server refuses it, what it has comes back.
+- **Not there:** dragging a card or a row, changing a property, an option or a
+  view, files, people, relations, a date's end or time (a new date takes them
+  away), renaming a row, a database inside a page, and a row's properties on
+  its page.
 - **Not tested:** against a real server.

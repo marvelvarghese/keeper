@@ -39,7 +39,7 @@ class FrameTest {
     @Test
     fun `rows go under their day, in the reader's own time`() {
         val zone = ZoneId.of("Asia/Kolkata")
-        val rows = listOf("2026-12-30T19:00:00Z", "2026-12-30T18:00:00Z", "2026-12-26T10:00:00Z", "2026-11-02T10:00:00Z").map(Instant::parse)
+        val rows = listOf("2026-12-30T19:00:00Z", "2026-12-30T18:00:00Z", "2026-11-02T10:00:00Z", "2026-12-26T10:00:00Z").map(Instant::parse)
         val groups = byDay(rows, LocalDate.of(2026, 12, 31), zone) { it }
         assertEquals(listOf("Today", "Yesterday", "The last 7 days", "Earlier"), groups.map { it.first })
     }

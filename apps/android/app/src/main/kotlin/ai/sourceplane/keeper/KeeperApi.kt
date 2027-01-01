@@ -16,10 +16,16 @@ import keeper.frame.Talk
 import keeper.frame.Access
 import keeper.frame.Change
 import keeper.frame.Comment
+import keeper.frame.DataRow
+import keeper.frame.DataView
+import keeper.frame.Database
 import keeper.frame.Discussion
 import keeper.frame.Grant
+import keeper.frame.Option
 import keeper.frame.Person
+import keeper.frame.Property
 import keeper.frame.Role
+import keeper.frame.Value
 import keeper.frame.Verdict
 import keeper.frame.Who
 import keeper.frame.noticeText
@@ -159,6 +165,51 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
 
     override fun address(page: String) = slug?.let { "$web/w/$it/p/$page" }
 
+    /** Each view's own filter, as the server wrote it: a calendar asks with it and its days. */
+    private val filters = mutableMapOf<String, JSONObject>()
+
+    override suspend fun database(id: String): Database {
+        val all = call("GET", "$org/databases/$id").getJSONObject("database")
+        val properties = all.getJSONArray("properties").rows { one ->
+            val config = one.optJSONObject("config") ?: JSONObject()
+            Property(one.getString("id"), one.getString("name"), one.getString("type"), config.optJSONArray("options")?.rows { Option(it.getString("id"), it.getString("name"), it.optString("color")) }.orEmpty(), config.text("numberFormat"))
+        }
+        val views = all.getJSONArray("views").rows { one ->
+            val config = one.optJSONObject("config") ?: JSONObject()
+            config.optJSONObject("filter")?.let { filters[one.getString("id")] = it } ?: filters.remove(one.getString("id"))
+            DataView(one.getString("id"), one.getString("name"), one.getString("type"), config.optJSONArray("visible")?.strings(), config.text("groupBy"), config.optBoolean("hideEmptyGroups"), config.text("dateProperty"))
+        }
+        return Database(all.getString("id"), titled(all.text("title")), properties, views)
+    }
+
+    override suspend fun rows(database: String, view: DataView, cursor: String?, days: Triple<String, LocalDate, LocalDate>?): Rows {
+        val asked = JSONObject().put("limit", 100).put("viewId", view.id)
+        if (cursor != null) asked.put("cursor", cursor)
+        if (days != null) {
+            val (by, first, last) = days
+            val within = JSONObject().put("property", by).put("op", "within").put("value", JSONObject().put("start", "$first").put("end", "$last"))
+            asked.put("filter", JSONObject().put("and", JSONArray(listOfNotNull(filters[view.id], within))))
+        }
+        val got = call("POST", "$org/databases/$database/query", asked)
+        val related = got.optJSONObject("related")
+        return Rows(
+            got.getJSONArray("rows").rows { one ->
+                val values = one.getJSONObject("values")
+                DataRow(one.getString("id"), one.getString("title"), one.text("icon"), values.keys().asSequence().mapNotNull { key -> valueOf(values.opt(key))?.let { key to it } }.toMap())
+            },
+            got.text("nextCursor"),
+            related?.keys()?.asSequence()?.associateWith { titled(related.getJSONObject(it).text("title")) }.orEmpty(),
+        )
+    }
+
+    override suspend fun setValue(row: String, property: Property, value: Value?) {
+        call("PATCH", "$org/pages/$row/values", JSONObject().put(property.id, jsonOf(value)))
+    }
+
+    override suspend fun addRow(database: String, title: String, values: Map<Property, Value>) {
+        call("POST", "$org/databases/$database/rows", JSONObject().put("title", title).put("values", JSONObject(values.entries.associate { it.key.id to jsonOf(it.value) })))
+    }
+
     override suspend fun readInbox(id: String) {
         call("PATCH", "$org/inbox/$id", JSONObject().put("read", true))
     }
@@ -294,6 +345,27 @@ class KeeperApi(private val edge: String = "https://keeper-api-edge-stage.cookpo
 private fun String.decoded(): ByteArray = java.util.Base64.getDecoder().decode(this)
 private fun ByteArray.encoded(): String = java.util.Base64.getEncoder().encodeToString(this)
 private fun <T> JSONArray.rows(read: (JSONObject) -> T): List<T> = List(length()) { read(getJSONObject(it)) }
+
+private fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
+
+/** A value by its shape: the server gives a computed one in the shape of its result. */
+private fun valueOf(value: Any?): Value? = when (value) {
+    is String -> value.takeIf { it.isNotEmpty() }?.let(Value::Words)
+    is Boolean -> Value.Flag(value)
+    is Number -> Value.Number(value.toDouble())
+    is JSONArray -> if (value.length() == 0) null else Value.Many(List(value.length()) { value.get(it).toString() })
+    is JSONObject -> value.text("start")?.let { Value.Day(it, value.text("end")) }
+    else -> null
+}
+
+private fun jsonOf(value: Value?): Any = when (value) {
+    null -> JSONObject.NULL
+    is Value.Words -> value.text
+    is Value.Number -> value.number
+    is Value.Flag -> value.on
+    is Value.Many -> JSONArray(value.ids)
+    is Value.Day -> JSONObject().put("start", value.start).apply { if (value.end != null) put("end", value.end) }
+}
 
 /** A string, or null where the server says null or says nothing. */
 private fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name)

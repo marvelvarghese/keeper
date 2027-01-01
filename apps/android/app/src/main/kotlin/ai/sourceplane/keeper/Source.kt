@@ -2,6 +2,7 @@ package ai.sourceplane.keeper
 
 import android.content.Context
 import java.time.Instant
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
@@ -14,10 +15,16 @@ import keeper.frame.Talk
 import keeper.frame.Access
 import keeper.frame.Change
 import keeper.frame.Comment
+import keeper.frame.DataRow
+import keeper.frame.DataView
+import keeper.frame.Database
 import keeper.frame.Discussion
 import keeper.frame.Grant
+import keeper.frame.Option
 import keeper.frame.Person
+import keeper.frame.Property
 import keeper.frame.Role
+import keeper.frame.Value
 import keeper.frame.Verdict
 import keeper.frame.Who
 import keeper.frame.noticeText
@@ -89,6 +96,11 @@ interface Source {
     suspend fun publish(page: String, on: Boolean)
     /** Where the website has it, for who can open it. */
     fun address(page: String): String?
+    suspend fun database(id: String): Database
+    /** The view's rows from `cursor` on; `days`: only those whose date property has one of these. */
+    suspend fun rows(database: String, view: DataView, cursor: String?, days: Triple<String, LocalDate, LocalDate>?): Rows
+    suspend fun setValue(row: String, property: Property, value: Value?)
+    suspend fun addRow(database: String, title: String, values: Map<Property, Value>)
 }
 
 /** Invented pages, to try the app without an account. What is written stays until the app closes. */
@@ -105,6 +117,7 @@ class Sample(context: Context) : Source {
         page("reading", "Reading list", "📚", 24 * 5),
         page("trip", "Trip ideas", "🧭", 24 * 12),
         page("budget", "Budget, second draft", null, 24 * 40, "Team"),
+        page("tasks", "Launch tasks", "🚀", 24 * 6).copy(kind = "database"),
     )
     private var starred = setOf("onboarding", "reading")
     private var gone = mapOf<String, PageRow>()
@@ -166,6 +179,36 @@ class Sample(context: Context) : Source {
 
     override suspend fun resolve(page: String, discussion: String, on: Boolean) {
         said[page] = said[page].orEmpty().map { if (it.id == discussion) it.copy(resolved = on) else it }
+    }
+
+    private val stage = Property("p1", "Stage", "status", listOf(Option("o1", "To do", "gray"), Option("o2", "Doing", "blue"), Option("o3", "Done", "green")))
+    private val due = Property("p2", "Due", "date")
+    private val tasks = Database(
+        "tasks", "Launch tasks",
+        listOf(
+            stage, due, Property("p3", "Who", "person"), Property("p4", "Price", "number", format = "currency"),
+            Property("p5", "Tags", "multi_select", listOf(Option("t1", "Paper", "red"), Option("t2", "Web", "purple"))), Property("p6", "Paid", "checkbox"), Property("p7", "Link", "url"),
+        ),
+        listOf(DataView("v1", "All", "table"), DataView("v2", "Board", "board"), DataView("v3", "Names", "list", listOf("p2", "p5")), DataView("v4", "Month", "calendar"), DataView("v5", "Chart", "chart")),
+    )
+    private fun daysOn(days: Long) = Value.Day(LocalDate.now().plusDays(days).toString())
+    private var lines = listOf(
+        DataRow("r1", "Print the poster", null, mapOf("p1" to Value.Words("o2"), "p2" to daysOn(0), "p3" to Value.Many(listOf(ada.id)), "p4" to Value.Number(240.0), "p5" to Value.Many(listOf("t1")))),
+        DataRow("r2", "Write the page", null, mapOf("p1" to Value.Words("o1"), "p2" to daysOn(3), "p3" to Value.Many(listOf(grace.id)), "p5" to Value.Many(listOf("t2")))),
+        DataRow("r3", "Pick the name", null, mapOf("p1" to Value.Words("o3"), "p6" to Value.Flag(true))),
+    )
+
+    override suspend fun database(id: String) = tasks
+
+    override suspend fun rows(database: String, view: DataView, cursor: String?, days: Triple<String, LocalDate, LocalDate>?) =
+        Rows(if (days == null) lines else lines.filter { it.values[days.first] is Value.Day }, null)
+
+    override suspend fun setValue(row: String, property: Property, value: Value?) {
+        lines = lines.map { if (it.id == row) it.copy(values = if (value == null) it.values - property.id else it.values + (property.id to value)) else it }
+    }
+
+    override suspend fun addRow(database: String, title: String, values: Map<Property, Value>) {
+        lines = lines + DataRow(UUID.randomUUID().toString(), title, null, values.mapKeys { it.key.id })
     }
 
     private val doors = mutableMapOf<String, Access>()

@@ -52,6 +52,8 @@ final class AppModel {
     @ObservationIgnored let source: Source
     private(set) var screen = Screen.home
     private(set) var page: OpenPage? { didSet { if page?.id != oldValue?.id { comments.of(page?.id) } } }
+    /// The database that is open, under `page` when one of its rows is.
+    private(set) var base: Base?
     var writing = false
     var searching = false
     var notice: Notice?
@@ -100,13 +102,13 @@ final class AppModel {
     }
 
     func go(_ to: Screen) {
-        page = nil
+        (page, base) = (nil, nil)
         screen = to
         refresh()
     }
 
     func open(_ row: PageRow) {
-        guard row.kind != "database" else { return notice = Notice(words: "Databases open on the web for now") }
+        if row.kind == "database" { return (page, base, searching) = (nil, Base(source, row), false) }
         attempt {
             self.page = OpenPage(row: row, model: try await self.source.open(row))
             self.searching = false
@@ -130,8 +132,10 @@ final class AppModel {
         open(library.rows?.first { $0.id == id } ?? PageRow(id: id, title: title, icon: nil, updatedAt: Date()))
     }
 
+    /// From a row's page back to its database.
     func back() {
         page = nil
+        base?.load()
         refresh()
     }
 
@@ -161,7 +165,7 @@ final class AppModel {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         asking.ask(words, about: page?.row)
-        page = nil
+        (page, base) = (nil, nil)
         screen = .ask
     }
 

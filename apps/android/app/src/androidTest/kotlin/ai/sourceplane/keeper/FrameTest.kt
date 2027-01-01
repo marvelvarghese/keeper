@@ -5,9 +5,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import keeper.editor.words
 import keeper.frame.Going
@@ -53,7 +57,7 @@ class FrameTest {
         up()
     }
 
-    private val menuIsOpen get() = rule.onAllNodesWithContentDescription("Close the menu").fetchSemanticsNodes().isNotEmpty()
+    private val menuIsOpen get() = rule.onAllNodesWithContentDescription("Close the menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
 
     @Test
     fun theSideMenuFollowsAPull() {
@@ -169,6 +173,48 @@ class FrameTest {
         shown("Earlier")
         rule.onNodeWithText("Where is the reading list?").performClick()
         rule.waitUntil(5_000) { app.asking.talks.size == 2 }
+    }
+
+    @Test
+    fun aDatabaseIsReadAndWrittenIn() {
+        rule.runOnUiThread { app.go(Screen.Pages) }
+        shown("Launch tasks")
+        rule.runOnUiThread { app.openById("tasks", "Launch tasks") }
+        shown("Print the poster")
+        shown("Due")
+        rule.onNodeWithText("Board").performClick()
+        rule.waitUntil(5_000) { app.base?.view?.kind == "board" && app.base?.rows != null }
+        shown("To do")
+        rule.runOnUiThread { app.base!!.picked = "r1" }
+        fun line(words: String) = rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription(words).fetchSemanticsNodes().isNotEmpty() }
+        line("Stage: Doing")
+        rule.onNodeWithContentDescription("Stage: Doing").performClick()
+        rule.onAllNodesWithText("Done").filterToOne(hasAnyAncestor(isPopup())).performClick()
+        line("Stage: Done")
+        rule.onNodeWithContentDescription("Paid: Empty").performClick()
+        line("Paid: Yes")
+        rule.onNodeWithContentDescription("Price: $240.00").performClick()
+        rule.onNodeWithContentDescription("New Price").performTextReplacement("a lot")
+        rule.onNodeWithText("Save").performClick()
+        shown("Must be a number")
+        rule.onNodeWithContentDescription("New Price").performTextReplacement("1,250")
+        rule.onNodeWithText("Save").performClick()
+        line("Price: $1,250.00")
+        rule.onNodeWithText("Open page").performClick()
+        rule.waitUntil(5_000) { app.page?.row?.title == "Print the poster" }
+        shown("Ask about this page")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(5_000) { app.page == null }
+        rule.runOnUiThread { app.base!!.picked = null }
+        rule.runOnUiThread { app.base!!.show(app.base!!.about!!.views.first { it.kind == "calendar" }) }
+        line("Month after")
+        shown("Print the poster")
+        rule.onNodeWithText("New row").performClick()
+        rule.onNodeWithContentDescription("Name the new row").performTextInput("Send the letters")
+        rule.onNodeWithText("Add").performClick()
+        shown("Send the letters")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(5_000) { app.base == null }
     }
 
     @Test

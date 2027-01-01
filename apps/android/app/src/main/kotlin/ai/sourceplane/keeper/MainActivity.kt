@@ -161,7 +161,8 @@ private fun Screens(app: AppModel) {
     val record = recorder(app)
     var searching by remember { mutableStateOf(false) }
     val page = app.page
-    LaunchedEffect(page) { if (page != null) searching = false }
+    val base = app.base.takeIf { page == null }
+    LaunchedEffect(page, base) { if (page != null || base != null) searching = false }
     if (searching) {
         BackHandler { searching = false }
         SearchScreen(app) { searching = false }
@@ -177,19 +178,20 @@ private fun Screens(app: AppModel) {
         }
     }
     LaunchedEffect(page, app.screen) { away = false }
-    BackHandler(page != null) { app.back() }
+    BackHandler(page != null || base != null) { app.back() }
     Frame(app, pull = page?.model?.caretIn != true, onSearch = { searching = true }) { menu ->
         Box(Modifier.fillMaxSize().nestedScroll(scrolls)) {
-            if (page == null) Place(app) { menu.move(true) } else key(page) { PageScreen(page.model, page.row.title, app.comments, onShare = { app.sharing.show(page.row) }, onMenu = { menu.move(true) }) }
+            if (base != null) BaseScreen(base) { menu.move(true) } else if (page == null) Place(app) { menu.move(true) } else key(page) { PageScreen(page.model, page.row.title, app.comments, onShare = { app.sharing.show(page.row) }, onMenu = { menu.move(true) }) }
             if (page?.model?.caretIn != true) {
                 val waiting = app.meetings.rows.orEmpty().any { it.state == "ready" && !it.notes }
-                Foot(if (page == null) app.screen.place else null, waiting, away && page != null, { place -> app.go(Screen.entries.first { it.place == place }) }) {
+                Foot(if (page == null && base == null) app.screen.place else null, waiting, away && page != null, { place -> app.go(Screen.entries.first { it.place == place }) }) {
                     when {
                         page != null && app.unwritten != null -> WideButton(if (app.composing) "Writing the notes" else "Write the notes", R.drawable.ic_pen) { app.unwritten?.let(app::writeNotes) }
                         page != null -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                             FootBox("Ask about this page", Modifier.weight(1f)) { app.wondering = true }
                             RoundButton(R.drawable.ic_pen, "New note") { app.writing = true }
                         }
+                        base != null -> if (base.about != null) WideButton("New row", R.drawable.ic_plus) { base.naming = true }
                         app.screen == Screen.Meetings && app.recording.phase == Recording.Phase.Idle -> WideButton("Record now", R.drawable.ic_audio, record)
                         app.screen == Screen.Ask -> FootBox("Ask your notes", Modifier.fillMaxWidth()) { app.wondering = true }
                         app.screen == Screen.Home -> FootBox("Write anything", Modifier.fillMaxWidth()) { app.writing = true }
@@ -203,6 +205,14 @@ private fun Screens(app: AppModel) {
     if (app.writing) {
         BackHandler { app.writing = false }
         NoteSheet("Write anything", "Save", onSave = app::save)
+    }
+    if (base?.picked != null) {
+        BackHandler { base.picked = null }
+        RowSheet(base) { row -> app.open(PageRow(row.id, row.title.ifBlank { "Untitled" }, row.icon, java.time.Instant.now(), base.row.title)) }
+    }
+    if (base?.naming == true) {
+        BackHandler { base.naming = false }
+        NoteSheet("Name the new row", "Add", onSave = base::add)
     }
     LaunchedEffect(page?.row?.id) { app.comments.of(page?.row?.id) }
     if (page != null && app.sharing.page != null) {
