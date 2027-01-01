@@ -7,7 +7,7 @@ the code departed from `design.md`.
 |---|---|---|
 | KL1 — two cards | KL-1 and KL-2 | #300, #301 |
 | KL2 — the menu and Home | KL-3 | #302 |
-| KL3 — finding and meetings | not started | |
+| KL3 — finding and meetings | KL-4 and KL-5 | #303, #304 |
 | KL4 — the desktop window | not started | |
 
 ## KL-1 as built
@@ -79,3 +79,12 @@ the code departed from `design.md`.
   into a page found by name; Undo puts each back in the list it came from, at
   its end.
 - **Ask's sources** name the heading, read from the page's document.
+
+## KL-5 as built
+
+- **The week** (`components/meetings/meetings-screen.tsx`) has the width of the
+  page: the column at its right is gone from 768px up. A meeting with a page
+  opens it in the second card. An event without one is a side panel there, with
+  what the column had. Nothing is chosen by itself. A phone is unchanged.
+- **Recording beside notes** came with KL-1: the words open in the second card
+  when a recording starts, and the bar stays at the foot of the page.
