@@ -74,6 +74,8 @@ test("Settings is a list, each part a screen with a way back", async ({ page }) 
   await open(page, "/home?settings=account");
   const over = page.locator(".screen-over");
   await expect(over.locator(".phone-title")).toHaveText("Settings");
+  // It comes in from the side.
+  await page.waitForTimeout(450);
   expect(await look(over.locator(".phone-title"))).toMatchObject({ font: "Familjen Grotesk Variable", size: 34, left: 20 });
   await picture(page, "settings");
   await over.getByRole("button", { name: /^My account/ }).click();
@@ -160,6 +162,8 @@ test("a meeting: its bar over the foot, and what was said in the page", async ({
   await open(page, `/p/${CALL.id}`, { call: {} });
   const bar = page.locator(".meeting-bar");
   await expect(bar).toBeVisible();
+  await page.waitForTimeout(450);
+  console.log("bar", test.info().project.name, JSON.stringify(page.viewportSize()), await page.evaluate(() => [...document.querySelectorAll(".meeting-bar, .meeting-bar *, .meeting-bar-box, .app-foot, .page-column")].map((el) => [el.tagName, String(el.getAttribute("class")).slice(0, 40), el.getBoundingClientRect()] as const).filter(([, , r]) => r.height > 0).map(([tag, name, r]) => `${tag} ${name} ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`).join(" | ")));
   const at = await look(bar);
   expect(at).toMatchObject({ left: 14, right: 14, radius: 28 });
   expect(at.height).toBeGreaterThanOrEqual(74);
