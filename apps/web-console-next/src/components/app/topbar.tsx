@@ -54,6 +54,7 @@ export function Topbar({
     <header
       data-scrolled={scrolled ? "" : undefined}
       data-named={name ? "" : undefined}
+      data-tauri-drag-region
       className={cn(
         "app-topbar flex h-11 shrink-0 items-center gap-1 border-b px-3 transition-colors",
         scrolled ? "border-border bg-background" : "border-transparent",
@@ -80,7 +81,7 @@ export function Topbar({
           </svg>
         </button>
       </Tooltip>
-      <div ref={titleSlotRef} className="app-topbar-path flex min-w-0 flex-1 items-center truncate px-1 text-sm">
+      <div ref={titleSlotRef} data-tauri-drag-region className="app-topbar-path flex min-w-0 flex-1 items-center truncate px-1 text-sm">
         {/* In an element of its own: a screen portals its breadcrumb into this
             box, and React writes a bare string by replacing all the box holds. */}
         {title ? <span className="truncate">{title}</span> : null}

@@ -16,7 +16,7 @@ import {
   readOfflineAccount,
 } from "@/lib/offline-cache";
 import { UpdatePrompt } from "@/components/app/update-prompt";
-import { isMobileShell, PHONE_SHELL_CLASS } from "@/lib/desktop";
+import { hasOverlayTitleBar, isMobileShell, PHONE_SHELL_CLASS } from "@/lib/desktop";
 import { syncStatus } from "@/lib/sync-status";
 
 const FINAL_CODES = new Set([
@@ -117,13 +117,16 @@ function CacheResetOnAuthChange() {
  * KG-13: inside the phone app the page covers the whole screen
  * (`viewport-fit=cover`), so `<html>` gets `keeper-phone` and globals.css pads
  * the safe area (status bar, home indicator) and shortens the full-height
- * frames to match. Browsers never get the class.
+ * frames to match. Browsers never get the class. The macOS app's window
+ * without a title bar (KL-6) is marked in the same place.
  */
 function PhoneShellClass() {
   React.useEffect(() => {
     if (isMobileShell()) document.documentElement.classList.add(PHONE_SHELL_CLASS);
+    if (hasOverlayTitleBar()) document.documentElement.dataset.window = "overlay";
   }, []);
-  return null;
+  // KL-6: where there is no menu (sign-in), the top of the page moves the window.
+  return <div className="window-drag" data-tauri-drag-region aria-hidden />;
 }
 
 export function Providers({ config, children }: { config: AppConfig; children: React.ReactNode }) {

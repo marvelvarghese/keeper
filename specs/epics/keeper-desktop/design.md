@@ -28,7 +28,7 @@ Same values as the phones and globals.css: bg #FFFFFF / #181720, side #F4F4F8 / 
 - A plain click opens in the card you clicked in. Cmd or Ctrl click opens in the other one. Each card has its own Back. "Make this the main page" moves the second card to the first.
 - Comments, history and a transcript belong to the page: they close when the main page changes. A page, a row and Ask stay.
 - Address: the main page as today. The second card as a query value, so a reload and a shared link bring both back.
-- Mac: no title bar; the three buttons sit in the menu, or in the page's top bar when the menu is hidden (Tauri `titleBarStyle: Overlay`, `hiddenTitle`, a drag region on both bars). Windows: our own 34 px strip with the system's three buttons. Linux: keep the system's bar.
+- Mac: no title bar; the three buttons sit in the menu, or in the page's top bar when the menu is hidden (Tauri `titleBarStyle: Overlay`, `hiddenTitle`, a drag region on both bars). Windows and Linux: keep the system's bar (KL-6 says why).
 
 ## Places
 1. **Menu.** Workspace; Search; one row with Home, Meetings, Ask; Inbox; All pages; Favorites; the page tree. At the foot: you (Settings) and New page. Point at a page: open beside, more. A dark line with the time shows while something records elsewhere.

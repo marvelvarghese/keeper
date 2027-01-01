@@ -107,6 +107,16 @@ export function shellPlatform(globals: DesktopGlobals | null | undefined = curre
 }
 
 /**
+ * Whether the window has no title bar and its three buttons lie over the page
+ * (keeper-desktop KL-6): the macOS app, from the build that says so. An older
+ * one, and every other system, has the system's bar.
+ */
+export function hasOverlayTitleBar(globals: DesktopGlobals | null | undefined = currentWindow()): boolean {
+  const marker = globals?.__KEEPER_DESKTOP__;
+  return Boolean(marker) && typeof marker === "object" && (marker as { titleBar?: unknown }).titleBar === "overlay";
+}
+
+/**
  * Whether this page runs inside the phone app (KG-13). What only the
  * desktop has is hidden there: `keeper://` links (the phones do not
  * register the scheme) and the quick-note window.

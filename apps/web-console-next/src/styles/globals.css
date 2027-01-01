@@ -675,7 +675,36 @@
         display: none;
       }
     }
-    /* KL-3: the box to write or ask in, on Home and, from a button, over the
+    /* KL-6: the macOS app has no title bar. Its three buttons lie over the
+     menu's strip, or over the top bar while the menu is away. */
+  .window-strip,
+  .window-drag {
+    display: none;
+  }
+  html[data-window="overlay"] .window-strip {
+    display: block;
+  }
+  html[data-window="overlay"]:not(:has(.app-frame)) .window-drag {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 60;
+    height: 34px;
+  }
+  html[data-window="overlay"][data-sidebar="collapsed"] .app-card .app-topbar {
+    padding-left: 76px;
+  }
+  @media (max-width: 899.98px) {
+    html[data-window="overlay"] .app-card .app-topbar {
+      padding-left: 76px;
+    }
+  }
+  @media (max-width: 1239.98px) {
+    html[data-window="overlay"] .app-frame[data-beside] .app-card .app-topbar {
+      padding-left: 76px;
+    }
+  }
+  /* KL-3: the box to write or ask in, on Home and, from a button, over the
      foot of any other screen. */
   .write-box {
     border-radius: 20px;

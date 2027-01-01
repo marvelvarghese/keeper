@@ -5,6 +5,7 @@ import type { CreatePageRequest } from "@saas/contracts/pages";
 import { PAGE_DOC_FRAGMENT } from "@saas/contracts/pages";
 import { seedBlockIdForPage, seedUpdateForPage } from "@saas/blocks/seed";
 import {
+  hasOverlayTitleBar,
   DESKTOP_SCHEME,
   QUICK_NOTE_DONE_PATH,
   QUICK_NOTE_PATH,
@@ -375,5 +376,17 @@ describe("quick note", () => {
     ).rejects.toThrow("quota");
     expect(unsent).toEqual([]);
     expect((await readDeviceCopy(pageId)).getXmlFragment(PAGE_DOC_FRAGMENT).length).toBe(0);
+  });
+});
+
+describe("the window without a title bar (KL-6)", () => {
+  it("is the one whose shell says so, and no other", () => {
+    expect(hasOverlayTitleBar({ __KEEPER_DESKTOP__: { platform: "macos", titleBar: "overlay" } })).toBe(true);
+    expect(hasOverlayTitleBar({ __KEEPER_DESKTOP__: { platform: "windows", titleBar: "system" } })).toBe(false);
+    // A build from before.
+    expect(hasOverlayTitleBar({ __KEEPER_DESKTOP__: { platform: "macos" } })).toBe(false);
+    expect(hasOverlayTitleBar({ __KEEPER_DESKTOP__: "overlay" })).toBe(false);
+    expect(hasOverlayTitleBar({ __TAURI_INTERNALS__: {} })).toBe(false);
+    expect(hasOverlayTitleBar(null)).toBe(false);
   });
 });

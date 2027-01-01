@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KL-6
+spec:
+  goal: "The desktop app's window on a Mac has no title bar, and its menu and top bar move it."
+  affects:
+    - "apps/desktop/README.md"
+    - "apps/desktop/src-tauri/src/lib.rs"
+    - "apps/web-console-next/src/**"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-desktop/**"
+    - "tasks/KL-6.TaskContract.yaml"
+    - "tests/web-console-next/src/**"
+  doneWhen:
+    - "on macOS the three buttons lie over the menu, and over the top bar while the menu is away"
+    - "the page may drag and zoom the main window on macOS, and nothing else"
+    - "Windows, Linux, an older app and a browser are unchanged"
+  gates: []

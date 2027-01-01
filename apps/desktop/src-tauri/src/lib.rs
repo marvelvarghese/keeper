@@ -79,13 +79,33 @@ const QUICK_NOTE_DONE_PATH: &str = "/quick-note/done";
 /// desktop app (it also sees Tauri's own `__TAURI_INTERNALS__`). KG-13 adds
 /// `platform` (`std::env::consts::OS`: `macos`, `windows`, `linux`, `ios`,
 /// `android`), so the page can tell a phone from a computer
-/// (`isMobileShell` in apps/web-console-next/src/lib/desktop.ts).
-fn shell_marker() -> String {
+/// (`isMobileShell` in apps/web-console-next/src/lib/desktop.ts). KL-6 adds
+/// `titleBar`: `overlay` where the window has none of its own and the page
+/// leaves room for the three buttons (the main window on macOS), else `system`.
+fn shell_marker(title_bar: &str) -> String {
     format!(
-        "Object.defineProperty(window, '__KEEPER_DESKTOP__', {{ value: Object.freeze({{ scheme: 'keeper', version: '{}', platform: '{}' }}), configurable: false }});",
+        "Object.defineProperty(window, '__KEEPER_DESKTOP__', {{ value: Object.freeze({{ scheme: 'keeper', version: '{}', platform: '{}', titleBar: '{}' }}), configurable: false }});",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
+        title_bar,
     )
+}
+
+/// The main window's title bar (KL-6). Windows and Linux keep the system's: a
+/// page that did not load would otherwise leave a window nobody can close.
+const MAIN_TITLE_BAR: &str = if cfg!(target_os = "macos") { "overlay" } else { "system" };
+
+/// What the app's own pages may do to the main window on macOS, where it has
+/// no title bar (KL-6): be dragged by its top, and zoomed by a double click
+/// there. Not its size, place, or any other window.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn window_capability(app_origin: &str) -> tauri::ipc::CapabilityBuilder {
+    tauri::ipc::CapabilityBuilder::new("keeper-window")
+        .remote(audio::remote_pattern(app_origin))
+        .local(false)
+        .window(MAIN_LABEL)
+        .permission("core:window:allow-start-dragging")
+        .permission("core:window:allow-internal-toggle-maximize")
 }
 
 fn app_url() -> Url {
@@ -150,7 +170,7 @@ fn open_quick_note(app: &AppHandle, base: &Url) {
         .skip_taskbar(true)
         .center()
         .focused(true)
-        .initialization_script(shell_marker())
+        .initialization_script(shell_marker("system"))
         .on_navigation(move |next| {
             if !is_quick_note_done(&origin, next) {
                 return true;
@@ -322,7 +342,7 @@ pub fn run() {
                 .unwrap_or_else(|| app_start(&base));
 
             let builder = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::External(start))
-                .initialization_script(shell_marker());
+                .initialization_script(shell_marker(MAIN_TITLE_BAR));
             // KG-20: opened at login, the app starts in the menu bar / tray.
             #[cfg(desktop)]
             let builder = builder.visible(!std::env::args().any(|a| a == call_watch::HIDDEN_ARG));
@@ -342,6 +362,19 @@ pub fn run() {
                 .title("Memorize")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(480.0, 360.0);
+            // KL-6: no title bar. The three buttons lie over the app's menu,
+            // which has a strip of its own to drag the window by.
+            #[cfg(target_os = "macos")]
+            let builder = {
+                let origin = base.origin().ascii_serialization();
+                if let Err(err) = app.add_capability(window_capability(&origin)) {
+                    eprintln!("memorize: the window cannot be dragged by the page: {err}");
+                }
+                builder
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true)
+                    .traffic_light_position(tauri::LogicalPosition::new(20.0, 22.0))
+            };
             builder.build()?;
 
             // KG-20: watch for calls, from the menu bar / tray. Closing the
@@ -416,7 +449,8 @@ mod tests {
 
     #[test]
     fn the_marker_names_the_version_and_the_platform() {
-        let marker = shell_marker();
+        let marker = shell_marker("overlay");
+        assert!(marker.contains("titleBar: 'overlay'"));
         assert!(marker.contains("'__KEEPER_DESKTOP__'"));
         assert!(marker.contains(&format!("version: '{}'", env!("CARGO_PKG_VERSION"))));
         assert!(marker.contains(&format!("platform: '{}'", std::env::consts::OS)));
