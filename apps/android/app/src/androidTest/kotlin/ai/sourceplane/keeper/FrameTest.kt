@@ -57,7 +57,7 @@ class FrameTest {
         up()
     }
 
-    private val menuIsOpen get() = rule.onAllNodesWithContentDescription("Close the menu").fetchSemanticsNodes().isNotEmpty()
+    private val menuIsOpen get() = rule.onAllNodesWithContentDescription("Close the menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
 
     @Test
     fun theSideMenuFollowsAPull() {
