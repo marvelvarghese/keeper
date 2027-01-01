@@ -12,6 +12,7 @@ struct PageScreen: View {
     let model: EditorModel
     let title: String
     let comments: Comments
+    let onShare: () -> Void
     let onMenu: () -> Void
     /// How far down the reader is.
     let onScroll: (Double) -> Void
@@ -43,6 +44,10 @@ struct PageScreen: View {
                 IconButton(symbol: "line.3.horizontal", name: "Menu", act: onMenu)
                 Text(title).font(.headline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 Text(model.saved.rawValue).font(.footnote).foregroundStyle(Ink.quiet)
+                IconButton(symbol: "person.badge.plus", name: "Share") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    onShare()
+                }
                 IconButton(symbol: "text.bubble", name: comments.open == 0 ? "Comments" : "Comments, \(comments.open) open") { say(on: nil) }
                     .overlay(alignment: .topTrailing) { if comments.open > 0 { Circle().fill(Ink.mark).frame(width: 9, height: 9).padding(9).allowsHitTesting(false).accessibilityHidden(true) } }
             }

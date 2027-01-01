@@ -35,7 +35,7 @@ class WritingTest {
     @Before
     fun openTheSample() {
         rule.runOnUiThread { model = Sample(rule.activity).run { runBlocking { open(library().first()) } } }
-        rule.setContent { Ink { PageScreen(model, "Every kind of block", Comments(Sample(rule.activity), MainScope())) {} } }
+        rule.setContent { Ink { PageScreen(model, "Every kind of block", Comments(Sample(rule.activity), MainScope()), {}) {} } }
     }
 
     private fun field(id: String) = rule.onNodeWithContentDescription(id)

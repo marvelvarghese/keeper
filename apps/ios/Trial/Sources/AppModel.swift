@@ -64,8 +64,9 @@ final class AppModel {
     var wondering = false
     let recording: Recording
     let comments: Comments
+    let sharing: Sharing
     /// Words to pass on, on the share sheet.
-    var sharing: ShareSheet.Words?
+    var passing: ShareSheet.Words?
     private(set) var composing = false
 
     init(_ source: Source) {
@@ -77,6 +78,7 @@ final class AppModel {
         asking = Asking(source)
         recording = Recording(source)
         comments = Comments(source)
+        sharing = Sharing(source)
         recording.onStarted = { [weak self] made in
             // Its page is there to write in while it is recorded.
             self?.attempt {
@@ -178,7 +180,7 @@ final class AppModel {
     }
 
     func tellOthers() {
-        attempt { if let words = try await self.recording.notice() { self.sharing = ShareSheet.Words(text: words) } }
+        attempt { if let words = try await self.recording.notice() { self.passing = ShareSheet.Words(text: words) } }
     }
 
     /// After Stop the server writes out what was said: its row changes when that is done.

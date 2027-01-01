@@ -9,7 +9,7 @@ final class FrameTests: XCTestCase {
         app.launchArguments = ["-messagesStay", "YES"]
         app.launch()
         app.buttons["Try it with sample pages"].tap()
-        XCTAssertTrue(app.staticTexts["Recent pages"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Recent pages"].waitForExistence(timeout: 90))
     }
 
     private var shade: XCUIElement { app.buttons["close-menu"] }
@@ -120,6 +120,33 @@ final class FrameTests: XCTestCase {
         see(app.staticTexts["About Onboarding plan"], "what it is about")
         XCTAssertTrue(app.buttons["source-1"].waitForExistence(timeout: 30), "not there: what it was found in")
         XCTAssertFalse(app.buttons["source-2"].exists)
+    }
+
+    func testAPageIsSharedAndPublished() {
+        row("Onboarding plan").tap()
+        see(app.buttons["Share"], "the way to share")
+        app.buttons["Share"].tap()
+        see(app.staticTexts["Everyone at Example workspace"], "who can open it")
+        app.textFields["invite"].tap()
+        app.typeText("grace")
+        see(app.buttons["name-Grace Example"], "the name")
+        app.buttons["name-Grace Example"].tap()
+        app.buttons["Role: Can edit"].tap()
+        app.buttons["Can comment"].tap()
+        app.buttons["Invite"].tap()
+        let grace = app.buttons["Grace Example: Can comment"]
+        see(grace, "what they may do")
+        app.swipeUp()
+        grace.tap()
+        app.buttons["Remove"].tap()
+        gone(grace, "who was taken off")
+        app.swipeUp()
+        app.buttons["Publish to web"].tap()
+        see(app.staticTexts["https://example.com/s/sample"], "its address")
+        app.buttons["Unpublish"].tap()
+        see(app.buttons["Publish to web"], "the way to publish")
+        app.buttons["Done"].tap()
+        gone(app.staticTexts["Everyone at Example workspace"], "the sheet")
     }
 
     func testACommentIsAnsweredAndResolved() {

@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14); the rest is not cut yet | #289, #290, #291, #292, #293 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15); the rest is not cut yet | #289, #290, #291, #292, #293, #294 |
 
 ## KZ-2 as built
 
@@ -205,4 +205,20 @@ the code departed from `design.md`.
   what is sent has its id.
 - **Not there:** changing or deleting a comment, mentioning a page, a count
   beside each block, going from a comment to its line, sharing a page.
+- **Not tested:** against a real server.
+
+## KZ-15 as built
+
+- The rules are `keeper.frame`'s `Share.kt` and `KeeperFrame`'s `Share.swift`,
+  with the same tests: the lines of who can open a page, what each can be
+  changed to, what a choice does, who is meant by what was typed, and why the
+  server refused.
+- A closed page is the server's restriction: "No access" for everyone at the
+  workspace. What comes from a page above is shown and changed there.
+- Publishing says first who will be able to read the page.
+- "Send link" and "Send public link" open the phone's share sheet.
+- **Not there:** search engines on a published page, inviting a group or an API
+  key (they are listed without a name), sharing a meeting with its attendees,
+  the invite link that stage answers with.
+- The sample's address is an example: nothing is published from it.
 - **Not tested:** against a real server.

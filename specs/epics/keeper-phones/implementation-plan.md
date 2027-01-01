@@ -63,7 +63,8 @@ is the page's body only.
 - KZ-13: Recording a meeting on both: the notice, the workspace's rules, the
   chunks kept until they are sent, Stop and the notes.
 - KZ-14: Comments on both: read, answered, resolved, and opened from the inbox.
-- Next, not cut yet: share, databases, settings, the copy on the phone.
+- KZ-15: Share on both: who can open a page, inviting, and publishing.
+- Next, not cut yet: databases, settings, the copy on the phone.
 
 ## Sequencing note
 

@@ -101,6 +101,13 @@ protocol Source: AnyObject {
     func resolve(_ page: String, _ discussion: String, _ on: Bool) async throws
     func people() async throws -> [Person]
     func readInbox(_ id: String) async throws
+    func access(_ page: String) async throws -> Access
+    func share(_ page: String, _ change: Change) async throws
+    /// Its public address, when it has one.
+    func published(_ page: String) async throws -> String?
+    func publish(_ page: String, _ on: Bool) async throws
+    /// Where the website has it, for who can open it.
+    func address(_ page: String) -> String?
 }
 
 /// Invented pages, to try the app without an account. What is written stays until the app closes.
@@ -177,8 +184,33 @@ final class Sample: Source {
     }
 
     private var read: Set<String> = []
-    private let ada = Person(id: "usr_" + String(repeating: "a", count: 32), name: "Ada Example")
-    private let grace = Person(id: "usr_" + String(repeating: "b", count: 32), name: "Grace Example")
+    private var doors: [String: Access] = [:]
+    private var open: Set<String> = []
+
+    func access(_ page: String) async throws -> Access { doors[page] ?? Access(canShare: true, closed: false, grants: [Grant("own", .member(ada.id), .full)]) }
+
+    func share(_ page: String, _ change: Change) async throws {
+        var now = try await access(page)
+        switch change {
+        case .close: now.closed = true
+        case .open:
+            now.closed = false
+            now.grants.removeAll { $0.who == .everyone }
+        case let .take(id): now.grants.removeAll { $0.id == id }
+        case let .give(who, role):
+            now.grants.removeAll { $0.who == who }
+            now.grants.append(Grant(UUID().uuidString, who, role))
+        }
+        doors[page] = now
+    }
+
+    /// Nothing goes on the web from here: the address is an example.
+    func published(_ page: String) async throws -> String? { open.contains(page) ? "https://example.com/s/sample" : nil }
+    func publish(_ page: String, _ on: Bool) async throws { if on { open.insert(page) } else { open.remove(page) } }
+    func address(_: String) -> String? { nil }
+
+    private let ada = Person(id: "usr_" + String(repeating: "a", count: 32), name: "Ada Example", email: "ada@example.com")
+    private let grace = Person(id: "usr_" + String(repeating: "b", count: 32), name: "Grace Example", email: "grace@example.com")
     private lazy var said = ["onboarding": [Discussion(id: "c1", block: "first", resolved: false, comments: [
         Comment(id: "c1", author: grace.id, body: "@[\(ada.id)] can you look at the second step?", at: Self.back(0.7)),
     ])]]

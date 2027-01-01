@@ -180,7 +180,7 @@ private fun Screens(app: AppModel) {
     BackHandler(page != null) { app.back() }
     Frame(app, pull = page?.model?.caretIn != true, onSearch = { searching = true }) { menu ->
         Box(Modifier.fillMaxSize().nestedScroll(scrolls)) {
-            if (page == null) Place(app) { menu.move(true) } else key(page) { PageScreen(page.model, page.row.title, app.comments, onMenu = { menu.move(true) }) }
+            if (page == null) Place(app) { menu.move(true) } else key(page) { PageScreen(page.model, page.row.title, app.comments, onShare = { app.sharing.show(page.row) }, onMenu = { menu.move(true) }) }
             if (page?.model?.caretIn != true) {
                 val waiting = app.meetings.rows.orEmpty().any { it.state == "ready" && !it.notes }
                 Foot(if (page == null) app.screen.place else null, waiting, away && page != null, { place -> app.go(Screen.entries.first { it.place == place }) }) {
@@ -205,6 +205,10 @@ private fun Screens(app: AppModel) {
         NoteSheet("Write anything", "Save", onSave = app::save)
     }
     LaunchedEffect(page?.row?.id) { app.comments.of(page?.row?.id) }
+    if (page != null && app.sharing.page != null) {
+        BackHandler { app.sharing.close() }
+        ShareSheet(app)
+    }
     if (page != null && app.comments.shown) {
         BackHandler { app.comments.shown = false }
         CommentsSheet(app, page.model)

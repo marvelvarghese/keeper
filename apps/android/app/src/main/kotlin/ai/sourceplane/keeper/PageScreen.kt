@@ -94,7 +94,7 @@ private val KINDS = listOf(
 private data class Writing(val block: String, val from: Int, val until: Int)
 
 @Composable
-fun PageScreen(model: EditorModel, title: String, comments: Comments, onMenu: () -> Unit) {
+fun PageScreen(model: EditorModel, title: String, comments: Comments, onShare: () -> Unit, onMenu: () -> Unit) {
     var writing by remember { mutableStateOf<Writing?>(null) }
     LaunchedEffect(writing != null) { model.caretIn = writing != null }
     DisposableEffect(Unit) { onDispose { model.caretIn = false } }
@@ -122,6 +122,10 @@ fun PageScreen(model: EditorModel, title: String, comments: Comments, onMenu: ()
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp,
             )
+            IconButton(R.drawable.ic_share, "Share") {
+                focus.clearFocus()
+                onShare()
+            }
             Box {
                 IconButton(R.drawable.ic_comment, if (comments.open == 0) "Comments" else "Comments, ${comments.open} open") {
                     focus.clearFocus()

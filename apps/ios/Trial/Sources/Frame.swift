@@ -31,7 +31,7 @@ struct Whole: View {
         .alert("Recording", isPresented: Binding { recording.problem != nil } set: { if !$0 { recording.problem = nil } }) {
             Button("OK") {}
         } message: { Text(recording.problem ?? "") }
-        .sheet(item: $app.sharing) { ShareSheet(words: $0).presentationDetents([.medium, .large]) }
+        .sheet(item: $app.passing) { ShareSheet(words: $0).presentationDetents([.medium, .large]) }
     }
 
     private var screens: some View {
@@ -79,6 +79,7 @@ struct Whole: View {
         .sheet(isPresented: $app.wondering) {
             NoteSheet(words: app.page == nil ? "Ask your notes" : "Ask about this page", button: "Ask", start: app.asking.unsent) { app.ask($0) }
         }
+        .sheet(isPresented: Bindable(app.sharing).shown) { SharingSheet(app: app, sharing: app.sharing) }
         .sheet(isPresented: Bindable(app.comments).shown) { if let page = app.page { CommentsSheet(app: app, comments: app.comments, model: page.model) } }
         .fullScreenCover(isPresented: $app.searching) { SearchScreen(app: app).foregroundStyle(Ink.ink).tint(Ink.ink) }
     }
@@ -93,7 +94,7 @@ struct Whole: View {
     private func over(_ width: Double) -> some View {
         ZStack(alignment: .bottom) {
             if let page = app.page {
-                PageScreen(model: page.model, title: page.row.title, comments: app.comments, onMenu: { move(to: menuWidth(width)) }) { now in
+                PageScreen(model: page.model, title: page.row.title, comments: app.comments, onShare: { app.sharing.show(page.row) }, onMenu: { move(to: menuWidth(width)) }) { now in
                     let next = awayAfter(away, from: down, to: now)
                     if abs(now - down) > 5 { down = now }
                     if next != away { away = next }

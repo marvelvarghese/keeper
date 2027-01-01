@@ -66,6 +66,7 @@ class AppModel(val source: Source) : ViewModel() {
         }
     }, onEnded = ::follow)
     val comments = Comments(source, viewModelScope)
+    val sharing = Sharing(source, viewModelScope)
     /** The sheet to write a question in. */
     var wondering by mutableStateOf(false)
 
