@@ -6,26 +6,32 @@ import { stackAfter, type Way } from "@/lib/phone/stack";
 /** How deep a phone is in (lib/phone/stack.ts): whether the screen has a way back, and the word that the next one starts anew. */
 export function useStack(pathname: string): { pushed: boolean; fromRoot: () => void } {
   const way = React.useRef<Way>("link");
-  const shown = React.useRef(pathname);
   const [stack, setStack] = React.useState<readonly string[]>([pathname]);
+  // The screen that is drawn, when it was, and what there was before it.
+  const drawn = React.useRef({ path: pathname, at: 0, over: stack, stack });
   React.useEffect(() => {
-    // Said until the next screen is drawn, however long that takes. A step
-    // back within the page (its hash, a panel) draws none.
-    const back = () => {
-      if (window.location.pathname !== shown.current) way.current = "history";
+    const back = (e: PopStateEvent) => {
+      const last = drawn.current;
+      // Said until the next screen is drawn, however long that takes. A step
+      // back within the page (its hash, a panel) draws none.
+      if (window.location.pathname !== last.path) way.current = "history";
+      // Chromium tells the router first, and React draws the page gone back to
+      // before this one hears of it: what it was taken for is put right.
+      else if (last.at >= e.timeStamp) {
+        last.stack = stackAfter(last.over, last.path, "history");
+        setStack(last.stack);
+      }
     };
     // Chosen where the screen already is, "root" says nothing of what is
     // pressed after it.
     const press = () => {
       if (way.current === "root") way.current = "link";
     };
-    // Before the router's own listener: React draws the page gone back to at
-    // once, between that one and the next.
-    window.addEventListener("popstate", back, true);
+    window.addEventListener("popstate", back);
     window.addEventListener("pointerdown", press, true);
     window.addEventListener("keydown", press, true);
     return () => {
-      window.removeEventListener("popstate", back, true);
+      window.removeEventListener("popstate", back);
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("keydown", press, true);
     };
@@ -33,8 +39,9 @@ export function useStack(pathname: string): { pushed: boolean; fromRoot: () => v
   React.useEffect(() => {
     const by = way.current;
     way.current = "link";
-    shown.current = pathname;
-    setStack((cur) => stackAfter(cur, pathname, by));
+    const over = drawn.current.stack;
+    drawn.current = { path: pathname, at: performance.now(), over, stack: stackAfter(over, pathname, by) };
+    setStack(drawn.current.stack);
   }, [pathname]);
   const fromRoot = React.useCallback(() => {
     way.current = "root";
