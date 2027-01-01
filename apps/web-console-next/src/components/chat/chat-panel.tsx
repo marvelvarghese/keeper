@@ -24,6 +24,7 @@ import { sidebarTeamspaces } from "@/lib/teamspaces";
 import type { PlaceId } from "@/lib/phone/places";
 import { DEPTHS, readDepth, writeDepth } from "@/lib/chat/depth";
 import { promptScope } from "@/lib/chat/prompts";
+import { SourceHeading } from "./source-heading";
 import { Answer } from "./answer";
 import { PromptMenu } from "./prompts";
 import { useChat, useChats } from "./use-chat";
@@ -206,6 +207,7 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
                   canDecide={online}
                   onDecide={chat.decide}
                   teamspaceName={(id) => teamspaces?.find((t) => t.id === id)?.name ?? null}
+                  headingOf={(page, block) => <SourceHeading pageId={page} blockId={block} />}
                   retry={i === chat.messages.length - 1 && chat.messages[i - 1] && !busy && canAsk ? () => void send(textOf(chat.messages[i - 1]!)) : null}
                 />
               ),

@@ -6,6 +6,9 @@ import {
   toggleAllShown,
   toggleSelected,
   trashedLabel,
+  isServerOrder,
+  orderAfter,
+  orderRows,
 } from "@web-console-next/lib/library";
 import { screenTitle } from "@web-console-next/lib/nav";
 import { workspacePagesPath } from "@web-console-next/lib/routes";
@@ -69,5 +72,33 @@ describe("KG-23: the library", () => {
   it("lives at /w/<slug>/pages and the top bar calls it All pages", () => {
     expect(workspacePagesPath("acme")).toBe("/w/acme/pages");
     expect(screenTitle("/w/acme/pages")).toBe("All pages");
+  });
+});
+
+describe("the order of the table (KL-4)", () => {
+  const row = (id: string, title: string, under: string, createdBy: string, day: number) => ({ id, title, createdBy, updatedAt: `2026-12-0${day}T10:00:00.000Z`, root: under ? { id: `r-${under}`, title: under } : { id, title } });
+  const rows = [row("1", "Notes 10", "Work", "u2", 3), row("2", "notes 2", "", "u1", 2), row("3", "Plans", "Home", "u2", 1)];
+  const owner = (r: { createdBy: string }) => (r.createdBy === "u1" ? "Ada" : "You");
+  const ids = (order: Parameters<typeof orderRows>[1]) => orderRows(rows, order, owner).map((r) => r.id);
+
+  it("leaves the two orders the server sends as they came", () => {
+    expect(isServerOrder({ column: "edited", dir: "down" })).toBe(true);
+    expect(isServerOrder({ column: "title", dir: "up" })).toBe(true);
+    expect(isServerOrder({ column: "title", dir: "down" })).toBe(false);
+    expect(ids({ column: "title", dir: "up" })).toEqual(["1", "2", "3"]);
+  });
+
+  it("puts the others in order: a page at the top level first, numbers as numbers", () => {
+    expect(ids({ column: "section", dir: "up" })).toEqual(["2", "3", "1"]);
+    expect(ids({ column: "owner", dir: "up" })).toEqual(["2", "1", "3"]);
+    expect(ids({ column: "title", dir: "down" })).toEqual(["3", "1", "2"]);
+    expect(ids({ column: "edited", dir: "up" })).toEqual(["3", "2", "1"]);
+  });
+
+  it("turns round on a second press", () => {
+    const edited = { column: "edited", dir: "down" } as const;
+    expect(orderAfter(edited, "edited")).toEqual({ column: "edited", dir: "up" });
+    expect(orderAfter(edited, "section")).toEqual({ column: "section", dir: "up" });
+    expect(orderAfter({ column: "title", dir: "up" }, "edited")).toEqual(edited);
   });
 });

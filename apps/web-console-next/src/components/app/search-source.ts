@@ -35,6 +35,8 @@ export interface SearchResult {
   kind: "page" | "meeting";
   /** KS-3: text around the match, marked (lib/search-snippet.ts); absent for a title match. */
   snippet?: string;
+  /** KL-4: when the page last changed, for what is read of it beside the results. */
+  version?: string;
 }
 
 export interface SearchState {
@@ -95,6 +97,7 @@ export function useSearchResults(query: string, workspaceId: string, kind: Searc
         icon: page.icon,
         href: pagePath(workspace.slug, page.id),
         kind: pageKind,
+        version: page.updatedAt,
       });
     };
     // KS-3: what the server found by its text, when it answers for this query.
@@ -111,6 +114,7 @@ export function useSearchResults(query: string, workspaceId: string, kind: Searc
           icon: hit.page.icon,
           href: resultHref(pagePath(workspace.slug, hit.page.id), hit.blockId),
           kind: pageKind,
+          version: hit.page.updatedAt,
           ...(hit.snippet ? { snippet: hit.snippet } : {}),
         });
       }

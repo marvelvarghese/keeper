@@ -657,3 +657,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2027-01-01, Claude Code. keeper-desktop KL-3: the menu's order, the box to
   write or ask in, and Home for a wide screen. Next: KL-4, search with a
   preview, and All pages.
+- 2027-01-01, Claude Code. keeper-desktop KL-4: search with the page beside it,
+  All pages by any column, sources with their heading. Next: KL-5, meetings.

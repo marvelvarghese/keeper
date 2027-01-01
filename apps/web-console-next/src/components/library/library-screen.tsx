@@ -3,10 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, AudioLines, FileText, Plus, Star, Trash2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowDown, ArrowUp, AudioLines, FileText, FolderInput, PanelRight, Plus, Star, Trash2 } from "lucide-react";
 import type { LibrarySort, PublicLibraryPage } from "@saas/contracts/pages";
 import type { LibraryPageResult } from "@saas/sdk";
+import { useBeside } from "@/components/app/beside";
 import { useFrame } from "@/components/app/frame-context";
+import { MovePagesDialog } from "@/components/pages/move-pages-dialog";
+import { TrashPopover } from "@/components/pages/trash-popover";
 import { useFavorites, usePageActions } from "@/components/pages/use-pages";
 import { usePhone } from "@/components/phone/use-phone";
 import { Button } from "@/components/ui/button";
@@ -17,12 +21,17 @@ import {
   LIBRARY_FILTERS,
   allShownSelected,
   filterLibrary,
+  isServerOrder,
+  orderAfter,
+  orderRows,
   ownerName,
   selectionLabel,
   toggleAllShown,
   toggleSelected,
   trashedLabel,
+  type LibraryColumn,
   type LibraryFilter,
+  type LibraryOrder,
 } from "@/lib/library";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
@@ -35,14 +44,17 @@ import { PhoneList } from "./phone-list";
 
 /**
  * All pages (KG-23): every page the member can open in one table — filter by
- * kind, by "created by me", by title and by top-level section; sort by title
- * or last edit; select rows to add to favorites or move to the trash, with Undo.
+ * kind, by "created by me", by title and by top-level section; sort by any
+ * column (KL-4); select rows to add to favorites, move into a page or move to
+ * the trash, with Undo.
  */
 
 // The selection bar's buttons on its dark ink, as the canvas draws them.
+/** How many more answers of the server an order of our own asks for by itself. */
+const FILL_PAGES = 20;
 const BAR_BUTTON = "h-9 rounded-[10px] bg-[#34324f] px-3.5 font-semibold text-white hover:bg-[#3f3d5c] hover:text-white";
 export function LibraryScreen() {
-  const { workspace, user } = useFrame();
+  const { workspace, user, topbar } = useFrame();
   const orgId = workspace.id;
   const { client } = useSession();
   const actions = usePageActions(orgId, workspace.slug);
@@ -54,7 +66,9 @@ export function LibraryScreen() {
   const favorites = useFavorites(orgId);
   const favoriteIds = React.useMemo(() => new Set((favorites.data ?? []).map((f) => f.page.id)), [favorites.data]);
 
-  const [sort, setSort] = React.useState<LibrarySort>("edited");
+  const [order, setOrder] = React.useState<LibraryOrder>({ column: "edited", dir: "down" });
+  const sort: LibrarySort = order.column === "title" ? "title" : "edited";
+  const [moving, setMoving] = React.useState(false);
   const [filter, setFilter] = React.useState<LibraryFilter>("all");
   const [section, setSection] = React.useState<string>("all");
   const [text, setText] = React.useState("");
@@ -89,10 +103,19 @@ export function LibraryScreen() {
     () => (q.data?.pages ?? []).flatMap((p) => p.pages).filter((p) => !hidden.has(p.id)),
     [q.data, hidden],
   );
+  const ownerOf = React.useCallback((p: PublicLibraryPage) => ownerName(p.createdBy, members.data ?? [], user?.id ?? null), [members.data, user?.id]);
   const shown = React.useMemo(
-    () => filterLibrary(rows, { filter: mine ? "all" : filter, text, meetingPageIds }),
-    [rows, filter, mine, text, meetingPageIds],
+    () => orderRows(filterLibrary(rows, { filter: mine ? "all" : filter, text, meetingPageIds }), order, ownerOf),
+    [rows, filter, mine, text, meetingPageIds, order, ownerOf],
   );
+  // KL-4: an order the server does not send is right only with every row here,
+  // and words typed are looked for in every row: so the rest is asked for.
+  const answers = q.data?.pages.length ?? 0;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = q;
+  const wantsAll = !isServerOrder(order) || text.trim() !== "";
+  React.useEffect(() => {
+    if (wantsAll && hasNextPage && !isFetchingNextPage && !isFetchNextPageError && answers < FILL_PAGES) void fetchNextPage();
+  }, [wantsAll, hasNextPage, isFetchingNextPage, isFetchNextPageError, answers, fetchNextPage]);
   const sections = React.useMemo(() => {
     const seen = new Map<string, string>();
     rows.forEach((r) => seen.set(r.root.id, r.root.title));
@@ -131,9 +154,34 @@ export function LibraryScreen() {
     await Promise.all(pages.map((p) => actions.setFavorite(p, true)));
     toast(pages.length === 1 ? "Added to favorites" : `Added ${pages.length} pages to favorites`);
   };
-  const sortBy = (next: LibrarySort) => setSort(next);
+  const moveSelected = async (into: { id: string; title: string }) => {
+    const pages = chosen;
+    setMoving(false);
+    setSelected(new Set());
+    setSelecting(false);
+    // One after another: each goes to the end of the same list of pages.
+    const moved: PublicLibraryPage[] = [];
+    for (const page of pages) if (await actions.move({ id: page.id, parentId: into.id }, page)) moved.push(page);
+    refresh();
+    if (moved.length === 0) return;
+    toast(`Moved ${moved.length === 1 ? "1 page" : `${moved.length} pages`} into ${into.title}`, {
+      action: {
+        label: "Undo",
+        onSelect: () => {
+          void (async () => {
+            for (const p of moved) await actions.move({ id: p.id, parentId: p.parentId, ...(p.parentId === null ? { teamspaceId: p.teamspaceId ?? null } : {}) });
+            refresh();
+          })();
+        },
+      },
+    });
+  };
+  const sortBy = (column: LibraryColumn) => setOrder((o) => orderAfter(o, column));
 
   return (
+    <>
+    {topbar.actions && !phone ? createPortal(<TrashPopover inBar />, topbar.actions) : null}
+    <MovePagesDialog pages={chosen} open={moving} onOpenChange={setMoving} onMove={(into) => void moveSelected(into)} />
     <div className="mx-auto w-full max-w-[1100px] px-6 pb-24 pt-8 md:px-12 md:pt-11">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
@@ -206,6 +254,10 @@ export function LibraryScreen() {
             <Star aria-hidden />
             Add to favorites
           </Button>
+          <Button size="sm" variant="quiet" className={BAR_BUTTON} onClick={() => setMoving(true)}>
+            <FolderInput aria-hidden />
+            Move into a page
+          </Button>
           <Button size="sm" variant="quiet" className={BAR_BUTTON} onClick={() => void trashSelected()}>
             <Trash2 aria-hidden />
             Move to trash
@@ -224,7 +276,7 @@ export function LibraryScreen() {
         <div className="mt-4 flex items-center justify-between gap-3">
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             Sort
-            <select value={sort} onChange={(e) => sortBy(e.target.value as LibrarySort)} className="h-11 rounded-xl border-[1.5px] border-input bg-background px-2.5 text-[15px] text-foreground">
+            <select value={sort} onChange={(e) => setOrder(e.target.value === "title" ? { column: "title", dir: "up" } : { column: "edited", dir: "down" })} className="h-11 rounded-xl border-[1.5px] border-input bg-background px-2.5 text-[15px] text-foreground">
               <option value="edited">Last edited</option>
               <option value="title">Title</option>
             </select>
@@ -277,10 +329,10 @@ export function LibraryScreen() {
                   className="block h-[18px] w-[18px] accent-primary"
                 />
               </th>
-              <SortHeader label="Title" active={sort === "title"} dir="up" onClick={() => sortBy("title")} />
-              <th className="px-3 font-semibold">Section</th>
-              <th className="px-3 font-semibold">Created by</th>
-              <SortHeader label="Last edited" active={sort === "edited"} dir="down" onClick={() => sortBy("edited")} alignRight />
+              <SortHeader label="Title" column="title" order={order} onSort={sortBy} />
+              <SortHeader label="Section" column="section" order={order} onSort={sortBy} />
+              <SortHeader label="Created by" column="owner" order={order} onSort={sortBy} />
+              <SortHeader label="Last edited" column="edited" order={order} onSort={sortBy} alignRight />
             </tr>
           </thead>
           <tbody>
@@ -298,7 +350,7 @@ export function LibraryScreen() {
                     page={page}
                     href={pagePath(workspace.slug, page.id)}
                     isMeeting={meetingPageIds.has(page.id)}
-                    owner={ownerName(page.createdBy, members.data ?? [], user?.id ?? null)}
+                    owner={ownerOf(page)}
                     selected={selected.has(page.id)}
                     onToggle={() => setSelected(toggleSelected(selected, page.id))}
                   />
@@ -342,27 +394,30 @@ export function LibraryScreen() {
         </Button>
       ) : null}
     </div>
+    </>
   );
 }
 
 function SortHeader({
   label,
-  active,
-  dir,
-  onClick,
+  column,
+  order,
+  onSort,
   alignRight,
 }: {
   label: string;
-  active: boolean;
-  dir: "up" | "down";
-  onClick: () => void;
+  column: LibraryColumn;
+  order: LibraryOrder;
+  onSort: (column: LibraryColumn) => void;
   alignRight?: boolean;
 }) {
+  const active = order.column === column;
+  const { dir } = order;
   return (
     <th className={cn("px-2 font-semibold", alignRight && "pr-3 text-right")} aria-sort={active ? (dir === "up" ? "ascending" : "descending") : "none"}>
       <button
         type="button"
-        onClick={onClick}
+        onClick={() => onSort(column)}
         className={cn(
           "inline-flex h-8 items-center gap-1 rounded-lg px-1 transition-colors hover:bg-hover hover:text-foreground",
           active && "font-bold text-foreground",
@@ -392,8 +447,9 @@ function Row({
 }) {
   const Icon = isMeeting ? AudioLines : FileText;
   const title = pageTitle(page);
+  const { openPage } = useBeside();
   return (
-    <tr className={cn("h-[52px] border-b transition-colors hover:bg-hover", selected && "bg-sidebar hover:bg-sidebar")}>
+    <tr className={cn("group/row h-[52px] border-b transition-colors hover:bg-hover", selected && "bg-sidebar hover:bg-sidebar")}>
       <td className="pl-3">
         <input
           type="checkbox"
@@ -404,7 +460,8 @@ function Row({
         />
       </td>
       <td className="px-3">
-        <Link href={href} className="flex min-w-0 items-center gap-2.5 font-semibold text-foreground">
+        <div className="flex items-center gap-1">
+        <Link href={href} className="flex min-w-0 flex-1 items-center gap-2.5 font-semibold text-foreground">
           {page.icon ? (
             <span className="w-[18px] text-center text-[15px] leading-none" aria-hidden>
               {page.icon}
@@ -414,6 +471,16 @@ function Row({
           )}
           <span className={cn("truncate", !page.title && "text-faint")}>{title}</span>
         </Link>
+        <button
+          type="button"
+          aria-label={`Open ${title} beside`}
+          title="Open beside"
+          onClick={() => openPage(page.id)}
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-0 hover:bg-selected hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100 [@media(pointer:coarse)]:hidden"
+        >
+          <PanelRight className="h-[18px] w-[18px]" aria-hidden />
+        </button>
+        </div>
       </td>
       <td className="max-w-[200px] truncate px-3">
         {page.root.id === page.id ? "Top level" : page.root.title || "Untitled"}

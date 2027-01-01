@@ -22,7 +22,7 @@ interface Drawn {
  * (`@saas/blocks/answer`), so what the text says can lead nowhere; the only
  * links are the answer's sources, which the server made.
  */
-export function Answer({ message, retry, canDecide, onDecide, teamspaceName, ...drawn }: { message: PublicChatMessage; retry: (() => void) | null; canDecide: boolean; onDecide: Decide; teamspaceName: (id: string) => string | null } & Omit<Drawn, "sources">) {
+export function Answer({ message, retry, canDecide, onDecide, teamspaceName, headingOf, ...drawn }: { message: PublicChatMessage; retry: (() => void) | null; canDecide: boolean; onDecide: Decide; teamspaceName: (id: string) => string | null; /** KL-4: what a source's words are under, drawn after its name. */ headingOf?: (pageId: string, blockId: string) => React.ReactNode } & Omit<Drawn, "sources">) {
   const text = textOf(message);
   const tools = toolsOf(message.parts);
   const sources = sourcesOf(message.parts);
@@ -85,6 +85,7 @@ export function Answer({ message, retry, canDecide, onDecide, teamspaceName, ...
               <span className="shrink-0 tabular-nums text-muted-foreground">{s.n}</span>
               <SourceLink source={s} {...drawn} className="min-w-0 truncate font-medium hover:underline">
                 {sourceTitle(s)}
+                {s.blockId && s.ms === undefined ? headingOf?.(s.pageId, s.blockId) : null}
               </SourceLink>
             </li>
           ))}

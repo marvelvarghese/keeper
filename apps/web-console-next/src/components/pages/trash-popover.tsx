@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/cn";
 import { pageTitle } from "@/lib/page-tree";
 import { pagePath } from "@/lib/routes";
 import { canPurgePages } from "@/lib/roles";
@@ -24,7 +25,7 @@ const ROW =
  * a person moved to the trash, Restore, and (for owners and admins, who may)
  * Delete for good behind a confirmation.
  */
-export function TrashPopover({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
+export function TrashPopover({ onNavigate, inBar = false }: { onNavigate?: (() => void) | undefined; /** KL-4: a button of the top bar. */ inBar?: boolean }) {
   const { workspace } = useFrame();
   const actions = usePageActions(workspace.id, workspace.slug);
   const [open, setOpen] = React.useState(false);
@@ -33,12 +34,12 @@ export function TrashPopover({ onNavigate }: { onNavigate?: (() => void) | undef
   return (
     <>
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className={ROW}>
+      <PopoverTrigger className={inBar ? cn(ROW, "w-auto") : ROW}>
         <Trash2 className="h-[18px] w-[18px] shrink-0" aria-hidden />
         <span className="truncate">Trash</span>
       </PopoverTrigger>
       <PopoverContent
-        side="right"
+        side={inBar ? "bottom" : "right"}
         align="end"
         className="flex max-h-[min(480px,70dvh)] w-[min(400px,calc(100vw-16px))] flex-col"
         aria-label="Trash"

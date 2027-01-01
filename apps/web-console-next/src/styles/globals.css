@@ -826,6 +826,53 @@
     font-weight: 700;
     color: var(--foreground);
   }
+  /* KL-4: the page of the chosen result, beside the results of a search. */
+  .search-preview {
+    display: none;
+  }
+  @media (min-width: 1024px) {
+    .search-body {
+      display: grid;
+      grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+      height: min(520px, 60dvh);
+    }
+    .search-body > [cmdk-list] {
+      max-height: none;
+    }
+    .search-preview {
+      position: relative;
+      display: block;
+      overflow-y: auto;
+      padding: 22px 30px 40px;
+      border-left: 1px solid var(--border);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    .search-preview > p {
+      margin-bottom: 7px;
+      overflow-wrap: anywhere;
+    }
+    .search-preview > p[data-kind="heading"],
+    .search-preview > .search-preview-title {
+      margin: 16px 0 6px;
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .search-preview > .search-preview-title {
+      margin: 0 0 12px;
+      font-size: 26px;
+      letter-spacing: -0.02em;
+    }
+    .search-preview > p[data-kind="code"] {
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+    .search-preview > p[data-kind="other"] {
+      color: var(--muted-foreground);
+    }
+  }
   .home-now {
     display: flex;
     align-items: center;

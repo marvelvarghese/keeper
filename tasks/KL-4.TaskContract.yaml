@@ -1,0 +1,21 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KL-4
+spec:
+  goal: "A search shows the page its words are in, and All pages sorts by any column and moves several pages."
+  affects:
+    - "apps/web-console-next/src/components/**"
+    - "apps/web-console-next/src/lib/**"
+    - "apps/web-console-next/src/styles/globals.css"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-desktop/**"
+    - "tasks/KL-4.TaskContract.yaml"
+    - "tests/web-console-next/src/**"
+  doneWhen:
+    - "the page of the chosen result is beside the results, at the words that were found"
+    - "Cmd or Ctrl+Enter opens a result beside the page on screen, and the last row asks the same words"
+    - "All pages sorts by any column both ways, opens a page beside it and moves several into a page, with Undo"
+    - "a source of an answer names the heading its words are under"
+  gates: []

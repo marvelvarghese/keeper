@@ -162,6 +162,7 @@ export async function withFakeApi(browserPage: Page): Promise<{ seen: Seen[] }> 
       else favorites.delete(id);
       return method === "PUT" ? { favorite: { page: PAGES.find((p) => p.id === id), position: "a9", createdAt: at(0) } } : { pageId: id, removed: true };
     }
+    if (rest === "/search") return { results: /part 9/i.test(q.get("q") ?? "") ? [{ page: LONG, snippet: "\ue000Part 9\ue001: Later on", blockId: null }] : [], nextCursor: null };
     if (rest === "/recents") return { recents: live().slice(0, 5).map((p, i) => ({ page: p, visitedAt: at(i + 1) })) };
     if (rest === "/trash") return { pages: PAGES.filter((p) => trashed.has(p.id)) };
     if (rest === "/shared") return { pages: [] };

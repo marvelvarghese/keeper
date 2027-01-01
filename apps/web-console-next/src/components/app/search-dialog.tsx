@@ -2,18 +2,29 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AudioLines, FileText, Search, SquarePen } from "lucide-react";
+import { AudioLines, FileText, MessageCircleQuestion, Search, SquarePen } from "lucide-react";
+import { CHAT_TEXT_MAX_LENGTH } from "@saas/contracts/chat";
+import { usePhone } from "@/components/phone/use-phone";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { matchCommands } from "@/lib/commands";
 import { filterByKind, SEARCH_KINDS, type SearchKind } from "@/lib/search-kinds";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useShortcutHint } from "@/lib/use-shortcut-hint";
 import { cn } from "@/lib/cn";
 import { CommandEmpty, CommandInput, CommandItem, CommandList, CommandRoot } from "@/components/ui/command";
+import { useBeside } from "./beside";
 import { useFrame } from "./frame-context";
+import { SearchPreview } from "./search-preview";
 import { SnippetText } from "./snippet-text";
 import { useSearchResults } from "./search-source";
 
-/** Quick find (cmd-K): a field and its results. */
+/** What the last row is called in the list: no page's id begins so. */
+const ASK = "ask:";
+
+/**
+ * Quick find (cmd-K): a field and its results; where there is room, the page
+ * of the one chosen beside them, at the words that were found (KL-4).
+ */
 export function SearchDialog({
   open,
   onOpenChange,
@@ -22,7 +33,11 @@ export function SearchDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
-  const { workspace, openCapture } = useFrame();
+  const { workspace, openCapture, openChat } = useFrame();
+  const beside = useBeside();
+  const phone = usePhone();
+  const besideKeys = useShortcutHint("Enter");
+  const [chosen, setChosen] = React.useState("");
   const [query, setQuery] = React.useState("");
   const [kind, setKind] = React.useState<SearchKind>("all");
   const found = useSearchResults(query, workspace.id, kind);
@@ -30,6 +45,21 @@ export function SearchDialog({
   const results = React.useMemo(() => filterByKind(found.results, kind), [found.results, kind]);
   const commands = React.useMemo(() => (kind === "all" ? matchCommands(query) : []), [query, kind]);
   const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
+
+  // Not while the first results are on their way: Enter would ask, and not open.
+  const question = phone || (searching && results.length === 0) ? "" : query.trim().slice(0, CHAT_TEXT_MAX_LENGTH);
+  const shown = results.find((r) => r.id === chosen) ?? null;
+
+  // The first row is the chosen one until somebody moves: results come in two
+  // answers, and the better ones come last, above the others.
+  const moved = React.useRef(false);
+  const first = commands[0] ? `command:${commands[0].id}` : (results[0]?.id ?? (question ? ASK : ""));
+  React.useEffect(() => {
+    moved.current = false;
+  }, [query, kind, open]);
+  React.useEffect(() => {
+    if (!moved.current) setChosen(first);
+  }, [first, query, kind, open]);
 
   // A fresh field each time it opens.
   React.useEffect(() => {
@@ -45,7 +75,7 @@ export function SearchDialog({
         hideClose
         aria-describedby={undefined}
         className={cn(
-          "top-24 block max-w-[700px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
+          "top-24 block max-w-[700px] lg:top-16 lg:max-w-[1040px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
           // A phone (KG-18): the whole screen, the field at the top under the
           // status bar, the results down to the home indicator.
           "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
@@ -54,7 +84,25 @@ export function SearchDialog({
         <DialogTitle className="sr-only">Search</DialogTitle>
         {/* The results come from the source already matched; cmdk only moves
             the selection. */}
-        <CommandRoot shouldFilter={false} label="Search" className="max-md:min-h-0 max-md:flex-1">
+        <CommandRoot
+          shouldFilter={false}
+          label="Search"
+          value={chosen}
+          onValueChange={setChosen}
+          onPointerMove={() => {
+            moved.current = true;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") moved.current = true;
+            if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing || !shown) return;
+            // KL-4: beside the page on screen; openPage itself knows where there is no room.
+            e.preventDefault();
+            onOpenChange(false);
+            const at = shown.href.indexOf("#");
+            beside.openPage(shown.id, at < 0 ? "" : shown.href.slice(at));
+          }}
+          className="max-md:min-h-0 max-md:flex-1"
+        >
           <div className="flex items-center gap-3 border-b py-2 pl-[22px] pr-3.5">
             <Search className="h-[22px] w-[22px] shrink-0 text-muted-foreground" aria-hidden />
             <CommandInput
@@ -83,6 +131,7 @@ export function SearchDialog({
               </button>
             ))}
           </div>
+          <div className="search-body">
           <CommandList className="max-md:max-h-none max-md:flex-1 max-md:overscroll-contain max-md:pb-[calc(env(safe-area-inset-bottom)+8px)]">
             {searching || commands.length > 0 ? null : <CommandEmpty>No results</CommandEmpty>}
             {commands.map((c) => (
@@ -127,7 +176,21 @@ export function SearchDialog({
                 )}
               </CommandItem>
             ))}
+            {question ? (
+              <CommandItem
+                value={ASK}
+                onSelect={() => {
+                  onOpenChange(false);
+                  openChat({ question, scope: { kind: "all" } });
+                }}
+              >
+                <MessageCircleQuestion aria-hidden />
+                <span className="truncate">Ask “{question}”</span>
+              </CommandItem>
+            ) : null}
           </CommandList>
+          {phone ? null : <SearchPreview result={shown} query={query} />}
+          </div>
           {/* The canvas's key hints; a phone has no keyboard to hint at. */}
           <p className="flex flex-wrap gap-x-[18px] gap-y-1.5 border-t px-[22px] py-3 text-[13px] text-muted-foreground max-md:hidden">
             <span>
@@ -136,6 +199,11 @@ export function SearchDialog({
             <span>
               <Kbd>Enter</Kbd> to open
             </span>
+            {beside.canOpen() ? (
+              <span>
+                <Kbd>{besideKeys}</Kbd> to open beside
+              </span>
+            ) : null}
             <span>
               <Kbd>Esc</Kbd> to close
             </span>
