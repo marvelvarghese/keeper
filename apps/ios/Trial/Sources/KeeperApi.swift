@@ -352,7 +352,9 @@ final class KeeperApi: Source {
                 guard let chunk = kept.chunk(seq, of: meeting) else { continue }
                 do { try await sendChunk(meeting, chunk) } catch {
                     guard isRefused(error), let error = error as? ApiError else { return news }
-                    if let why = recordingEnded(error.code, message: error.detail) { news.append(why) }
+                    // Never dropped without a word.
+                    let why = recordingEnded(error.code, message: error.detail) ?? "Part of a recording from before was not taken: the meeting was already over."
+                    if !news.contains(why) { news.append(why) }
                 }
             }
             guard kept.meetings().contains(meeting) else { continue }

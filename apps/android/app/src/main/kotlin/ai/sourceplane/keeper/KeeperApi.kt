@@ -318,8 +318,10 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
                 try {
                     sendChunk(meeting, chunk)
                 } catch (error: ApiError) {
-                    recordingEnded(error.code, error.detail)?.let { news += it }
                     if (answerOf(error.status) != Answer.Refused) return news
+                    // Never dropped without a word.
+                    val why = recordingEnded(error.code, error.detail) ?: "Part of a recording from before was not taken: the meeting was already over."
+                    if (why !in news) news += why
                 }
             }
             if (meeting in kept.meetings()) {
