@@ -20,22 +20,24 @@ describe("routes", () => {
 describe("buildSidebarNav", () => {
   const nav = buildSidebarNav("acme", { canInvite: true });
 
-  it("is New note, Search, Chat (KH-3), Home, Inbox, New meeting and Meetings above the page tree, Settings and Invite members below it", () => {
-    expect(nav.top.map((i) => i.label)).toEqual(["New note", "Search", "Chat", "Home", "Inbox", "New meeting", "Meetings"]);
+  it("is Search, then Home, Meetings and Ask in one row (KL-3), Inbox and All pages above the page tree", () => {
+    expect(nav.places.map((i) => i.label)).toEqual(["Home", "Meetings", "Ask"]);
+    expect(nav.top.map((i) => i.label)).toEqual(["Search", "Inbox", "All pages"]);
     expect(nav.bottom.map((i) => i.label)).toEqual(["Settings", "Invite members"]);
   });
 
-  it("has two addresses, Home and Meetings (KG-24), in this workspace", () => {
-    const links = [...nav.top, ...nav.bottom].filter((i) => i.kind === "link");
+  it("has three addresses, Home, Meetings (KG-24) and All pages (KG-23), in this workspace", () => {
+    const links = [...nav.places, ...nav.top, ...nav.bottom].filter((i) => i.kind === "link");
     expect(links).toEqual([
       { id: "home", kind: "link", label: "Home", icon: "home", href: "/w/acme/home" },
       { id: "meetings", kind: "link", label: "Meetings", icon: "meetings", href: "/w/acme/meetings" },
+      { id: "pages", kind: "link", label: "All pages", icon: "pages", href: "/w/acme/pages" },
     ]);
   });
 
-  it("makes a new note, search, the inbox (KC-9), a new meeting, settings and inviting things the frame does", () => {
-    const actions = [...nav.top, ...nav.bottom].filter((i) => i.kind === "action").map((i) => i.id);
-    expect(actions).toEqual(["note", "search", "chat", "inbox", "meeting", "settings", "invite"]);
+  it("makes asking, search, the inbox (KC-9), settings and inviting things the frame does", () => {
+    const actions = [...nav.places, ...nav.top, ...nav.bottom].filter((i) => i.kind === "action").map((i) => i.id);
+    expect(actions).toEqual(["ask", "search", "inbox", "settings", "invite"]);
   });
 
   it("offers Invite members only to somebody who may invite", () => {

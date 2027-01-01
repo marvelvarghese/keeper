@@ -4,6 +4,7 @@ import * as React from "react";
 import type { AuthUser } from "@saas/contracts/auth";
 import type { PublicOrganization } from "@saas/contracts/membership";
 import type { ChatScope } from "@saas/contracts/chat";
+import type { ComposerDraft } from "@/components/capture/use-composer";
 import type { SettingsSection } from "@/lib/settings-link";
 
 /**
@@ -18,6 +19,8 @@ export interface Frame {
   openSearch: () => void;
   /** New note (KP-10): the composer, over any screen. */
   openCapture: () => void;
+  /** KL-3: the composer with words already in it. */
+  openComposer: (draft: ComposerDraft) => void;
   /** KH-3: the chat panel, and a question to ask in a new conversation at once. */
   openChat: (ask?: ChatAsk) => void;
   openSettings: (section?: SettingsSection, opts?: { focusInvite?: boolean }) => void;

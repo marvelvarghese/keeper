@@ -13,7 +13,7 @@ import { TeamspaceDirectory } from "@/components/teamspaces/teamspace-directory"
 import { TeamspaceIcon } from "@/components/teamspaces/teamspace-icon";
 import { TeamspaceSettingsDialog } from "@/components/teamspaces/teamspace-settings";
 import { useTeamspaceActions, useTeamspaces } from "@/components/teamspaces/use-teamspaces";
-import { MeetingsMovedLine } from "@/components/meetings/sidebar-meetings";
+import { MeetingsMovedLine, SidebarMeetings } from "@/components/meetings/sidebar-meetings";
 import { useFiling } from "@/components/meetings/use-filing";
 import { isUnfiled } from "@/lib/meetings/filing";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -148,6 +148,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
           </ul>
         </section>
       ) : null}
+      <SidebarMeetings />
       {/* KT-3: one section per teamspace the member is in, then the workspace's own pages. */}
       {sections.map((t) => (
         <TeamspaceSection key={t.id} teamspace={t} onSettings={() => setSettings({ id: t.id, members: false })} onMembers={() => setSettings({ id: t.id, members: true })} />
@@ -161,7 +162,7 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
         <button
           type="button"
           onClick={() => setDirectoryOpen(true)}
-          className="flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px]"
+          className="flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px] md:text-[15px]"
         >
           <Layers className="h-[18px] w-[18px] shrink-0" aria-hidden />
           <span className="truncate">Teamspaces</span>
@@ -320,7 +321,7 @@ function TeamspaceSection({ teamspace: t, onSettings, onMembers }: { teamspace: 
 
 function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="group/label flex h-[30px] items-center justify-between px-2.5 text-xs font-semibold text-muted-foreground touch:h-9">
+    <div className="group/label flex h-[30px] items-center justify-between px-2.5 text-xs font-semibold text-muted-foreground touch:h-9 md:text-[13px]">
       <span className="flex min-w-0 items-center gap-1.5">{children}</span>
       {action}
     </div>
@@ -552,7 +553,7 @@ export function PageRow({
       <div
         {...dnd}
         className={cn(
-          "group/row relative flex h-[34px] items-center rounded-[10px] pr-1 text-sm touch:h-11 touch:text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+          "group/row relative flex h-[34px] items-center rounded-[10px] pr-1 text-sm md:text-[15px] touch:h-11 touch:text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
           current && "bg-selected text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-selected",
           (menuOpen || renaming) && "bg-hover",
           over === "inside" && "bg-primary/15 hover:bg-primary/15",
@@ -616,6 +617,7 @@ export function PageRow({
             renaming && "hidden",
           )}
         >
+          {current ? null : <BesideButton page={page} />}
           <RowMenu page={page} open={menuOpen} onOpenChange={setMenuOpen} favoriteRow={favorite} />
           {favorite ? null : (
             <Tooltip label="Add a page inside">
@@ -640,6 +642,27 @@ export function PageRow({
       </div>
       {isOpen ? <Level parentId={page.id} depth={depth + 1} /> : null}
     </div>
+  );
+}
+
+/** KL-3: to the second card in one press. With a finger it is in the row's menu. */
+function BesideButton({ page }: { page: PublicPage }) {
+  const { openPage } = useBeside();
+  const { onNavigate } = useTree();
+  return (
+    <Tooltip label="Open beside">
+      <button
+        type="button"
+        aria-label={`Open ${pageTitle(page)} beside`}
+        onClick={() => {
+          openPage(page.id);
+          onNavigate?.();
+        }}
+        className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-selected hover:text-foreground max-md:hidden [@media(pointer:coarse)]:hidden"
+      >
+        <PanelRight className="h-4 w-4" aria-hidden />
+      </button>
+    </Tooltip>
   );
 }
 
@@ -807,7 +830,7 @@ function RowMenu({
   );
 }
 
-/** KG-23: under the trees, the way to every page at once. */
+/** KG-23: under the trees, the way to every page at once. On a wide screen it is above them (KL-3). */
 function AllPagesRow({ slug, onNavigate }: { slug: string; onNavigate?: (() => void) | undefined }) {
   const pathname = usePathname() ?? "";
   const href = workspacePagesPath(slug);
@@ -818,7 +841,7 @@ function AllPagesRow({ slug, onNavigate }: { slug: string; onNavigate?: (() => v
       onClick={() => onNavigate?.()}
       aria-current={current ? "page" : undefined}
       className={cn(
-        "flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px]",
+        "flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px] md:hidden",
         current && "bg-selected text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-selected",
       )}
     >

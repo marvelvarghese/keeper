@@ -103,3 +103,15 @@ export function stripPercent(date: Date, now: Date, options: StripOptions = STRI
 export function hhmm(date: Date): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
+
+// --- Today's meetings beside what is to do (keeper-desktop KL-3) --------------
+
+/**
+ * The day's meetings in order, and before which of them it is now: `nowAt` is
+ * the index the line goes before, the length when all have begun.
+ */
+export function dayMeetings<E extends StripEvent & { allDay: boolean; declined: boolean }>(events: readonly E[], now: Date): { meetings: E[]; nowAt: number } {
+  const meetings = events.filter((e) => !e.allDay && !e.declined).sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.key.localeCompare(b.key));
+  const next = meetings.findIndex((e) => new Date(e.startsAt) > now);
+  return { meetings, nowAt: next < 0 ? meetings.length : next };
+}

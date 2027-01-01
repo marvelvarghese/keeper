@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KL1 — two cards | KL-1 and KL-2 | #300, #301 |
-| KL2 — the menu and Home | not started | |
+| KL2 — the menu and Home | KL-3 | #302 |
 | KL3 — finding and meetings | not started | |
 | KL4 — the desktop window | not started | |
 
@@ -46,3 +46,22 @@ the code departed from `design.md`.
 - A rename, a new icon and the trash reach the lists of rows at once
   (`patchRowLists`), since both are on screen.
 - `?peek=` in a link still works, and becomes `?beside=`.
+
+## KL-3 as built
+
+- **The menu** (`components/app/sidebar.tsx`, `lib/nav.ts`): Search, the three
+  places in a row, Inbox, All pages, Favorites, Latest meetings, the page
+  trees. At the foot, the person (Settings) and New page. New meeting is on the
+  Latest meetings label, Invite members in the workspace's menu. A phone's side
+  menu has what it had.
+- **The box** (`components/capture/write-box.tsx`) and the New note dialog share
+  `use-composer.ts`. Any page but the suggested one is picked in the dialog,
+  which takes the words over.
+- **Recent pages as sheets** (`components/home/home-sheets.tsx`) read the first
+  lines from the page's document (`lib/page-sketch.ts`, no editor). That is not
+  a visit, so the order of recent pages does not change by looking at Home.
+- **Letters:** `--font-sans` is the system's from 768px up, `--font-display` is
+  Familjen Grotesk, on `h1` to `h3`, `.page-title` and a page's headings.
+- **Departures:** Ask opens beside the screen, not as a screen of its own. No
+  line for a recording elsewhere: a recording ends when its page is left. Menus,
+  tables and dialogs keep 14px; the menu's rows are 15 and a page's words 17.

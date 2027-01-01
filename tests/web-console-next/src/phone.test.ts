@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { buildSidebarNav } from "@web-console-next/lib/nav";
 import { headingRead, headingsShown, lineAt, lineHeight } from "@web-console-next/lib/phone/headings";
 import { byEdited, rowAt, rowStaysOpen, ROW_ACTIONS } from "@web-console-next/lib/phone/row";
-import { AT_THE_FOOT, PLACES, awayAfter, footOf, placeOf, placePath, placeUnder, slideFrom } from "@web-console-next/lib/phone/places";
+import { PLACES, awayAfter, footOf, placeOf, placePath, placeUnder, slideFrom } from "@web-console-next/lib/phone/places";
 import { axisOf, menuWidth, opensAt, pulledTo, speedOf } from "@web-console-next/lib/phone/pull";
 import { MENU_SPRING, atRest, stepSpring, type Motion } from "@web-console-next/lib/phone/spring";
 
@@ -113,9 +113,8 @@ describe("Home, Meetings and Ask at the foot", () => {
     expect(awayAfter(true, 60, 10)).toBe(false);
   });
 
-  it("leaves the side menu what is not at the foot", () => {
-    const { top, bottom } = buildSidebarNav("acme", { canInvite: true });
-    expect([...top, ...bottom].filter((i) => !AT_THE_FOOT.has(i.id)).map((i) => i.label)).toEqual(["Search", "Inbox", "Settings", "Invite members"]);
+  it("has the places the menu of a wide screen has in its row", () => {
+    expect(PLACES.map((p) => p.id)).toEqual(buildSidebarNav("acme", { canInvite: true }).places.map((i) => i.id));
   });
 });
 

@@ -654,3 +654,6 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2027-01-01, Claude Code. keeper-desktop KL-2: a database's rows open in the
   second card, with the arrows to step through the view. Next: KL-3, the menu,
   the typography and Home.
+- 2027-01-01, Claude Code. keeper-desktop KL-3: the menu's order, the box to
+  write or ask in, and Home for a wide screen. Next: KL-4, search with a
+  preview, and All pages.

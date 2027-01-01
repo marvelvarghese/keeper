@@ -304,6 +304,7 @@ function LoadedPage({
   const meeting = meetingQ.data ?? null;
   const [hasNotes, setHasNotes] = React.useState(false);
   const [transcriptOpen, setTranscriptOpen] = React.useState(false);
+  const inSecondCard = useCardPlace() !== null;
   // KL-1: one the person did not ask for never takes the second card from what is there.
   const openedItself = React.useRef(false);
   const showTranscript = React.useCallback((itself: boolean) => {
@@ -368,7 +369,7 @@ function LoadedPage({
   // The transcript opens by itself when it becomes ready while the page is open.
   const meetingState = meeting?.state;
   // KZ-2: on a phone the meeting's bar is the foot of its page.
-  useHideFoot(isMeetingPage);
+  useHideFoot(isMeetingPage && !inSecondCard);
   const lastState = React.useRef(meetingState);
   React.useEffect(() => {
     if (lastState.current && lastState.current !== "ready" && meetingState === "ready") showTranscript(true);
@@ -801,12 +802,12 @@ function PageHeader({ page, editable, onEnter, subline = null }: { page: PublicP
           }
         }}
         className={cn(
-          "block w-full resize-none overflow-hidden bg-transparent text-[32px] font-bold leading-[1.2] text-foreground outline-none placeholder:text-faint",
+          "page-title block w-full resize-none overflow-hidden bg-transparent text-[32px] font-bold leading-[1.2] text-foreground outline-none placeholder:text-faint",
           // KP-18: a meeting page has the canvas's 42px title and a line under it.
           // KP-21: 28px on a phone, as the canvas's phone artboard has it.
           subline
             ? "mb-2 tracking-[-0.02em] max-md:text-[28px] max-md:leading-[1.1] md:text-[42px] md:leading-[1.08] md:tracking-[-0.025em]"
-            : "mb-4 md:text-[40px]",
+            : "mb-4 md:text-[42px] md:leading-[1.08] md:tracking-[-0.025em]",
         )}
       />
       {subline ? <p className="mb-6 text-[15px] text-muted-foreground">{subline}</p> : null}

@@ -26,9 +26,10 @@ import { BesideProvider } from "./beside";
 import { FrameProvider, type ChatAsk, type Frame } from "./frame-context";
 import { LaunchAction } from "./launch-action";
 import { CaptureDialog } from "@/components/capture/capture-dialog";
+import type { ComposerDraft } from "@/components/capture/use-composer";
+import { FloatingBox } from "@/components/capture/write-box";
 import { SearchDialog } from "./search-dialog";
 import { Sidebar, SidebarSkeleton } from "./sidebar";
-import { SidebarMeetings } from "@/components/meetings/sidebar-meetings";
 import { SidebarPages, SidebarTree } from "@/components/pages/sidebar-pages";
 import { useSharedWithMe } from "@/components/pages/use-sharing";
 import { GuestSidebar } from "./guest-frame";
@@ -197,7 +198,15 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   // --- New note (KP-10) -----------------------------------------------------
   const [captureOpen, setCaptureOpen] = React.useState(false);
-  const openCapture = React.useCallback(() => setCaptureOpen(true), []);
+  const [draft, setDraft] = React.useState<ComposerDraft | null>(null);
+  const openComposer = React.useCallback<Frame["openComposer"]>((from) => {
+    setDraft(from);
+    setCaptureOpen(true);
+  }, []);
+  const openCapture = React.useCallback(() => {
+    setDraft(null);
+    setCaptureOpen(true);
+  }, []);
 
   // --- Chat (KH-3) ----------------------------------------------------------
   // In the second card; on a phone, all of the screen.
@@ -303,6 +312,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             user: profile.data,
             openSearch,
             openCapture,
+            openComposer,
             openChat,
             openSettings,
             topbar: { title: titleSlot, actions: actionsSlot },
@@ -310,7 +320,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             guestWorkspaces: guestList,
           }
         : null,
-    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openChat, openSettings, titleSlot, actionsSlot, guestPages, guestList],
+    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openComposer, openChat, openSettings, titleSlot, actionsSlot, guestPages, guestList],
   );
   const isGuest = frame?.guest != null;
   const cards = React.useRef<HTMLDivElement>(null);
@@ -336,7 +346,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             <SidebarTree onNavigate={hideMenu}>
               <Sidebar
                 pages={<SidebarPages onNavigate={hideMenu} />}
-                meetings={(row) => <SidebarMeetings row={row} />}
                 onCollapse={closeSidebar}
                 onNavigate={hideMenu}
               />
@@ -372,6 +381,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             ) : null}
           </main>
           {frame && !isGuest ? <Foot away={footAway} onPlace={goPlace} /> : null}
+          {/* KL-3: on Home the box is on the page. */}
+          {frame && !isGuest && placeOf(pathname, slug, false) !== "home" ? <FloatingBox key={pathname} away={footAway} /> : null}
         </div>
         <button ref={menu.veil} type="button" aria-label="Close the side menu" onClick={hideMenu} className="app-veil" />
       </div>
@@ -408,7 +419,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       {frame && !isGuest ? (
         <>
           <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
-          <CaptureDialog open={captureOpen} onOpenChange={setCaptureOpen} />
+          <CaptureDialog open={captureOpen} draft={draft} onOpenChange={setCaptureOpen} />
           <LaunchAction />
           <CalendarPrompt />
           <DesktopCallListener />

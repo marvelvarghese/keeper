@@ -3,28 +3,28 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, CalendarDays, ChevronsLeft, Home, Inbox, MessageCircle, Plus, Search, Settings, SquarePen, UserPlus, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronsLeft, Home, Inbox, Library, MessageCircle, Plus, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
 import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
-import { useCreateMeeting } from "@/components/meetings/use-meetings";
+import { usePageActions } from "@/components/pages/use-pages";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { canManageMembers } from "@/lib/roles";
+import { initials, presenceColour } from "@/lib/room-sync";
 import { useShortcutHint } from "@/lib/use-shortcut-hint";
 import { buildSidebarNav, isNavActive, type NavIcon, type NavItem } from "@/lib/nav";
 import { useFrame } from "./frame-context";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 import { InboxPanel } from "./inbox-panel";
 import { useInbox } from "@/lib/use-inbox";
-import { AT_THE_FOOT } from "@/lib/phone/places";
+import { useBeside } from "./beside";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
-  note: SquarePen,
   search: Search,
-  chat: MessageCircle,
+  ask: MessageCircle,
   home: Home,
   inbox: Inbox,
-  meeting: AudioLines,
   meetings: CalendarDays,
+  pages: Library,
   settings: Settings,
   invite: UserPlus,
 };
@@ -35,13 +35,9 @@ const ICONS: Record<NavIcon, LucideIcon> = {
 // faint edge, in ink. On a touch screen (KG-18) the row is 44px and the label
 // 15px.
 const ROW =
-  "group/row flex h-[34px] w-full touch:h-11 touch:gap-3 touch:text-[15px] items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground active:bg-[var(--sidebar-hover)]";
+  "group/row flex h-[34px] w-full touch:h-11 touch:gap-3 touch:text-[15px] items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm md:text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground active:bg-[var(--sidebar-hover)]";
 const ROW_CURRENT =
   "bg-[var(--sidebar-current)] text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-[var(--sidebar-current)]";
-
-// New note, the canvas's one filled control in the rail: an ink pill.
-const NEW_NOTE =
-  "mb-2 flex h-10 w-full items-center gap-2.5 rounded-full bg-primary px-3.5 text-left text-sm font-bold text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80 touch:h-11 touch:text-[15px]";
 
 function Row({
   item,
@@ -54,19 +50,11 @@ function Row({
 }) {
   const pathname = usePathname() ?? "";
   const Icon = ICONS[item.icon];
-  if (item.id === "note") {
-    return (
-      <button type="button" className={NEW_NOTE} onClick={() => onAction(item.id)}>
-        <Plus className="h-[18px] w-[18px] shrink-0" strokeWidth={2.4} aria-hidden />
-        <span className="flex-1 truncate">{item.label}</span>
-      </button>
-    );
-  }
   const content = (
     <>
       <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden />
       <span className="flex-1 truncate">{item.label}</span>
-      {item.id === "meetings" ? <WaitingBadge /> : null}
+      {item.id === "search" ? <SearchHint /> : null}
       {item.id === "inbox" ? <InboxBadge /> : null}
     </>
   );
@@ -90,33 +78,77 @@ function Row({
   );
 }
 
+/** Home, Meetings and Ask, side by side (KL-3). On a phone they are at its foot (KZ-2). */
+function Places({ items, onAction, onNavigate }: { items: readonly NavItem[]; onAction: (id: NavItem["id"]) => void; onNavigate: (() => void) | undefined }) {
+  const pathname = usePathname() ?? "";
+  const { workspace } = useFrame();
+  const asking = useBeside().shown?.kind === "ask";
+  const waiting = useWaitingForNotesCount(workspace.id);
+  return (
+    <ul className="my-1.5 grid grid-cols-3 gap-1 max-md:hidden" aria-label="Places">
+      {items.map((item) => {
+        const Icon = ICONS[item.icon];
+        const current = item.kind === "link" ? isNavActive(pathname, item.href) : asking;
+        const className = cn(
+          "relative flex h-[54px] w-full flex-col items-center justify-center gap-1 rounded-[12px] text-[13px] font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground",
+          current && ROW_CURRENT,
+        );
+        const inside = (
+          <>
+            <Icon className="h-5 w-5" aria-hidden />
+            {item.label}
+            {item.id === "meetings" && waiting > 0 ? (
+              <>
+                <span className="absolute right-[calc(50%-20px)] top-[7px] h-2.5 w-2.5 rounded-full border border-[var(--ink-mark-edge)] bg-[#e5cf52]" aria-hidden />
+                <span className="sr-only">, {waiting} waiting for notes</span>
+              </>
+            ) : null}
+          </>
+        );
+        return (
+          <li key={item.id}>
+            {item.kind === "link" ? (
+              <Link href={item.href} onClick={() => onNavigate?.()} aria-current={current ? "page" : undefined} className={className}>
+                {inside}
+              </Link>
+            ) : (
+              <button type="button" aria-pressed={current} onClick={() => onAction(item.id)} className={className}>
+                {inside}
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
  * The sidebar's contents, the same docked and in a phone's side menu, where
- * New note, Chat, Home and Meetings are at the foot instead (KZ-2).
+ * Home, Meetings and Ask are at the foot of the screen instead (KZ-2) and the
+ * person and New page are rows.
  *
  *   workspace switcher
- *   New note, Search, Chat, Home
- *   `pages`                      ← Favorites and the page tree mount here
- *   Settings, Invite members     ← inviting only for owners and admins
+ *   Search · Home, Meetings, Ask · Inbox, All pages
+ *   `pages`                      ← Favorites, the latest meetings and the page trees
+ *   the person (Settings), New page
  *
  * `pages` is the seam for the page tree: whatever is passed renders between
- * the two groups, in the sidebar's scrolling area (components/pages/sidebar-pages.tsx).
+ * the two, in the sidebar's scrolling area (components/pages/sidebar-pages.tsx).
  */
 export function Sidebar({
   pages,
-  meetings,
   onCollapse,
   onNavigate,
 }: {
   pages?: React.ReactNode;
-  /** The Meetings row with what opens under it (KG-33, components/meetings/sidebar-meetings.tsx). */
-  meetings?: (row: React.ReactNode) => React.ReactNode;
   /** Collapse the docked sidebar. */
   onCollapse?: () => void;
   /** Called when a row leaves the sidebar (a phone's side menu closes on it). */
   onNavigate?: () => void;
 }) {
-  const { workspace, openSearch, openCapture, openChat, openSettings } = useFrame();
+  const { workspace, user, openSearch, openChat, openSettings } = useFrame();
+  const { shown, close } = useBeside();
   // The person's role comes with the workspace; nothing is asked to learn it.
   const canInvite = canManageMembers(workspace.role);
   const nav = React.useMemo(
@@ -124,19 +156,19 @@ export function Sidebar({
     [workspace.slug, canInvite],
   );
   const sidebarHint = useShortcutHint("\\");
-  const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
+  const actions = usePageActions(workspace.id, workspace.slug);
   const [inboxOpen, setInboxOpen] = React.useState(false);
 
   const onAction = (id: NavItem["id"]) => {
     onNavigate?.();
-    if (id === "note") openCapture();
-    else if (id === "search") openSearch();
-    else if (id === "chat") openChat();
+    if (id === "search") openSearch();
+    else if (id === "ask") (shown?.kind === "ask" ? close : openChat)();
     else if (id === "inbox") setInboxOpen((open) => !open);
-    else if (id === "meeting") void createMeeting();
     else if (id === "settings") openSettings("account");
     else if (id === "invite") openSettings("members", { focusInvite: true });
   };
+  const [search, ...rest] = nav.top;
+  const name = user?.displayName?.trim() || user?.email || "You";
 
   return (
     <div className="sidebar-scope group/sidebar flex h-full min-h-0 w-full flex-col">
@@ -160,14 +192,18 @@ export function Sidebar({
         aria-label="Workspace"
         className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[calc(env(safe-area-inset-bottom)+8px)] pt-1"
       >
+        {search ? <Row item={search} onAction={onAction} onNavigate={onNavigate} /> : null}
+        <Places items={nav.places} onAction={onAction} onNavigate={onNavigate} />
         <ul className="space-y-0.5">
-          {nav.top.map((item) => {
-            const row = <Row item={item} onAction={onAction} onNavigate={onNavigate} />;
-            return <li key={item.id} className={AT_THE_FOOT.has(item.id) ? "max-md:hidden" : undefined}>{item.id === "meetings" && meetings ? meetings(row) : row}</li>;
-          })}
+          {rest.map((item) => (
+            // A phone has All pages under its page trees.
+            <li key={item.id} className={item.id === "pages" ? "max-md:hidden" : undefined}>
+              <Row item={item} onAction={onAction} onNavigate={onNavigate} />
+            </li>
+          ))}
         </ul>
         {pages}
-        <ul className="mt-5 space-y-0.5">
+        <ul className="mt-5 space-y-0.5 md:hidden">
           {nav.bottom.map((item) => (
             <li key={item.id}>
               <Row item={item} onAction={onAction} onNavigate={onNavigate} />
@@ -175,8 +211,43 @@ export function Sidebar({
           ))}
         </ul>
       </nav>
+      <div className="flex shrink-0 items-center gap-1 px-2.5 pb-2.5 pt-1.5 max-md:hidden">
+        <button
+          type="button"
+          onClick={() => onAction("settings")}
+          aria-label={`Settings, ${name}`}
+          title="Settings"
+          className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[10px] px-1.5 text-left text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground"
+        >
+          <span
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold leading-none text-white"
+            style={{ backgroundColor: presenceColour(user?.id ?? "") }}
+            aria-hidden
+          >
+            {initials(name)}
+          </span>
+          <span className="truncate">{name}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate?.();
+            void actions.create(null);
+          }}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary pl-3 pr-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2.4} aria-hidden />
+          New page
+        </button>
+      </div>
     </div>
   );
+}
+
+/** The keys, where there is a keyboard. */
+function SearchHint() {
+  const hint = useShortcutHint("K");
+  return <kbd className="text-[13px] font-medium text-faint max-md:hidden [@media(pointer:coarse)]:hidden">{hint}</kbd>;
 }
 
 /** The sidebar's shape while the workspace is still loading. */
@@ -199,7 +270,6 @@ export function SidebarSkeleton() {
   );
 }
 
-/** KG-24: how many of this week's recorded meetings still have no notes. */
 /** KC-9: the unread count on the Inbox row, in faint text. */
 function InboxBadge() {
   const { workspace } = useFrame();
@@ -208,20 +278,6 @@ function InboxBadge() {
   return (
     <span className="ml-auto text-xs font-medium text-faint" aria-label={`${count} unread`}>
       {count > 99 ? "99+" : count}
-    </span>
-  );
-}
-
-function WaitingBadge() {
-  const { workspace } = useFrame();
-  const count = useWaitingForNotesCount(workspace.id);
-  if (!count) return null;
-  return (
-    <span
-      className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--ink-mark)] px-1.5 text-[11px] font-bold text-foreground shadow-[inset_0_0_0_1px_var(--ink-mark-edge)]"
-      aria-label={`${count} waiting for notes`}
-    >
-      {count}
     </span>
   );
 }
