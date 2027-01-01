@@ -54,6 +54,8 @@ import {
 } from "@/lib/flowchart";
 import { isDocTooNewForApp } from "@/lib/schema-version";
 import { useSession } from "@/lib/session";
+import { usePlaceHash } from "@/components/app/beside";
+import { pageTarget, type BesideAt } from "@/lib/beside";
 import { presenceColour, presentPeople, type Present } from "@/lib/room-sync";
 import { equationInputRules } from "./equation";
 import { DictationControl } from "./dictation";
@@ -113,6 +115,9 @@ export interface PageEditorProps {
   onCreateSubpage: () => Promise<{ id: string; href: string } | null>;
   /** Called after the link to a new child page is in the document. */
   onSubpageLinked: (href: string) => void;
+  /** KL-1: a click on a link to a page of this workspace (`slug`), in the card it was clicked in. */
+  slug?: string;
+  onOpenPage?: (to: BesideAt, event: { metaKey: boolean; ctrlKey: boolean }) => void;
   /** KD-5: the slash menu's "Database": make a child database; the editor links to it. */
   onCreateDatabase?: () => Promise<{ id: string; href: string } | null>;
   /** KD-10: the slash menu's "Database – inline": make an inline child database; the editor holds it as a block. */
@@ -344,6 +349,8 @@ function LoadedEditor({
   canComment = false,
   pageKind = "",
   databaseId = null,
+  slug,
+  onOpenPage,
 }: PageEditorProps & { doc: Y.Doc; local: LocalDoc | null; pending: Uint8Array | null }) {
   // KB-6: what blocks that act on the page (a button) need to know of it.
   const editorPage = React.useMemo(() => ({ pageId, kind: pageKind, databaseId, userId: userId ?? null }), [pageId, pageKind, databaseId, userId]);
@@ -373,11 +380,11 @@ function LoadedEditor({
   }, [rootEl]);
   // KC-9: an inbox item opens the page at `#block-<id>` (or `#thread-<id>`):
   // scroll to the block, flash it, and open its thread for a comment.
-  React.useEffect(() => {
-    if (!rootEl) return;
+  const arrival = React.useRef(0);
+  usePlaceHash(rootEl !== null, (hash) => {
     const go = () => {
-      const target = parseBlockHash(window.location.hash);
-      if (!target) return;
+      const target = parseBlockHash(hash);
+      if (!target || !rootEl) return;
       const el = rootEl.querySelector<HTMLElement>(`[data-node-type="blockContainer"][data-id="${CSS.escape(target.blockId)}"]`);
       if (!el) return;
       el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -386,13 +393,10 @@ function LoadedEditor({
       if (target.thread) setOpenThread({ blockId: target.blockId, startNew: false });
     };
     // After the document has drawn.
-    const timer = window.setTimeout(go, 150);
-    window.addEventListener("hashchange", go);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("hashchange", go);
-    };
-  }, [rootEl]);
+    window.clearTimeout(arrival.current);
+    arrival.current = window.setTimeout(go, 150);
+  });
+  React.useEffect(() => () => window.clearTimeout(arrival.current), []);
   // KC-3: presence and cursors in the page's live room. One awareness per
   // document; BlockNote writes `user` (name, colour, cursor) into it, and
   // `keeper.userId` lets the presence bar show two tabs of one person once.
@@ -474,9 +478,24 @@ function LoadedEditor({
     [fileUrlCache, orgId],
   );
 
+  // KL-1: read when a link is clicked: the editor is made once for the page.
+  const openPageRef = React.useRef({ slug, onOpenPage });
+  openPageRef.current = { slug, onOpenPage };
   const created = useCreateBlockNote(
     withCollaboration({
       schema,
+      links: {
+        onClick: (event: MouseEvent) => {
+          const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+          if (!link) return false;
+          const { slug: here, onOpenPage: open } = openPageRef.current;
+          const to = here && open ? pageTarget(link.href, window.location.origin, here) : null;
+          if (to && !event.shiftKey && !event.altKey) open!(to, event);
+          // What the editor does with a link by itself.
+          else window.open(link.href, link.target);
+          return true;
+        },
+      },
       extensions: EQUATIONS_IN_SLASH_MENU ? [syntaxHighlighter, equationInputRules] : [syntaxHighlighter],
       // KB-2: drop a block at another block's side to make columns.
       dropCursor: multiColumnDropCursor,

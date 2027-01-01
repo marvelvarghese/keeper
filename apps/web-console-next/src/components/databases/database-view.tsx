@@ -4,6 +4,7 @@
 
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCardPlace } from "@/components/app/beside";
 import { useMembers } from "@/lib/use-members";
 import { TableView } from "./table-view";
 import { ViewBar } from "./view-bar";
@@ -62,6 +63,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   const pathname = usePathname();
   const search = useSearchParams();
   const peek = search.get("peek");
+  const beside = useCardPlace() !== null;
   const setPeek = React.useCallback(
     (rowId: string | null) => {
       const params = new URLSearchParams(search.toString());
@@ -74,7 +76,8 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   );
   const openRowInPeek = React.useCallback((rowId: string) => setPeek(rowId), [setPeek]);
   // Inside a page, a row opens on its own page: the host page may hold several databases.
-  const openRow = inline ? undefined : openRowInPeek;
+  // In the second card too: there it has a Back (KL-1).
+  const openRow = inline || beside ? undefined : openRowInPeek;
   const [shown, setShown] = React.useState(INLINE_ROWS);
   const shownRows = inline ? rows.slice(0, shown) : rows;
   const closePeek = React.useCallback(() => setPeek(null), [setPeek]);

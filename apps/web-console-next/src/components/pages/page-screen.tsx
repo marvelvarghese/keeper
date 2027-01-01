@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, Hash, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, Repeat, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import type { PublicChatPrompt } from "@saas/contracts/chat";
+import { SidePanel, useBeside, useCardPlace, usePlaceHash, useSidePanel } from "@/components/app/beside";
 import { useFrame } from "@/components/app/frame-context";
 import { useChatPrompts } from "@/components/chat/use-prompts";
 import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
@@ -123,7 +124,9 @@ export function PageScreen({ pageId: fromRoute }: { pageId: string }) {
     if (crumbs && crumbs.length > 0) expandAll(crumbs.map((c) => c.id));
   }, [crumbs, expandAll]);
 
-  const title = q.data ? pageTitle(q.data.page) : null;
+  // KL-1: the tab is the main card's; a page beside it has its name in its own bar.
+  const beside = useCardPlace() !== null;
+  const title = q.data && !beside ? pageTitle(q.data.page) : null;
   // The tab says the page's title. Next writes the route's static title
   // ("Page") on navigation, possibly after this effect, so keep it while here.
   React.useEffect(() => {
@@ -175,9 +178,9 @@ function Column({ children, hasCover = false, className }: { children: React.Rea
   return (
     <div
       className={cn(
-        "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-[clamp(48px,calc(50%-180px),96px)]",
+        "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-[var(--page-pad,clamp(48px,calc(50%-180px),96px))]",
         className,
-        hasCover ? "pt-8" : "pt-10 md:pt-20",
+        hasCover ? "pt-8" : "pt-10 md:pt-[var(--page-top,80px)]",
       )}
     >
       {children}
@@ -216,6 +219,7 @@ function LoadedPage({
   const [historyOpen, setHistoryOpen] = React.useState(false);
   // KC-7: the comments panel; every role but billing admin comments, on a page not in the trash.
   const [commentsOpen, setCommentsOpen] = React.useState(false);
+  const closeComments = React.useCallback(() => setCommentsOpen(false), []);
   const [preview, setPreview] = React.useState<{ version: PublicPageVersion; state: Uint8Array } | null>(null);
   const [confirmRestore, setConfirmRestore] = React.useState(false);
   const historyQc = useQueryClient();
@@ -300,6 +304,12 @@ function LoadedPage({
   const meeting = meetingQ.data ?? null;
   const [hasNotes, setHasNotes] = React.useState(false);
   const [transcriptOpen, setTranscriptOpen] = React.useState(false);
+  // KL-1: one the person did not ask for never takes the second card from what is there.
+  const openedItself = React.useRef(false);
+  const showTranscript = React.useCallback((itself: boolean) => {
+    openedItself.current = itself;
+    setTranscriptOpen(true);
+  }, []);
   // KG-26: a time Enhance wrote ("[00:41]") is a `#t=00:41` link: it opens the
   // transcript at that moment instead of changing the address.
   const [jump, setJump] = React.useState<{ ms: number; at: number } | null>(null);
@@ -322,48 +332,36 @@ function LoadedPage({
       if (ms === null) return;
       event.preventDefault();
       event.stopPropagation();
-      setTranscriptOpen(true);
+      showTranscript(false);
       setJump({ ms, at: Date.now() });
     };
     root.addEventListener("click", onClick, true);
     return () => root.removeEventListener("click", onClick, true);
-  }, [isMeetingPage]);
+  }, [isMeetingPage, showTranscript]);
   // KG-27: a link to the meeting at a moment (a to-do's "From …") arrives with
-  // `#t=mm:ss` in the address: open the transcript there once.
-  const openedAtHash = React.useRef(false);
-  React.useEffect(() => {
-    if (!isMeetingPage || openedAtHash.current) return;
-    const ms = stampFromHref(window.location.hash);
-    if (ms === null) return;
-    openedAtHash.current = true;
-    setTranscriptOpen(true);
-    setJump({ ms, at: Date.now() });
-  }, [isMeetingPage]);
+  // `#t=mm:ss` in the address: open the transcript there.
   // KH-3: a source of the chat about the page already open changes only the fragment.
-  React.useEffect(() => {
-    if (!isMeetingPage) return;
-    const onHash = () => {
-      const ms = stampFromHref(window.location.hash);
-      if (ms === null) return;
-      setTranscriptOpen(true);
-      setJump({ ms, at: Date.now() });
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, [isMeetingPage]);
+  usePlaceHash(isMeetingPage, (hash) => {
+    const ms = stampFromHref(hash);
+    if (ms === null) return;
+    showTranscript(false);
+    setJump({ ms, at: Date.now() });
+  });
   // KG-7: the live transcript, one store per meeting; the bar's recording
   // writes it, the panel reads it. The panel opens when this tab starts
   // recording.
   const meetingId = meeting?.id;
   const liveStore = React.useMemo(() => new LiveTranscriptStore(), [meetingId]);
+  const setRecording = useCardPlace()?.setRecording;
   React.useEffect(() => {
     let was = liveStore.getSnapshot().recordingHere;
     return liveStore.subscribe(() => {
       const now = liveStore.getSnapshot().recordingHere;
-      if (now && !was) setTranscriptOpen(true);
+      if (now && !was) showTranscript(true);
+      if (now !== was) setRecording?.(now);
       was = now;
     });
-  }, [liveStore]);
+  }, [liveStore, showTranscript, setRecording]);
   const refreshDoc = React.useCallback(async () => {
     await editorRef.current?.refresh();
   }, []);
@@ -373,17 +371,33 @@ function LoadedPage({
   useHideFoot(isMeetingPage);
   const lastState = React.useRef(meetingState);
   React.useEffect(() => {
-    if (lastState.current && lastState.current !== "ready" && meetingState === "ready") setTranscriptOpen(true);
+    if (lastState.current && lastState.current !== "ready" && meetingState === "ready") showTranscript(true);
     lastState.current = meetingState;
-  }, [meetingState]);
+  }, [meetingState, showTranscript]);
   // KG-7: …and once when the page finds its meeting recording (a reload, or
   // another tab or device records it): the stored segments, then live.
   const openedWhileRecording = React.useRef(false);
   React.useEffect(() => {
     if (meetingState !== "recording" || openedWhileRecording.current) return;
     openedWhileRecording.current = true;
-    setTranscriptOpen(true);
-  }, [meetingState]);
+    showTranscript(true);
+  }, [meetingState, showTranscript]);
+  const closeTranscript = React.useCallback(() => setTranscriptOpen(false), []);
+
+  // KL-1: where the page's side panels are drawn: in the second card, or over
+  // this page when it is the one in the second card.
+  const commentsSlot = useSidePanel(commentsOpen, closeComments);
+  const historySlot = useSidePanel(historyOpen, closeHistory);
+  const transcriptSlot = useSidePanel(transcriptOpen && meeting !== null, closeTranscript, () => openedItself.current);
+  const { canOpen: canOpenBeside } = useBeside();
+  const onOpenPage = React.useCallback(
+    (to: { pageId: string; hash: string }, event: { metaKey: boolean; ctrlKey: boolean }) => {
+      // The frame opens that one in the other card, on the click that follows.
+      if ((event.metaKey || event.ctrlKey) && canOpenBeside()) return;
+      router.push(pagePath(workspace.slug, to.pageId) + to.hash);
+    },
+    [canOpenBeside, router, workspace.slug],
+  );
 
   return (
     <>
@@ -438,7 +452,7 @@ function LoadedPage({
                 view={notesView.view}
                 onView={notesView.setView}
                 transcriptOpen={transcriptOpen}
-                onTranscript={setTranscriptOpen}
+                onTranscript={(open) => (open ? showTranscript(false) : closeTranscript())}
               />
             ) : null}
             {meeting?.calendarEvent && meeting.state === "idle" && !guest && !preview ? <MeetingBrief event={meeting.calendarEvent} pageId={page.id} className="mb-6 border-b border-border pb-5" /> : null}
@@ -497,6 +511,8 @@ function LoadedPage({
               onCreateInlineDatabase={onCreateInlineDatabase}
               prompts={prompts.data?.prompts}
               onPrompt={canChat ? onPrompt : undefined}
+              slug={workspace.slug}
+              onOpenPage={onOpenPage}
               handleRef={editorRef}
               onHasText={setHasNotes}
               onPresence={setPresent}
@@ -517,7 +533,7 @@ function LoadedPage({
                 editable={editable && !guest}
                 hasNotes={hasNotes}
                 transcriptOpen={transcriptOpen}
-                onToggleTranscript={() => setTranscriptOpen((o) => !o)}
+                onToggleTranscript={() => (transcriptOpen ? closeTranscript() : showTranscript(false))}
                 onEnhanced={async () => {
                   await refreshDoc();
                   notesView.setView("enhanced");
@@ -530,16 +546,17 @@ function LoadedPage({
             ) : null}
           </Column>
         </div>
-        {commentsOpen ? (
+        <SidePanel slot={commentsSlot}>
           <CommentsPanel
             orgId={workspace.id}
             pageId={page.id}
+            blocks={notesScope}
             me={user?.id ?? null}
             canComment={!trashed && (guest ? guestComments : workspace.role !== "billing_admin")}
-            onClose={() => setCommentsOpen(false)}
+            onClose={closeComments}
           />
-        ) : null}
-        {historyOpen ? (
+        </SidePanel>
+        <SidePanel slot={historySlot}>
           <HistoryPanel
             orgId={workspace.id}
             pageId={page.id}
@@ -547,16 +564,18 @@ function LoadedPage({
             onSelect={(version) => void chooseVersion(version)}
             onClose={closeHistory}
           />
-        ) : null}
-        {meeting && transcriptOpen ? (
-          <TranscriptPanel
-            orgId={workspace.id}
-            meeting={meeting}
-            live={liveStore}
-            jump={jump}
-            editable={editable && !guest}
-            onClose={() => setTranscriptOpen(false)}
-          />
+        </SidePanel>
+        {meeting ? (
+          <SidePanel slot={transcriptSlot}>
+            <TranscriptPanel
+              orgId={workspace.id}
+              meeting={meeting}
+              live={liveStore}
+              jump={jump}
+              editable={editable && !guest}
+              onClose={closeTranscript}
+            />
+          </SidePanel>
         ) : null}
       </div>
     </>
@@ -959,6 +978,7 @@ function PageActions({
         <Tooltip label={isFavorite ? "Remove from favorites" : "Add to favorites"}>
           <button
             type="button"
+            data-quiet=""
             aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
             aria-pressed={isFavorite}
             onClick={() => void actions.setFavorite(page, !isFavorite)}
@@ -984,7 +1004,7 @@ function PageActions({
           <DropdownMenuItem
             onSelect={() => {
               void navigator.clipboard
-                ?.writeText(window.location.href)
+                ?.writeText(`${window.location.origin}${pagePath(workspace.slug, page.id)}`)
                 .then(() => toast("Link copied"))
                 .catch(() => toast("Couldn't copy the link"));
             }}
@@ -992,7 +1012,7 @@ function PageActions({
             <Link2 aria-hidden />
             Copy link
           </DropdownMenuItem>
-          <CopyDesktopLinkItem />
+          <CopyDesktopLinkItem path={pagePath(workspace.slug, page.id)} />
           {trashed || guest || page.kind === "row" ? null : (
             <DropdownMenuItem
               aria-checked={marked}

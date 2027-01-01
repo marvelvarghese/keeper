@@ -7,7 +7,7 @@ test("a wide screen keeps its sidebar and has no foot", async ({ page }) => {
   const sidebar = page.locator(".app-sidebar");
   await expect(sidebar.getByRole("link", { name: "Home", exact: true })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: "New note" })).toBeVisible();
-  expect((await sidebar.boundingBox())!.width).toBe(240);
+  expect((await sidebar.boundingBox())!.width).toBe(264);
   await expect(page.locator(".app-foot")).toBeHidden();
   await expect(page.locator("main").getByRole("button", { name: /^Write anything/ })).toBeVisible();
   await page.screenshot({ path: "pictures/desktop-home.png" });

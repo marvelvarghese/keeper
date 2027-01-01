@@ -1,7 +1,7 @@
 # The app in real browsers, at a phone's size
 
 Playwright opens the built app (`apps/web-console-next`) in Chromium as an
-Android phone, in WebKit as an iPhone and in Chromium at a desktop's width,
+Android phone, in WebKit as an iPhone and in both at a desktop's width,
 against a made-up API in the browser (`src/fake-api.ts`): no account, no
 network. `.github/workflows/phone.yml` runs it on a pull request that touches
 the app and keeps the pictures it takes.

@@ -1078,7 +1078,7 @@ export function TranscriptPanel({
   return (
     <aside
       aria-label="Transcript"
-      className="app-transcript fixed inset-y-0 right-0 z-30 flex w-full max-w-[360px] flex-col border-l bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] shadow-float max-sm:max-w-none max-sm:border-l-0 lg:sticky lg:w-[340px] lg:max-w-[340px] lg:bg-[var(--ink-wash)] lg:pt-0 lg:pr-0 lg:top-0 lg:z-auto lg:h-[calc(100dvh-22px)] lg:shadow-none"
+      className="app-transcript flex flex-col bg-background max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-full max-md:max-w-[360px] max-md:border-l max-md:pr-[env(safe-area-inset-right)] max-md:pt-[env(safe-area-inset-top)] max-md:shadow-float max-sm:max-w-none max-sm:border-l-0"
     >
       <div className="flex h-14 shrink-0 items-center gap-2.5 pl-6 pr-3">
         <h2 className="shrink-0 text-lg font-bold">Transcript</h2>

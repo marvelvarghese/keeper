@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KL-1
+spec:
+  goal: "On a wide screen a page, Ask, comments, history or a transcript opens in one card beside the page."
+  affects:
+    - "apps/web-console-next/src/components/**"
+    - "apps/web-console-next/src/lib/beside.ts"
+    - "apps/web-console-next/src/lib/local-state.ts"
+    - "apps/web-console-next/src/styles/globals.css"
+    - "browser-tests/phone/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/README.md"
+    - "specs/epics/keeper-desktop/**"
+    - "tasks/KL-1.TaskContract.yaml"
+    - "tests/web-console-next/src/beside.test.ts"
+  doneWhen:
+    - "Cmd or Ctrl click on a page opens it beside the one on screen, and a reload brings both back"
+    - "what is written in one card is saved to that card's page only"
+    - "Ask, comments, history and a transcript take their turn in the second card, never a third"
+    - "the width between the cards is dragged, kept on the computer, and leaves each card the room it needs"
+    - "under 1240px the side menu steps aside for the second card; under 768px nothing changed"
+  gates: []

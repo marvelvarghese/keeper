@@ -10,8 +10,8 @@ import { useMembers } from "@/lib/use-members";
 import { useSession } from "@/lib/session";
 
 /**
- * A page's history (KC-5, design §4): a 320px panel at the right on the
- * sidebar's background, full screen on a phone. Versions grouped by day,
+ * A page's history (KC-5, design §4): in the second card (KL-1),
+ * full screen on a phone. Versions grouped by day,
  * newest first, 50 at a time; one line each with the time and who wrote it
  * (an agent with a bot glyph, a restore marked "Restored"). Choosing one asks
  * the page to show it read-only. Escape closes it.
@@ -76,9 +76,8 @@ export function HistoryPanel({
     <aside
       aria-label="Page history"
       className={cn(
-        "flex flex-col bg-sidebar text-sm",
+        "flex flex-col bg-sidebar text-sm md:bg-background",
         "max-md:fixed max-md:inset-0 max-md:z-50 max-md:pt-[env(safe-area-inset-top)]",
-        "md:sticky md:top-0 md:h-[calc(100dvh-var(--topbar-h,44px))] md:w-[320px] md:shrink-0 md:border-l md:border-border",
       )}
     >
       <div className="flex h-11 shrink-0 items-center justify-between px-3">
