@@ -314,11 +314,12 @@ function ShareTab({ page }: { page: PublicPage }) {
           </ul>
         )}
       </div>
-      <div className="flex items-center justify-between border-t px-3 py-2">
+      <div className="share-foot flex items-center justify-between border-t px-3 py-2">
         <span className="text-xs text-faint">{data && !canShare ? "Only people with full access can change this" : ""}</span>
         <Button
           size="sm"
           variant="quiet"
+          className="share-copy"
           onClick={() => copy(`${window.location.origin}${pagePath(workspace.slug, page.id)}`, "Link copied")}
         >
           <Link2 aria-hidden />

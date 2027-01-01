@@ -163,6 +163,7 @@ test("a meeting: its bar over the foot, and what was said in the page", async ({
   const at = await look(bar);
   expect(at).toMatchObject({ left: 14, right: 14, radius: 28 });
   expect(at.height).toBeGreaterThanOrEqual(74);
+  expect(at.top).toBeGreaterThan(page.viewportSize()!.height * 0.7);
   await picture(page, "meeting");
   await page.getByRole("tab", { name: "Transcript" }).click();
   await expect(page.locator(".app-transcript")).toBeVisible();
@@ -178,6 +179,10 @@ test("Ask, before a question", async ({ page }) => {
   expect(await look(page.locator(".ask-hero h1"))).toMatchObject({ font: "Familjen Grotesk Variable", size: 32, weight: "700" });
   await fits(page);
   await picture(page, "ask");
+  // A place of its own, it has the menu where a page's Ask has the way back.
+  await page.locator(".ask-head").getByRole("button", { name: "Open sidebar" }).click();
+  await expect(page.locator(".ask-hero")).toHaveCount(0);
+  await expect(page.locator(".app-sidebar").getByRole("button", { name: "Inbox" })).toBeVisible();
 });
 
 for (const theme of ["light", "dark"] as const)

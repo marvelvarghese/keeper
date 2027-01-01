@@ -11,6 +11,7 @@ import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
 import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
 import { usePage } from "@/components/pages/use-pages";
 import { BackGlyph } from "@/components/phone/back-glyph";
+import { MenuGlyph } from "@/components/phone/menu-glyph";
 import { PlaceNav } from "@/components/phone/place-nav";
 import { useTeamspaces } from "@/components/teamspaces/use-teamspaces";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,7 @@ function subscribeOnline(onChange: () => void): () => void {
  * On a phone it is one of the three places at the foot (KZ-2).
  */
 export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: { pageId: string | null; ask: ChatAsk | null; onAskTaken: () => void; onClose: () => void; onPlace: (place: PlaceId) => void }) {
-  const { workspace } = useFrame();
+  const { workspace, openMenu } = useFrame();
   const orgId = workspace.id;
   const chat = useChat(orgId);
   const teamspaces = useTeamspaces(orgId).data;
@@ -158,9 +159,24 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
       )}
     >
       <div className="ask-head flex h-12 shrink-0 items-center gap-0.5 pl-4 pr-2">
-        <button type="button" aria-label="Close chat" className="head-button md:hidden" onClick={() => (history ? setHistory(false) : onClose())}>
-          <BackGlyph />
-        </button>
+        {/* KZ-21: opened from a page it goes back to it; as a place of its own it has the menu. */}
+        {!history && pageId === null && openMenu ? (
+          <button
+            type="button"
+            aria-label="Open sidebar"
+            className="head-button md:hidden"
+            onClick={() => {
+              onClose();
+              openMenu();
+            }}
+          >
+            <MenuGlyph />
+          </button>
+        ) : (
+          <button type="button" aria-label="Close chat" className="head-button md:hidden" onClick={() => (history ? setHistory(false) : onClose())}>
+            <BackGlyph />
+          </button>
+        )}
         <h2 className="min-w-0 flex-1 truncate font-semibold text-foreground">{history ? "Chats" : chat.chat?.title || <><span className="max-md:hidden">Chat</span><span className="md:hidden">Ask</span></>}</h2>
         <button type="button" aria-label="New chat" title="New chat" className={cn(ICON, "ask-new", chat.messages.length === 0 && "max-md:hidden")} onClick={() => start(null)}>
           <Plus className="h-4 w-4 max-md:hidden" aria-hidden />
