@@ -1,0 +1,22 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KL-2
+spec:
+  goal: "A row of a database opens in the second card, where the arrows step through the view."
+  affects:
+    - "apps/web-console-next/src/components/app/**"
+    - "apps/web-console-next/src/components/databases/**"
+    - "apps/web-console-next/src/components/pages/page-screen.tsx"
+    - "apps/web-console-next/src/lib/**"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-desktop/**"
+    - "tasks/KL-2.TaskContract.yaml"
+    - "tests/web-console-next/src/row-order.test.ts"
+  doneWhen:
+    - "a row of any view, also of a database inside a page, opens beside it; on a phone, as the page"
+    - "the arrows go to the row before and after in the view's order"
+    - "a row renamed or moved to the trash beside its database changes in the view at once"
+    - "a link with ?peek= still opens the row beside its database"
+  gates: []

@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test";
+import type { PublicDatabase, PublicRow } from "@saas/contracts/databases";
 import type { PublicMeeting, PublicTodo } from "@saas/contracts/meetings";
 import type { PublicLibraryPage, PublicPage } from "@saas/contracts/pages";
 import { docState, LONG_PAGE, SHORT_PAGE, type Block } from "./docs";
@@ -51,6 +52,21 @@ const OTHERS = [
   page(6, "What we learned from the first hundred people who tried it", null),
   page(7, "Office move", "📦"),
 ];
+/** A database with three rows, not in the lists the phone's tests count. */
+export const BOOKS = page(20, "Reading list", "📚", { kind: "database" });
+export const BOOK_ROWS = ["The left hand of darkness", "Piranesi", "A month in the country"].map((title, i) =>
+  page(21 + i, title, null, { kind: "row", databaseId: BOOKS.id, parentId: BOOKS.id }),
+);
+const AUTHOR = `prop_${hex(1)}`;
+const BOOKS_DATABASE: PublicDatabase = {
+  id: BOOKS.id,
+  title: BOOKS.title,
+  icon: BOOKS.icon,
+  inline: false,
+  properties: [{ id: AUTHOR, databaseId: BOOKS.id, name: "Author", type: "text", config: {}, position: "a0" }],
+  views: [{ id: `view_${hex(1)}`, databaseId: BOOKS.id, name: "All", type: "table", config: {}, position: "a0" }],
+};
+const AUTHORS = ["Ursula K. Le Guin", "Susanna Clarke", "J. L. Carr"];
 export const PAGES = [LONG, SHORT, CALL, ...OTHERS];
 
 const MEETING: PublicMeeting = {
@@ -93,6 +109,7 @@ export async function withFakeApi(browserPage: Page): Promise<{ seen: Seen[] }> 
   const seen: Seen[] = [];
   const favorites = new Set([LONG.id]);
   const trashed = new Set<string>();
+  const edited = new Map<string, Partial<PublicPage>>();
   const live = () => PAGES.filter((p) => !trashed.has(p.id));
 
   const answer = (method: string, url: URL, body: unknown): unknown => {
@@ -111,12 +128,13 @@ export async function withFakeApi(browserPage: Page): Promise<{ seen: Seen[] }> 
       return { pages: q.get("parent") === "root" || !q.get("parent") ? live() : [] };
     }
     if (one) {
-      const found = PAGES.find((p) => p.id === one[1]);
+      const found = [...PAGES, BOOKS, ...BOOK_ROWS].find((p) => p.id === one[1]);
       if (!found) return undefined;
-      const now = { ...found, trashedAt: trashed.has(found.id) ? at(0) : null };
+      const now = { ...found, ...edited.get(found.id), trashedAt: trashed.has(found.id) ? at(0) : null };
       if (!one[2]) {
         if (method === "DELETE") trashed.add(found.id);
-        return method === "DELETE" ? { page: { ...now, trashedAt: at(0) } } : { page: now, breadcrumb: [] };
+        if (method === "PATCH") edited.set(found.id, { ...edited.get(found.id), ...(body as Partial<PublicPage>) });
+        return method === "DELETE" ? { page: { ...now, trashedAt: at(0) } } : { page: { ...now, ...edited.get(found.id) }, breadcrumb: [] };
       }
       if (one[2] === "/restore") {
         trashed.delete(found.id);
@@ -129,6 +147,13 @@ export async function withFakeApi(browserPage: Page): Promise<{ seen: Seen[] }> 
       if (one[2] === "/backlinks") return { pages: [] };
       if (one[2] === "/comments") return { threads: [] };
       if (one[2] === "/access") return { level: "full", grants: [], restricted: false };
+    }
+    if (rest === `/databases/${BOOKS.id}`) return { database: BOOKS_DATABASE };
+    if (rest === `/databases/${BOOKS.id}/query`) {
+      const asked = JSON.stringify(body);
+      const rows = BOOK_ROWS.map((p, i): PublicRow => ({ id: p.id, title: edited.get(p.id)?.title ?? p.title, icon: null, createdAt: at(9), createdBy: ADA, updatedAt: at(9), position: `a${i}`, values: { [AUTHOR]: AUTHORS[i]! } }));
+      const named = asked.includes('"equals"') ? rows.filter((r) => asked.includes(JSON.stringify(r.title))) : rows;
+      return { rows: named, nextCursor: null, total: named.length };
     }
     if (rest === "/favorites") return { favorites: live().filter((p) => favorites.has(p.id)).map((p, i) => ({ page: p, position: `a${i}`, createdAt: at(9) })) };
     if (rest.startsWith("/favorites/")) {

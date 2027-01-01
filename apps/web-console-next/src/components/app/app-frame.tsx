@@ -390,6 +390,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                 at={beside.frame.shown.at}
                 canGoBack={beside.frame.shown.trail.length > 0}
                 onGo={beside.goTo}
+                onStep={beside.step}
                 onBack={beside.goBack}
                 onClose={beside.close}
                 onRecording={beside.onRecording}

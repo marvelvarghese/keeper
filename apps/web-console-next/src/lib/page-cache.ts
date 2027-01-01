@@ -13,6 +13,7 @@ import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query"
 import type { PagesPage } from "@saas/sdk";
 import type { GetPageResponse, PublicFavorite, PublicPage, PublicRecent } from "@saas/contracts/pages";
 import { insertSibling, patchInList, removeFromList, settleInList, sortSiblings } from "./page-tree";
+import { patchRowLists, rowsKey } from "./database-row";
 import { qk } from "./query-keys";
 import { isMeetingPage } from "./meetings/filing";
 import { meetingRefusalMessage } from "./meetings/offline-meeting";
@@ -90,6 +91,12 @@ export function patchEverywhere(qc: QueryClient, orgId: string, id: string, patc
   qc.setQueryData<PublicRecent[]>(qk.recents(orgId), (list) =>
     list?.map((r) => (r.page.id === id ? { ...r, page: { ...r.page, ...patch } } : r)),
   );
+  const row = {
+    ...(patch.title !== undefined ? { title: patch.title } : {}),
+    ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
+    ...(patch.cover !== undefined ? { cover: patch.cover } : {}),
+  };
+  if (Object.keys(row).length > 0) patchRowLists(qc, orgId, id, row);
 }
 
 /** Everything cached about this workspace's pages, to put back on failure. */
@@ -347,6 +354,7 @@ export function applyOptimistic(
       const left = removeFromTree(qc, orgId, op.id);
       noteEmptied(qc, orgId, left);
       qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => list?.filter((f) => f.page.id !== op.id));
+      patchRowLists(qc, orgId, op.id, null);
       return;
     }
     case "page.restore": {
@@ -420,6 +428,8 @@ export function settleApplied(qc: QueryClient, orgId: string, op: OutboxOp, resu
       void qc.invalidateQueries({ queryKey: qk.trash(orgId) });
       void qc.invalidateQueries({ queryKey: qk.favorites(orgId) });
       void qc.invalidateQueries({ queryKey: qk.recents(orgId) });
+      // Back among the rows, where it was one.
+      if (op.kind === "page.restore") void qc.invalidateQueries({ queryKey: rowsKey(orgId) });
       // All pages too, and only now: asked as soon as Undo was pressed, the
       // answer could be from before the page was back, and it stayed away.
       void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "library"] });
@@ -474,6 +484,9 @@ export function undoRefused(qc: QueryClient, orgId: string, refused: readonly Ou
       }
       case "favorite.put":
         qc.setQueryData<PublicFavorite[]>(qk.favorites(orgId), (list) => list?.filter((f) => f.page.id !== op.id));
+        break;
+      case "page.trash":
+        void qc.invalidateQueries({ queryKey: rowsKey(orgId) });
         break;
       default:
         break;

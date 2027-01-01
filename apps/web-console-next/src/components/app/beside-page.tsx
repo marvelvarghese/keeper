@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, PanelLeftOpen, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, PanelLeftOpen, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 // The card is an address of its own: every link, push and path read inside it
 // goes by these, so no screen has to know which card it is on. They are what
@@ -12,6 +12,7 @@ import { PageScreen } from "@/components/pages/page-screen";
 import { Tooltip } from "@/components/ui/tooltip";
 import { besideStep, type BesideAt } from "@/lib/beside";
 import { cn } from "@/lib/cn";
+import { onRowOrder, rowOrderWith, rowSteps } from "@/lib/row-order";
 import { pagePath } from "@/lib/routes";
 import { PlaceProvider, type CardPlace } from "./beside";
 import { FrameProvider, useFrame } from "./frame-context";
@@ -25,6 +26,7 @@ export function BesidePage({
   at,
   canGoBack,
   onGo,
+  onStep,
   onBack,
   onClose,
   onRecording,
@@ -32,6 +34,7 @@ export function BesidePage({
   at: BesideAt;
   canGoBack: boolean;
   onGo: (to: BesideAt) => void;
+  onStep: (pageId: string) => void;
   onBack: () => void;
   onClose: () => void;
   onRecording: (on: boolean) => void;
@@ -59,6 +62,10 @@ export function BesidePage({
   const [actions, setActions] = React.useState<HTMLDivElement | null>(null);
   const inner = React.useMemo(() => ({ ...frame, topbar: { title, actions } }), [frame, title, actions]);
 
+  // KL-2: a row of a view on the main card, and the ones before and after it there.
+  const order = React.useSyncExternalStore(onRowOrder, () => rowOrderWith(at.pageId), () => null);
+  const steps = rowSteps(order, at.pageId);
+
   const host = usePanelHost(false);
   const place = React.useMemo<CardPlace>(() => ({ at, panels: host.panels, setRecording: onRecording }), [at, host.panels, onRecording]);
   const query = React.useMemo(() => new URLSearchParams(), []);
@@ -78,6 +85,20 @@ export function BesidePage({
               <ChevronLeft className="h-[18px] w-[18px]" aria-hidden />
             </button>
           </Tooltip>
+        ) : null}
+        {steps ? (
+          <div role="group" aria-label={`Row ${steps.at} of ${steps.of}`} className="flex shrink-0 items-center">
+            <Tooltip label="Row before">
+              <button type="button" aria-label="Row before" disabled={!steps.before} className={cn(BUTTON, "disabled:opacity-40")} onClick={() => steps.before && onStep(steps.before)}>
+                <ArrowUp className="h-[18px] w-[18px]" aria-hidden />
+              </button>
+            </Tooltip>
+            <Tooltip label="Next row">
+              <button type="button" aria-label="Next row" disabled={!steps.after} className={cn(BUTTON, "disabled:opacity-40")} onClick={() => steps.after && onStep(steps.after)}>
+                <ArrowDown className="h-[18px] w-[18px]" aria-hidden />
+              </button>
+            </Tooltip>
+          </div>
         ) : null}
         <div ref={setTitle} className="flex min-w-0 flex-1 items-center truncate px-1 text-sm" />
         <div ref={setActions} className="flex shrink-0 items-center gap-0.5 empty:hidden" />
