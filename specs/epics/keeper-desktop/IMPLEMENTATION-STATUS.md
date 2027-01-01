@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KL1 — two cards | KL-1 and KL-2 | #300, #301 |
 | KL2 — the menu and Home | KL-3 | #302 |
 | KL3 — finding and meetings | KL-4 and KL-5 | #303, #304 |
-| KL4 — the desktop window | not started | |
+| KL4 — the desktop window | KL-6, in the code; in the app with its next release | #305 |
 
 ## KL-1 as built
 
@@ -88,3 +88,15 @@ the code departed from `design.md`.
   what the column had. Nothing is chosen by itself. A phone is unchanged.
 - **Recording beside notes** came with KL-1: the words open in the second card
   when a recording starts, and the bar stays at the foot of the page.
+
+## KL-6 as built
+
+- **macOS:** the main window has no title bar (`TitleBarStyle::Overlay`,
+  `hidden_title`). The marker says `titleBar: 'overlay'`, and only then does the
+  website leave room for the three buttons: a strip at the top of the menu, or
+  76px of the top bar while the menu is away. Both move the window, and so does
+  the top of a screen without a menu. An older app and a browser see no change.
+- **Departure:** Windows keeps the system's title bar. With our own buttons a
+  page that did not load would leave a window nobody can close or move.
+- **Not in anybody's app yet.** It comes with the next desktop release, which is
+  the owner's to make. Not seen on a Mac.
