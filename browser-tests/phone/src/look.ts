@@ -2,7 +2,10 @@ import type { Locator } from "@playwright/test";
 
 /** What a browser made of an element: its letters, its size, its corners and its colours. */
 export const look = (at: Locator) =>
-  at.first().evaluate((el) => {
+  at.first().evaluate(async (el) => {
+    // A screen slides in: measure it where it stands, not on its way.
+    const moving = document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(moving.map((a) => a.finished.catch(() => undefined)));
     const s = getComputedStyle(el);
     const { width, height, left, right, top } = el.getBoundingClientRect();
     const round = (n: number) => Math.round(n * 10) / 10;
