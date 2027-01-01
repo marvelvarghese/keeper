@@ -645,6 +645,8 @@ final class KeeperApi: Source {
                 "update": update.base64EncodedString(), "stateVector": stateVector.base64EncodedString(), "schemaVersion": schemaVersion,
             ]).update
         } catch {
+            // Others are writing in it at this moment: the server asks for the same again, in a while.
+            if let error = error as? ApiError, error.status == 409, error.code == "conflict" { throw URLError(.resourceUnavailable) }
             if isRefused(error), (error as? ApiError)?.code != tooNew {
                 putAside(page)
                 count()

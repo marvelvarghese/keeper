@@ -524,6 +524,8 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
             return call("POST", "$org/pages/$page/doc", JSONObject().put("update", update.encoded()).put("stateVector", stateVector.encoded()).put("schemaVersion", schemaVersion))
                 .getString("update").decoded()
         } catch (error: ApiError) {
+            // Others are writing in it at this moment: the server asks for the same again, in a while.
+            if (error.status == 409 && error.code == "conflict") throw IOException("The page is being written by others")
             if (answerOf(error.status) == Answer.Refused && error.code != TOO_NEW) {
                 withContext(Dispatchers.IO) { putAside(page) }
                 count()
