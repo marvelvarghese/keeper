@@ -24,6 +24,8 @@ export interface Frame {
   /** KH-3: the chat panel, and a question to ask in a new conversation at once. */
   openChat: (ask?: ChatAsk) => void;
   openSettings: (section?: SettingsSection, opts?: { focusInvite?: boolean }) => void;
+  /** KZ-21: a phone's side menu, for a screen over the app; a guest has none. */
+  openMenu?: () => void;
   /**
    * The top bar's two slots, for a screen to portal into: `title` (the
    * breadcrumb) and `actions` (quiet icon buttons on the right). Null until

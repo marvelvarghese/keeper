@@ -11,6 +11,7 @@ import { KeeperMark } from "@/components/brand/mark";
 export function AuthShell({
   name,
   heading,
+  phoneHeading,
   sub,
   switchPrompt,
   switchLabel,
@@ -19,6 +20,8 @@ export function AuthShell({
 }: {
   name: string;
   heading: string;
+  /** KZ-21: on a phone, in its place: the line the phone apps open with. */
+  phoneHeading?: string;
   sub: string;
   switchPrompt: string;
   switchLabel: string;
@@ -33,7 +36,16 @@ export function AuthShell({
           <span className="capitalize">{name}</span>
         </Link>
         <main className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-12">
-          <h1 className="text-[38px] font-bold leading-[1.05] tracking-[-0.025em] sm:text-[44px]">{heading}</h1>
+          <h1 className="text-[38px] font-bold leading-[1.05] tracking-[-0.025em] sm:text-[44px]">
+            {phoneHeading ? (
+              <>
+                <span className="whitespace-pre-line md:hidden">{phoneHeading}</span>
+                <span className="max-md:hidden">{heading}</span>
+              </>
+            ) : (
+              heading
+            )}
+          </h1>
           <p className="mb-7 mt-2.5 text-[17px] leading-normal text-muted-foreground">{sub}</p>
           <div className="ink-auth-form">{children}</div>
         </main>

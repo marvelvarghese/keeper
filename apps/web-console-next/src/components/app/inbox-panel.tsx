@@ -34,13 +34,27 @@ function line(item: PublicInboxItem, who: string): string {
   return `${who} replied in ${page}`;
 }
 
+/** The same words on a phone, where who and what stand out (KZ-21). */
+function says(item: PublicInboxItem, who: string): React.ReactNode {
+  const page = item.pageTitle || "Untitled";
+  const words = line(item, who);
+  const from = words.startsWith(who) ? who : "";
+  return (
+    <>
+      {from ? <b>{from}</b> : null}
+      {words.slice(from.length, words.length - page.length)}
+      <b>{page}</b>
+    </>
+  );
+}
+
 /**
  * Keeper's inbox (KC-9, design §7): a panel beside the sidebar, full screen on
  * a phone. One line per item, unread in full text colour; choosing one opens
  * the page at the block (its thread, for a comment) and marks it read.
  */
 export function InboxPanel({ onClose }: { onClose: () => void }) {
-  const { workspace } = useFrame();
+  const { workspace, openMenu } = useFrame();
   const { client } = useSession();
   const qc = useQueryClient();
   const router = useRouter();
@@ -86,7 +100,11 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
             <ScreenOver
               title="Inbox"
               backRef={closeRef}
-              onBack={onClose}
+              menu={openMenu !== undefined}
+              onBack={() => {
+                onClose();
+                openMenu?.();
+              }}
               tools={
                 tab === "unread" && items.length > 0 ? (
                   <button type="button" aria-label="Mark all read" className="head-button" onClick={readAll}>
@@ -114,12 +132,12 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
                       <button type="button" onClick={() => void open(item)}>
                         <Letter name={who} size={38} />
                         <span className="inbox-words">
-                          <span className={item.readAt ? undefined : "font-semibold"}>{line(item, who)}</span>
+                          <span>{says(item, who)}</span>
                           {item.snippet ? <i>{item.snippet}</i> : null}
                         </span>
                         <small>
+                          {formatAgo(item.createdAt).replace(" ago", "")}
                           {!item.readAt ? <em aria-label="Unread" /> : null}
-                          {formatAgo(item.createdAt)}
                         </small>
                       </button>
                       {tab !== "archived" ? (

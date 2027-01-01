@@ -65,7 +65,7 @@ export function SettingsDialog({
   // Keep showing the last section while the dialog animates shut.
   const lastSection = React.useRef<SettingsSection>("account");
   if (section) lastSection.current = section;
-  const { workspace } = useFrame();
+  const { workspace, openMenu } = useFrame();
   // KZ-21: a phone has the sections as a list, and each as a screen of its own
   // with a way back. A link to one opens that one.
   const phone = usePhone();
@@ -91,7 +91,16 @@ export function SettingsDialog({
       >
         <DialogTitle className="sr-only">Settings</DialogTitle>
         {phone ? (
-          <ScreenOver title={title} named={!listed} onBack={() => (listed ? onClose() : setListed(true))}>
+          <ScreenOver
+            title={title}
+            named={!listed}
+            menu={listed && openMenu !== undefined}
+            onBack={() => {
+              if (!listed) return setListed(true);
+              onClose();
+              openMenu?.();
+            }}
+          >
             {listed ? (
               <SettingsList sections={sections} workspaceName={workspace.name} onChoose={(id) => { onSectionChange(id); setListed(false); }} />
             ) : (

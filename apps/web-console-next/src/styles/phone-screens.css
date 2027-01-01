@@ -1029,6 +1029,9 @@
     flex: 1;
     overflow-wrap: anywhere;
   }
+  .inbox-words b {
+    font-weight: 600;
+  }
   .inbox-words > i {
     display: -webkit-box;
     overflow: hidden;
@@ -1389,7 +1392,7 @@
     font-size: 15px;
     line-height: 1.4;
   }
-  .pop-sheet :is(button, a).h-8 {
+  .pop-sheet :is(button, a):is(.h-7, .h-8, .h-9) {
     height: 44px;
     border-radius: 22px;
     padding-inline: 14px;
@@ -1397,7 +1400,7 @@
     font-size: 15px;
     font-weight: 600;
   }
-  html[data-android] .pop-sheet :is(button, a).h-8 {
+  html[data-android] .pop-sheet :is(button, a):is(.h-7, .h-8, .h-9) {
     border-radius: 14px;
   }
   .pop-field.pop-field {
@@ -1513,6 +1516,10 @@
   .db-views > button[aria-selected="true"] {
     background: rgb(var(--primary));
     color: rgb(var(--primary-foreground));
+  }
+  .db-views > [role="tab"] > svg,
+  .db-table [role="columnheader"] svg:first-child {
+    display: none;
   }
   .db-views > button:not([role="tab"]) {
     width: 40px;
@@ -1636,6 +1643,7 @@
     display: none;
   }
   .db-card-values > [data-tag] {
+    order: -1;
     border-radius: 8px;
     padding: 3px 9px;
     background: var(--selected);

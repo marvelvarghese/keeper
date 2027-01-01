@@ -54,7 +54,8 @@ export function SearchDialog({
   // The first row is the chosen one until somebody moves: results come in two
   // answers, and the better ones come last, above the others.
   const moved = React.useRef(false);
-  const first = commands[0] ? `command:${commands[0].id}` : (results[0]?.id ?? (question ? ASK : ""));
+  const command = commands[0] ? `command:${commands[0].id}` : undefined;
+  const first = (phone ? (results[0]?.id ?? command) : (command ?? results[0]?.id)) ?? (question ? ASK : "");
   React.useEffect(() => {
     moved.current = false;
   }, [query, kind, open]);
@@ -69,6 +70,23 @@ export function SearchDialog({
       setKind("all");
     }
   }, [open]);
+
+  // First on a wide screen; on a phone after what was found, as the design has it.
+  const doing = commands.map((c) => (
+              <CommandItem
+                key={c.id}
+                data-command=""
+                value={`command:${c.id}`}
+                onSelect={() => {
+                  onOpenChange(false);
+                  if (c.id === "new-meeting") void createMeeting();
+                  else if (c.id === "new-note") openCapture();
+                }}
+              >
+                {c.id === "new-note" ? <SquarePen aria-hidden /> : <AudioLines aria-hidden />}
+                <span className="truncate">{c.label}</span>
+              </CommandItem>
+            ));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -137,21 +155,7 @@ export function SearchDialog({
           <div className="search-body find-body">
           <CommandList className="max-md:max-h-none max-md:flex-1 max-md:overscroll-contain max-md:pb-[calc(env(safe-area-inset-bottom)+8px)]">
             {searching || commands.length > 0 ? null : <CommandEmpty>No results</CommandEmpty>}
-            {commands.map((c) => (
-              <CommandItem
-                key={c.id}
-                data-command=""
-                value={`command:${c.id}`}
-                onSelect={() => {
-                  onOpenChange(false);
-                  if (c.id === "new-meeting") void createMeeting();
-                  else if (c.id === "new-note") openCapture();
-                }}
-              >
-                {c.id === "new-note" ? <SquarePen aria-hidden /> : <AudioLines aria-hidden />}
-                <span className="truncate">{c.label}</span>
-              </CommandItem>
-            ))}
+            {phone ? null : doing}
             {phone && !query.trim() && results.length > 0 ? <p className="phone-group">Recent</p> : null}
             {results.map((r) => (
               <CommandItem
@@ -182,6 +186,8 @@ export function SearchDialog({
                 )}
               </CommandItem>
             ))}
+            {phone && commands.length > 0 ? <p className="phone-group">Do something</p> : null}
+            {phone ? doing : null}
             {question ? (
               <CommandItem
                 value={ASK}

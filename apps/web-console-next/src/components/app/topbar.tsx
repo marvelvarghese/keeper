@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ArrowLeft, ChevronLeft, Menu } from "lucide-react";
+import { MenuGlyph } from "@/components/phone/menu-glyph";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { useShortcutHint } from "@/lib/use-shortcut-hint";
@@ -76,9 +77,7 @@ export function Topbar({
           className={cn("app-sidebar-open head-button h-10 w-10 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected md:ml-0 md:h-7 md:w-7 md:touch:h-9 md:touch:w-9", onBack && "max-md:hidden")}
         >
           <Menu className="hidden h-[18px] w-[18px] md:block" aria-hidden />
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" className="h-[22px] w-[22px] md:hidden" aria-hidden>
-            <path d="M4 8.5h16M4 15.5h10" />
-          </svg>
+          <MenuGlyph className="h-[22px] w-[22px] md:hidden" />
         </button>
       </Tooltip>
       <div ref={titleSlotRef} data-tauri-drag-region className="app-topbar-path flex min-w-0 flex-1 items-center truncate px-1 text-sm">

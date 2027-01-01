@@ -73,15 +73,15 @@ for (const [theme, C] of [["light", LIGHT], ["dark", DARK]] as const)
 test("Settings is a list, each part a screen with a way back", async ({ page }) => {
   await open(page, "/home?settings=account");
   const over = page.locator(".screen-over");
-  await expect(over.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(over.locator(".phone-title")).toHaveText("Settings");
   expect(await look(over.locator(".phone-title"))).toMatchObject({ font: "Familjen Grotesk Variable", size: 34, left: 20 });
   await picture(page, "settings");
   await over.getByRole("button", { name: /^My account/ }).click();
-  await expect(over.getByRole("heading", { name: "My account" })).toBeVisible();
+  await expect(over.locator(".phone-title")).toHaveText("My account");
   await picture(page, "settings-account");
   await fits(page);
   await over.getByRole("button", { name: "Back" }).click();
-  await over.getByRole("button", { name: "Close settings" }).click();
+  await over.getByRole("button", { name: "Open sidebar" }).click();
   await expect(over).toHaveCount(0);
 });
 
@@ -186,7 +186,7 @@ for (const theme of ["light", "dark"] as const)
     await withFakeApi(page);
     await page.addInitScript(() => localStorage.removeItem("keeper.next.token"));
     await page.goto("/login");
-    const title = page.getByRole("heading", { name: "Welcome back" });
+    const title = page.getByRole("heading", { name: /Write it down/ });
     await expect(title).toBeVisible();
     expect(await look(title)).toMatchObject({ font: "Familjen Grotesk Variable", size: 40, left: 0 });
     await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible();

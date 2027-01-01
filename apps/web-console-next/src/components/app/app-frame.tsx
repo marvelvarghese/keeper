@@ -342,12 +342,13 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             openComposer,
             openChat,
             openSettings,
+            openMenu: openSidebar,
             topbar: { title: titleSlot, actions: actionsSlot },
             guest: guestPages ? { pages: guestPages } : null,
             guestWorkspaces: guestList,
           }
         : null,
-    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openComposer, openChat, openSettings, titleSlot, actionsSlot, guestPages, guestList],
+    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openComposer, openChat, openSettings, openSidebar, titleSlot, actionsSlot, guestPages, guestList],
   );
   const isGuest = frame?.guest != null;
   const cards = React.useRef<HTMLDivElement>(null);

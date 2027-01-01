@@ -80,7 +80,8 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
   const canAsk = online && !off;
 
   const focusIn = () => {
-    input.current?.focus();
+    // A phone's keyboard waits for a tap: what there is to ask is under it.
+    if (!window.matchMedia(PHONE).matches) input.current?.focus();
     if (document.activeElement !== input.current) panel.current?.focus();
   };
 
