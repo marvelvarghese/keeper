@@ -11,6 +11,8 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import type { PublicDatabase, PublicRow, PublicView } from "@saas/contracts/databases";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { usePhone } from "@/components/phone/use-phone";
+import { PhoneMonth } from "./phone-month";
 import { cn } from "@/lib/cn";
 import { pagePath } from "@/lib/routes";
 import { isoDay } from "@/lib/database-values";
@@ -73,6 +75,7 @@ export function CalendarView({ orgId, slug, database, view, editable, actions, o
   const weeks = React.useMemo(() => (property ? weekSegments(grid, rows, property.id) : []), [grid, rows, property]);
   const [drag, setDrag] = React.useState<string | null>(null);
   const [overDay, setOverDay] = React.useState<string | null>(null);
+  const phone = usePhone();
 
   if (!property) {
     return <p className="border-t border-border py-6 text-sm text-faint">A calendar shows rows by a date property. Add one from a table view.</p>;
@@ -103,8 +106,8 @@ export function CalendarView({ orgId, slug, database, view, editable, actions, o
     );
 
   return (
-    <div className="border-t border-border pt-2">
-      <div className="mb-2 flex items-center gap-1">
+    <div className="border-t border-border pt-2 max-md:border-0">
+      <div className="db-month-head mb-2 flex items-center gap-1">
         <h3 className="mr-2 text-sm font-medium">{monthTitle(at.year, at.month)}</h3>
         <button
           type="button"
@@ -140,7 +143,7 @@ export function CalendarView({ orgId, slug, database, view, editable, actions, o
                 No date · {noDateCount}
               </button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="max-h-80 w-64 overflow-y-auto p-1">
+            <PopoverContent sheet align="end" className="max-h-80 w-64 overflow-y-auto p-1">
               <ul>
                 {noDateRows.map((row) => (
                   <li
@@ -163,6 +166,16 @@ export function CalendarView({ orgId, slug, database, view, editable, actions, o
           </Popover>
         ) : null}
       </div>
+      {phone ? (
+        <PhoneMonth
+          weeks={grid}
+          month={at.month}
+          today={today}
+          dayOf={(day) => ({ date: parseDay(day).getDate(), month: parseDay(day).getMonth() })}
+          rowsOf={(day) => grid.flatMap((week, w) => (week.includes(day) ? (weeks[w] ?? []).filter((s) => week.indexOf(day) >= s.col && week.indexOf(day) < s.col + s.span).map((s) => s.row) : []))}
+          drawRow={open}
+        />
+      ) : (
       <div className="overflow-x-auto">
         <div className="min-w-[560px]">
           <div className="grid grid-cols-7 text-xs text-faint">
@@ -267,6 +280,7 @@ export function CalendarView({ orgId, slug, database, view, editable, actions, o
           </div>
         </div>
       </div>
+      )}
       {month.isLoading ? <p className="py-2 text-sm text-faint">Loading…</p> : null}
     </div>
   );

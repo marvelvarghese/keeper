@@ -42,7 +42,7 @@ const DOT: Record<SelectOption["color"], string> = {
 
 export function OptionChip({ option }: { option: SelectOption }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-[4px] bg-selected px-1.5 py-px text-[13px] leading-5">
+    <span data-group={option.group} className="db-chip inline-flex max-w-full items-center gap-1.5 rounded-[4px] bg-selected px-1.5 py-px text-[13px] leading-5">
       <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: DOT[option.color] }} />
       <span className="truncate">{option.name}</span>
     </span>

@@ -27,8 +27,8 @@ export function AuthShell({
 }) {
   return (
     <div className="flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-wrap bg-background text-foreground">
-      <div className="flex min-w-0 flex-[1_1_420px] flex-col px-6 pb-12 pt-8 sm:px-8 sm:pt-10">
-        <Link href="/" aria-label={`${name} home`} className="flex items-center gap-2.5 self-start text-xl font-bold">
+      <div className="auth-page flex min-w-0 flex-[1_1_420px] flex-col px-6 pb-12 pt-8 sm:px-8 sm:pt-10">
+        <Link href="/" aria-label={`${name} home`} className="auth-mark flex items-center gap-2.5 self-start text-xl font-bold">
           <KeeperMark size={30} />
           <span className="capitalize">{name}</span>
         </Link>

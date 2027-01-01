@@ -3,7 +3,12 @@
 // KD-5/KD-6: a database page's body — the view bar, then the view.
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
+import { ListFilter } from "lucide-react";
+import { useFrame } from "@/components/app/frame-context";
+import { usePhone } from "@/components/phone/use-phone";
+import { onPageCall } from "@/lib/phone/page-call";
 import { useBeside, useCardPlace } from "@/components/app/beside";
 import { sayRowOrder } from "@/lib/row-order";
 import { useMembers } from "@/lib/use-members";
@@ -82,11 +87,39 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
     if (/^pg_[0-9a-f]{32}$/.test(peek)) openPage(peek);
   }, [peek, inline, inSecondCard, openPage]);
 
+  // KZ-21: a phone's header has one button for the order and the filters, and
+  // its foot the one for a new row.
+  const phone = usePhone();
+  const { topbar } = useFrame();
+  const [toolsShown, setToolsShown] = React.useState(false);
+  const alone = phone && !inline && !inSecondCard;
+  const canAdd = alone && editable && view !== undefined && view.type !== "form" && view.type !== "chart";
+  const addRow = React.useRef(() => {});
+  addRow.current = () => actions.addRow.mutate({});
+  React.useEffect(() => {
+    if (!alone) return;
+    const root = document.documentElement;
+    root.dataset.database = canAdd ? "add" : "";
+    const off = onPageCall("row", () => addRow.current());
+    return () => {
+      delete root.dataset.database;
+      off();
+    };
+  }, [alone, canAdd]);
+
   if (db.isError) return <p className="text-sm text-faint">Couldn&apos;t load this database.</p>;
   if (!database || !view) return <p className="text-sm text-faint">Loading…</p>;
 
   return (
     <CellContext.Provider value={cellContext}>
+    {alone && topbar.actions
+      ? <>{createPortal(
+          <button type="button" aria-label="Filter and sort" aria-expanded={toolsShown} onClick={() => setToolsShown((on) => !on)} className="db-tools-button">
+            <ListFilter className="h-[22px] w-[22px]" aria-hidden />
+          </button>,
+          topbar.actions,
+        )}</>
+      : null}
     <section aria-label="Database" className={inline ? "mb-2" : "mb-8"}>
       <ViewBar
         orgId={orgId}
@@ -98,6 +131,7 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
         people={people}
         members={members}
         actions={actions}
+        toolsShown={inline || toolsShown}
       />
       {view.type === "form" ? (
         <FormBuilder orgId={orgId} database={database} view={view} editable={editable} actions={actions} members={members} />

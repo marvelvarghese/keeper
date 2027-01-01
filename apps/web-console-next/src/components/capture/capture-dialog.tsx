@@ -3,12 +3,14 @@
 import * as React from "react";
 import { useFrame } from "@/components/app/frame-context";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
+import { usePhone } from "@/components/phone/use-phone";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import { writeCaptureAuto } from "@/lib/local-state";
 import { pageTitle } from "@/lib/page-tree";
+import { PhoneComposer } from "./phone-composer";
 import { useComposer, type ComposerChoice, type ComposerDraft } from "./use-composer";
 
 /** `“a”`, `“a” and “b”`, `“a”, “b” and “c”`. */
@@ -25,18 +27,20 @@ function quoted(words: readonly string[]): string {
  * the member picks. The page is always shown before the note is saved.
  *
  * Opens from a phone's foot and quick find, and from the box on a wide screen
- * (KL-3) for a page the member picks. Cmd/Ctrl+Enter saves. On a phone it is
- * also where a question is written (KZ-2): Write or Ask, over the same words.
+ * (KL-3) for a page the member picks. Cmd/Ctrl+Enter saves. A phone has a card
+ * over its keyboard (phone-composer.tsx), where a question is written too (KZ-2).
  */
 export function CaptureDialog({ open, draft = null, onOpenChange }: { open: boolean; draft?: ComposerDraft | null; onOpenChange: (open: boolean) => void }) {
   const { workspace } = useFrame();
   const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
   const field = React.useRef<HTMLTextAreaElement>(null);
+  const phone = usePhone();
+  const composer = useComposer({ open, draft, onDone: () => onOpenChange(false) });
   const {
-    text, setText, empty, ask, setAsk, canAsk, parts,
+    text, setText, empty, ask, parts,
     dest, setChoice, suggestion, other, otherId, setOtherId, filter, setFilter, shown, pages, library,
     auto, setAuto, busy, error, saveLabel, canSave, save, canSend, send,
-  } = useComposer({ open, draft, onDone: () => onOpenChange(false) });
+  } = composer;
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -67,6 +71,24 @@ export function CaptureDialog({ open, draft = null, onOpenChange }: { open: bool
     </label>
   );
 
+  if (phone)
+    return (
+      <Dialog open={open} onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}>
+        <DialogContent
+          hideClose
+          sheet={false}
+          aria-describedby={undefined}
+          className="compose"
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            field.current?.focus();
+          }}
+        >
+          <PhoneComposer composer={composer} field={field} onKeyDown={onKeyDown} />
+        </DialogContent>
+      </Dialog>
+    );
+
   return (
     <Dialog open={open} onOpenChange={(next) => (busy ? undefined : onOpenChange(next))}>
       <DialogContent
@@ -77,54 +99,15 @@ export function CaptureDialog({ open, draft = null, onOpenChange }: { open: bool
           e.preventDefault();
           field.current?.focus();
         }}
-        className={cn(
-          "ink top-16 block max-w-[720px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
-          // A phone: the whole screen, the note at the top, Save within reach.
-          "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
-        )}
+        className="ink top-16 block max-w-[720px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in"
       >
-        {/* KP-19: on a phone the canvas's header — Cancel, New note centred, Record. */}
-        <div className="flex items-center gap-1 pl-[26px] pr-3.5 pt-2.5 max-md:gap-2 max-md:pl-2 max-md:pr-3 max-md:pt-2">
-          <DialogClose asChild>
-            <Button variant="quiet" size={null} className="hidden h-11 px-3 text-base font-semibold text-[#474560] dark:text-muted-foreground max-md:inline-flex" disabled={busy}>
-              Cancel
-            </Button>
-          </DialogClose>
-          <DialogTitle
-            className={cn(
-              "mr-auto text-[15px] font-semibold text-muted-foreground",
-              canAsk ? "max-md:sr-only" : "max-md:mr-0 max-md:flex-1 max-md:text-center max-md:text-base max-md:font-bold max-md:text-foreground",
-            )}
-          >
-            New note
-          </DialogTitle>
-          {canAsk ? (
-            <div role="radiogroup" aria-label="Write or ask" className="mx-auto flex gap-0.5 rounded-full bg-selected p-1 md:hidden">
-              {[false, true].map((on) => (
-                <button
-                  key={String(on)}
-                  type="button"
-                  role="radio"
-                  aria-checked={ask === on}
-                  onClick={() => {
-                    setAsk(on);
-                    field.current?.focus();
-                  }}
-                  className={cn(
-                    "h-9 rounded-full px-4 text-[15px] font-semibold",
-                    ask === on ? "bg-background text-foreground shadow-[0_1px_2px_rgba(28,27,46,0.18)]" : "text-muted-foreground",
-                  )}
-                >
-                  {on ? "Ask" : "Write"}
-                </button>
-              ))}
-            </div>
-          ) : null}
+        <div className="flex items-center gap-1 pl-[26px] pr-3.5 pt-2.5">
+          <DialogTitle className="mr-auto text-[15px] font-semibold text-muted-foreground">New note</DialogTitle>
           <Button
             variant="quiet"
             size={null}
             aria-label="Record a meeting instead"
-            className="h-11 px-2 font-semibold max-md:px-3 max-md:text-base max-md:text-[#474560] dark:max-md:text-muted-foreground"
+            className="h-11 px-2 font-semibold"
             disabled={busy}
             onClick={() => {
               onOpenChange(false);
@@ -132,11 +115,10 @@ export function CaptureDialog({ open, draft = null, onOpenChange }: { open: bool
             }}
           >
             <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
-            <span className="max-md:hidden">Record a meeting instead</span>
-            <span className="md:hidden">Record</span>
+            Record a meeting instead
           </Button>
           <DialogClose asChild>
-            <Button variant="quiet" className="h-11 px-2.5 font-semibold max-md:hidden" disabled={busy}>
+            <Button variant="quiet" className="h-11 px-2.5 font-semibold" disabled={busy}>
               Close
             </Button>
           </DialogClose>
@@ -149,7 +131,7 @@ export function CaptureDialog({ open, draft = null, onOpenChange }: { open: bool
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={ask ? "Ask anything you have written down." : "Write anything: a thought, a link, something to do."}
-          className="block h-[190px] w-full resize-none bg-transparent px-[26px] pb-[18px] pt-1.5 text-[21px] leading-normal text-foreground outline-none placeholder:text-faint max-md:min-h-0 max-md:flex-1"
+          className="block h-[190px] w-full resize-none bg-transparent px-[26px] pb-[18px] pt-1.5 text-[21px] leading-normal text-foreground outline-none placeholder:text-faint"
         />
 
         <fieldset hidden={ask} className="border-t px-3 pb-2.5 pt-4">
@@ -224,7 +206,7 @@ export function CaptureDialog({ open, draft = null, onOpenChange }: { open: bool
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t pb-3.5 pl-[26px] pr-3.5 pt-3 max-md:pb-[calc(env(safe-area-inset-bottom)+14px)]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t pb-3.5 pl-[26px] pr-3.5 pt-3">
           <label className={cn("flex min-w-0 flex-1 basis-[260px] items-center gap-3 text-[15px]", ask && "hidden")}>
             <input
               type="checkbox"
@@ -244,7 +226,7 @@ export function CaptureDialog({ open, draft = null, onOpenChange }: { open: bool
           </label>
           <Button
             size={null}
-            className="ml-auto h-12 rounded-full px-[22px] text-[15px] font-bold max-md:h-[52px] max-md:w-full max-md:text-base"
+            className="ml-auto h-12 rounded-full px-[22px] text-[15px] font-bold"
             onClick={() => (ask ? send() : void save())}
             disabled={ask ? !canSend : !canSave}
             loading={busy}

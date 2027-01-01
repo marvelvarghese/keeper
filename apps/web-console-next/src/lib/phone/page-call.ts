@@ -4,7 +4,7 @@
  * screen and what it opens in another; an event of the window takes the word
  * across at once, while the tap still lets the keyboard come.
  */
-export type PageCall = "write" | "cover" | "meeting";
+export type PageCall = "write" | "cover" | "meeting" | "row";
 
 const EVENT = "keeper:page-call";
 

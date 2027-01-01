@@ -61,6 +61,12 @@ export function Foot({ away, pushed, onPlace }: { away: boolean; pushed: boolean
         ) : null}
         {kind === "page" ? (
           <>
+            {/* A database's own, in place of the two after it (styles/phone-screens.css). */}
+            <span className="foot-row-new ml-auto">
+              <Wide label="New row" onClick={() => callPage("row")}>
+                <Plus className="h-[21px] w-[21px]" aria-hidden />
+              </Wide>
+            </span>
             {canAsk ? <AskHere icon={pushed ? <MessageCircle className="h-5 w-5 shrink-0" aria-hidden /> : null} onClick={() => openChat()} /> : <span className="flex-1" />}
             <Round label="Write on this page" quiet onClick={() => callPage("write")}>
               <Pencil className="h-[22px] w-[22px]" aria-hidden />

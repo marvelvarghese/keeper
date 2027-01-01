@@ -1429,7 +1429,7 @@ function SpeakerName({
           {label}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[260px] p-3">
+      <PopoverContent sheet align="start" className="w-[260px] p-3">
         <form
           onSubmit={(e) => {
             e.preventDefault();

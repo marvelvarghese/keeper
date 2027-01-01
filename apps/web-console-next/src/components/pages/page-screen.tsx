@@ -478,7 +478,7 @@ function LoadedPage({
               onEnter={() => editorRef.current?.focusStart()}
               subline={meeting ? meetingLine(meeting, new Date(), user?.email, !phone) : null}
               who={meeting && phone ? meetingPeople(meeting, user?.email) : []}
-              section={page.kind === "row" ? null : breadcrumb.length > 0 ? pageTitle(breadcrumb[breadcrumb.length - 1]!) : ""}
+              section={page.kind !== "page" ? null : breadcrumb.length > 0 ? pageTitle(breadcrumb[breadcrumb.length - 1]!) : ""}
             />
             {!meeting && page.kind !== "row" ? <Backlinks orgId={workspace.id} slug={workspace.slug} pageId={page.id} /> : null}
             {status === "too-large" ? (
@@ -754,7 +754,7 @@ function PageHeader({ page, editable, onEnter, subline = null, who = [], section
 
   return (
     <div className="group/header">
-      {page.icon || (phone && !subline) ? (
+      {page.icon || (phone && !subline && page.kind !== "database") ? (
         <IconPicker icon={page.icon} onPick={pickIcon} open={pickerOpen} onOpenChange={(o) => editable && setPickerOpen(o)}>
           <button
             type="button"

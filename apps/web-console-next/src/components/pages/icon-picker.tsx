@@ -24,7 +24,7 @@ export function IconPicker({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align="start" className="w-[min(360px,calc(100vw-16px))] p-2" aria-label="Page icon">
+      <PopoverContent sheet align="start" className="w-[min(360px,calc(100vw-16px))] p-2" aria-label="Page icon">
         <div className="mb-1 flex h-7 items-center justify-between px-1">
           <span className="text-xs font-medium text-muted-foreground">Icon</span>
           {icon ? (

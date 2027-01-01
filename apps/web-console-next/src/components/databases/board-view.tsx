@@ -11,7 +11,7 @@ import { Plus } from "lucide-react";
 import type { PublicDatabase, PublicRow, PublicView } from "@saas/contracts/databases";
 import { cn } from "@/lib/cn";
 import { pagePath } from "@/lib/routes";
-import { formatValue } from "@/lib/database-values";
+import { formatValue, hasOptions } from "@/lib/database-values";
 import {
   NO_VALUE,
   boardColumns,
@@ -91,7 +91,7 @@ export function BoardView(props: BoardViewProps) {
   };
 
   return (
-    <div className="-mx-1 overflow-x-auto border-t border-border pb-2 pt-2">
+    <div className="db-board -mx-1 overflow-x-auto border-t border-border pb-2 pt-2">
       <div className="flex min-h-[200px] items-start gap-3 px-1">
         {columns.map((column) => (
           <section
@@ -116,7 +116,7 @@ export function BoardView(props: BoardViewProps) {
               drop(column.id, indexAt(e.currentTarget, e.clientY));
             }}
           >
-            <header className="flex h-8 items-center gap-2 px-1 text-sm">
+            <header className="db-column-head flex h-8 items-center gap-2 px-1 text-sm">
               {column.option ? <OptionChip option={column.option} /> : <span className="text-muted-foreground">No value</span>}
               <span className="text-xs text-faint">{column.rows.length}</span>
             </header>
@@ -150,7 +150,7 @@ export function BoardView(props: BoardViewProps) {
                 onClick={() =>
                   actions.addRow.mutate(column.id === NO_VALUE ? {} : { values: { [group.id]: column.id } })
                 }
-                className="mt-1 flex h-8 items-center gap-1.5 rounded-sm px-1.5 text-sm text-muted-foreground hover:bg-hover hover:text-foreground"
+                className="db-add mt-1 flex h-8 items-center gap-1.5 rounded-sm px-1.5 text-sm text-muted-foreground hover:bg-hover hover:text-foreground"
               >
                 <Plus className="h-4 w-4" aria-hidden />
                 New
@@ -184,15 +184,15 @@ function Card({
         {row.icon ? <span aria-hidden className="mr-1">{row.icon}</span> : null}
         {row.title || "Untitled"}
       </span>
-      {shown.map((p) => (
-        <span key={p.id} className="mt-0.5 block truncate text-xs text-muted-foreground">
+      {shown.length > 0 ? <span className="db-card-values">{shown.map((p) => (
+        <span key={p.id} data-tag={hasOptions(p.type) ? "" : undefined} className="mt-0.5 block truncate text-xs text-muted-foreground">
           {row.github?.[p.id] ? <GithubChip link={row.github[p.id]!} /> : formatValue(p, row.values[p.id], people)}
         </span>
-      ))}
+      ))}</span> : null}
     </>
   );
   const className =
-    "block w-full rounded-md border border-border bg-background px-2.5 py-2 text-left text-sm shadow-[0_1px_0_rgba(28,27,46,0.04)] hover:bg-hover";
+    "db-card block w-full rounded-md border border-border bg-background px-2.5 py-2 text-left text-sm shadow-[0_1px_0_rgba(28,27,46,0.04)] hover:bg-hover";
   if (onOpenRow) {
     return (
       <button type="button" className={className} onClick={() => onOpenRow(row.id)}>

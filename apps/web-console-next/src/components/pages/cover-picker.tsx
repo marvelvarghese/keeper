@@ -62,6 +62,7 @@ export function CoverPicker({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
+        sheet
         align={align}
         className="w-[min(340px,calc(100vw-16px))] p-2.5"
         aria-label="Page cover"

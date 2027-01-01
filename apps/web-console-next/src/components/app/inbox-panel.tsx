@@ -4,7 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, Bot, FileText, X } from "lucide-react";
+import { Archive, Bot, CheckCheck, FileText, X } from "lucide-react";
 import type { PublicInboxItem } from "@saas/contracts/pages";
 import { cn } from "@/lib/cn";
 import { formatAgo } from "@/lib/relative-time";
@@ -12,6 +12,9 @@ import { pagePath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { blockHash, useInbox } from "@/lib/use-inbox";
 import { useMembers } from "@/lib/use-members";
+import { Letter } from "@/components/phone/letter";
+import { ScreenOver } from "@/components/phone/screen-over";
+import { usePhone } from "@/components/phone/use-phone";
 import { useFrame } from "./frame-context";
 
 const TABS = [
@@ -71,6 +74,70 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   const items = inbox.data?.items ?? [];
+  const phone = usePhone();
+  const nothing = tab === "unread" ? "You're all caught up." : tab === "archived" ? "Nothing archived." : "Nothing here yet.";
+  const archive = (item: PublicInboxItem) => void client.pages.updateInboxItem(workspace.id, item.id, { archived: true }).then(refresh);
+  const readAll = () => void client.pages.readAllInbox(workspace.id).then(refresh);
+  if (phone) {
+    return (
+      <>
+        {createPortal(
+          <div role="dialog" aria-label="Inbox" className="screen-over">
+            <ScreenOver
+              title="Inbox"
+              backRef={closeRef}
+              onBack={onClose}
+              tools={
+                tab === "unread" && items.length > 0 ? (
+                  <button type="button" aria-label="Mark all read" className="head-button" onClick={readAll}>
+                    <CheckCheck aria-hidden />
+                  </button>
+                ) : undefined
+              }
+            >
+              <h2 className="phone-title">Inbox</h2>
+              <div role="tablist" aria-label="Inbox" className="phone-chips">
+                {TABS.map((t) => (
+                  <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {inbox.isPending ? <p className="phone-none">Loading…</p> : null}
+              {inbox.isError ? <p className="phone-none">Couldn&apos;t load the inbox.</p> : null}
+              {inbox.isSuccess && items.length === 0 ? <p className="phone-none">{nothing}</p> : null}
+              <ul>
+                {items.map((item) => {
+                  const who = item.actorType === "agent" ? "An agent" : (names.get(item.actor) ?? "Someone");
+                  return (
+                    <li key={item.id} className="inbox-row">
+                      <button type="button" onClick={() => void open(item)}>
+                        <Letter name={who} size={38} />
+                        <span className="inbox-words">
+                          <span className={item.readAt ? undefined : "font-semibold"}>{line(item, who)}</span>
+                          {item.snippet ? <i>{item.snippet}</i> : null}
+                        </span>
+                        <small>
+                          {!item.readAt ? <em aria-label="Unread" /> : null}
+                          {formatAgo(item.createdAt)}
+                        </small>
+                      </button>
+                      {tab !== "archived" ? (
+                        <button type="button" aria-label="Archive" className="inbox-archive" onClick={() => archive(item)}>
+                          <Archive aria-hidden />
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </ScreenOver>
+          </div>,
+          document.body,
+        )}
+      </>
+    );
+  }
   return (
     <>
       {createPortal(
@@ -79,8 +146,7 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
       aria-label="Inbox"
       className={cn(
         "fixed z-50 flex flex-col border-border bg-popover text-sm shadow-float",
-        "max-md:inset-0 max-md:pt-[env(safe-area-inset-top)]",
-        "md:bottom-2 md:left-[272px] md:top-2 md:w-[380px] md:rounded-[10px] md:border",
+        "bottom-2 left-[272px] top-2 w-[380px] rounded-[10px] border",
       )}
     >
       <div className="flex h-12 shrink-0 items-center justify-between px-3">
@@ -89,7 +155,7 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
           {tab === "unread" && items.length > 0 ? (
             <button
               type="button"
-              onClick={() => void client.pages.readAllInbox(workspace.id).then(refresh)}
+              onClick={readAll}
               className="h-8 rounded-[6px] px-2 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
             >
               Mark all read
@@ -128,7 +194,7 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
         {inbox.isError ? <li className="px-2 py-2 text-faint">Couldn&apos;t load the inbox.</li> : null}
         {inbox.isSuccess && items.length === 0 ? (
           <li className="px-2 py-6 text-center text-faint">
-            {tab === "unread" ? "You're all caught up." : tab === "archived" ? "Nothing archived." : "Nothing here yet."}
+            {nothing}
           </li>
         ) : null}
         {items.map((item) => {
@@ -156,7 +222,7 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   aria-label="Archive"
-                  onClick={() => void client.pages.updateInboxItem(workspace.id, item.id, { archived: true }).then(refresh)}
+                  onClick={() => archive(item)}
                   className="absolute right-2 top-2 hidden h-7 w-7 items-center justify-center rounded-[6px] text-faint hover:bg-selected hover:text-foreground group-hover:inline-flex group-focus-within:inline-flex"
                 >
                   <Archive className="h-3.5 w-3.5" aria-hidden />

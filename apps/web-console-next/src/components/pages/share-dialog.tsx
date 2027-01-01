@@ -78,7 +78,7 @@ export function ShareButton({ page }: { page: PublicPage }) {
           <span className="max-md:sr-only">Share</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(400px,calc(100vw-16px))]" aria-label="Share">
+      <PopoverContent sheet align="end" className="w-[min(400px,calc(100vw-16px))]" aria-label="Share">
         {open ? <ShareDialog page={page} /> : null}
       </PopoverContent>
     </Popover>
@@ -89,7 +89,7 @@ function ShareDialog({ page }: { page: PublicPage }) {
   const [tab, setTab] = React.useState<Tab>("share");
   return (
     <div className="flex flex-col">
-      <div role="tablist" aria-label="Share or publish" className="flex gap-1 border-b px-2 pt-1.5">
+      <div role="tablist" aria-label="Share or publish" className="share-tabs flex gap-1 border-b px-2 pt-1.5">
         {(["share", "publish"] as const).map((t) => (
           <button
             key={t}
@@ -279,7 +279,7 @@ function ShareTab({ page }: { page: PublicPage }) {
               {row.kind === "connection" && rows[i - 1]?.kind !== "connection" ? (
                 <li className="px-1.5 pb-0.5 pt-2 text-xs font-medium text-faint">Connections</li>
               ) : null}
-              <li className="flex min-h-9 items-center gap-2 rounded-sm px-1.5 py-1">
+              <li className="share-row flex min-h-9 items-center gap-2 rounded-sm px-1.5 py-1">
                 {row.kind === "workspace" ? (
                   <WorkspaceSquare name={workspace.name} className="h-6 w-6" />
                 ) : (
