@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Video } from "lucide-react";
+import { ChevronLeft, ChevronRight, Video, X } from "lucide-react";
 import type { CalendarEvent } from "@saas/contracts/calendar";
+import { SidePanel, useBeside, useSidePanel } from "@/components/app/beside";
 import { useFrame } from "@/components/app/frame-context";
+import { usePhone } from "@/components/phone/use-phone";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { attendeeSummary, CALENDAR_NAMES, problemMessage } from "@/lib/calendar";
@@ -53,8 +55,9 @@ function useNow(): Date {
 
 /**
  * Meetings (KG-24): the week from the member's calendar beside the
- * workspace's meetings. A block that has a meeting page opens it; an event
- * without one offers Take notes. Over the week, the recorded meetings still
+ * workspace's meetings. A block that has a meeting page opens it beside the
+ * week (KL-5); an event without one is shown there, with Take notes. A phone
+ * has the chosen one under the week. Over the week, the recorded meetings still
  * waiting for notes; under it, every meeting (KG-32).
  */
 export function MeetingsScreen() {
@@ -82,8 +85,24 @@ export function MeetingsScreen() {
   const todayIndex = isThisWeek ? (now.getDay() + 6) % 7 : -1;
   // KP-18: with nothing chosen, the meeting on now or next today.
   // KP-23: a choice from another week does not leave the column empty.
-  const shownKey = shownSelection(selectedKey, items, todayIndex, now);
+  // KL-5: on a wide screen nothing is chosen by itself: what is chosen is what is beside.
+  const phone = usePhone();
+  const beside = useBeside();
+  const openPageId = beside.shown?.kind === "page" ? beside.shown.at.pageId : null;
+  const shownKey = phone
+    ? shownSelection(selectedKey, items, todayIndex, now)
+    : (items.find((i) => i.meeting && i.meeting.pageId === openPageId)?.key ?? selectedKey);
   const selected = items.find((i) => i.key === shownKey) ?? null;
+  const choose = (key: string) => {
+    const pageId = items.find((i) => i.key === key)?.meeting?.pageId;
+    if (!phone && pageId) {
+      setSelectedKey(null);
+      beside.openPage(pageId);
+    } else setSelectedKey(key);
+  };
+  const event = items.find((i) => i.key === selectedKey && !i.meeting) ?? null;
+  const closeEvent = React.useCallback(() => setSelectedKey(null), []);
+  const eventSlot = useSidePanel(!phone && event !== null, closeEvent);
   // KP-18: blocks that overlap, as drawn, sit side by side.
   // KP-20: at most three lanes; a crowded run folds the rest into "+N more".
   const { lanes, hidden, more } = React.useMemo(() => {
@@ -105,7 +124,14 @@ export function MeetingsScreen() {
 
   return (
     // KG-32: on a phone the chosen meeting stays right under the week, before the list.
-    <div className="flex min-h-full flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr]">
+    <div className="flex min-h-full flex-col">
+    <SidePanel slot={eventSlot}>
+      {event ? (
+        <EventPanel onClose={closeEvent}>
+          <Selected orgId={orgId} item={event} href={null} onTakeNotes={(record) => event.event && void takeNotes(event.event as CalendarEvent, record ? { record } : {})} />
+        </EventPanel>
+      ) : null}
+    </SidePanel>
     <div className="min-w-0 px-6 pb-10 pt-8 md:px-10 md:pt-11">
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="mr-auto min-w-0">
@@ -171,6 +197,11 @@ export function MeetingsScreen() {
               <li key={m.id} className="min-w-0 flex-[1_1_200px]">
                 <Link
                   href={pagePath(workspace.slug, m.pageId)}
+                  onClick={(e) => {
+                    if (phone || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    beside.openPage(m.pageId);
+                  }}
                   className="flex items-center gap-3 rounded-xl bg-background px-3.5 py-2 shadow-[inset_0_0_0_1px_var(--sidebar-edge)] hover:shadow-[inset_0_0_0_1px_var(--input)]"
                 >
                   <span className="min-w-0 flex-1">
@@ -236,7 +267,7 @@ export function MeetingsScreen() {
                     items
                       .filter((item) => item.day === day && !hidden.has(item.key))
                       .map((item) => (
-                        <Block key={item.key} item={item} lane={lanes.get(item.key)} selected={item.key === shownKey} onSelect={() => setSelectedKey(item.key)} />
+                        <Block key={item.key} item={item} lane={lanes.get(item.key)} selected={item.key === shownKey} onSelect={() => choose(item.key)} />
                       ))
                   )}
                   {!loading
@@ -244,7 +275,7 @@ export function MeetingsScreen() {
                         <button
                           key={chip.firstKey}
                           type="button"
-                          onClick={() => setSelectedKey(chip.firstKey)}
+                          onClick={() => choose(chip.firstKey)}
                           aria-label={`${chip.count} more meetings`}
                           className="absolute flex min-h-[38px] items-center justify-center rounded-[9px] bg-secondary text-[13px] font-bold text-foreground hover:bg-[var(--sidebar-hover)]"
                           style={{
@@ -271,8 +302,8 @@ export function MeetingsScreen() {
 
       </div>
     </div>
-        <aside className="mx-6 mb-10 shrink-0 rounded-[18px] border bg-[var(--ink-wash)] px-6 py-6 md:mx-10 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:m-0 lg:rounded-none lg:border-0 lg:border-l lg:px-7 lg:pb-8 lg:pt-[72px]" aria-label="Selected meeting">
-          <div className="lg:sticky lg:top-[72px]">
+        {phone ? (
+        <aside className="mx-6 mb-10 shrink-0 rounded-[18px] border bg-[var(--ink-wash)] px-6 py-6" aria-label="Selected meeting">
           {selected ? (
             <Selected
               orgId={orgId}
@@ -283,9 +314,9 @@ export function MeetingsScreen() {
           ) : (
             <p className="text-[15px] text-muted-foreground">Choose a meeting in the week to see it here.</p>
           )}
-          </div>
         </aside>
-        <div className="min-w-0 px-6 pb-24 md:px-10 lg:col-start-1">
+        ) : null}
+        <div className="min-w-0 px-6 pb-24 md:px-10">
           <AllMeetings />
         </div>
     </div>
@@ -340,6 +371,31 @@ function Block({ item, lane, selected, onSelect }: { item: WeekItem; lane: { col
       <span className="truncate">{item.title}</span>
       <span className="truncate text-xs font-medium opacity-80">{item.status === "needs-notes" ? "Needs notes" : clock(item.start)}</span>
     </button>
+  );
+}
+
+/** An event without a page yet, in the second card (KL-5). */
+function EventPanel({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const closeRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-menu-over]')) return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <aside aria-label="Selected meeting" className="flex flex-col">
+      <div className="flex h-11 shrink-0 items-center justify-end px-3">
+        <button ref={closeRef} type="button" aria-label="Close" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground touch:h-10 touch:w-10">
+          <X className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-8 pt-2">{children}</div>
+    </aside>
   );
 }
 

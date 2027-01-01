@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KL-5
+spec:
+  goal: "The week of meetings has the width of the page, and a meeting opens beside it."
+  affects:
+    - "apps/web-console-next/src/components/meetings/**"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-desktop/**"
+    - "tasks/KL-5.TaskContract.yaml"
+  doneWhen:
+    - "a meeting of the week that has a page opens it in the second card, and the week stays"
+    - "an event without a page is shown in the second card, with Take notes and its own settings"
+    - "a phone has the chosen meeting under the week, as before"
+  gates: []

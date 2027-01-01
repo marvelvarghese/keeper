@@ -1,3 +1,4 @@
+import type { CalendarEvent } from "@saas/contracts/calendar";
 import type { Page, Route } from "@playwright/test";
 import type { PublicDatabase, PublicRow } from "@saas/contracts/databases";
 import type { PublicMeeting, PublicTodo } from "@saas/contracts/meetings";
@@ -105,7 +106,34 @@ export interface Seen {
   body: unknown;
 }
 
-export async function withFakeApi(browserPage: Page): Promise<{ seen: Seen[] }> {
+/** The browsers' clock (playwright.config.ts): India, 5:30 ahead. */
+const AHEAD = 5.5 * 3_600_000;
+/** A time of this week on that clock: `day` 0 is Monday. */
+export const inWeek = (day: number, hour: number): Date => {
+  const there = new Date(Date.now() + AHEAD);
+  return new Date(Date.UTC(there.getUTCFullYear(), there.getUTCMonth(), there.getUTCDate() - ((there.getUTCDay() + 6) % 7) + day, hour) - AHEAD);
+};
+const WEEK_EVENTS = [
+  { id: "ev1", title: "Design review", from: inWeek(1, 10), to: inWeek(1, 11) },
+  { id: "ev2", title: CALL.title, from: inWeek(2, 13), to: inWeek(2, 14) },
+].map(
+  (e): CalendarEvent => ({
+    provider: "google",
+    id: e.id,
+    key: `google:${e.id}`,
+    title: e.title,
+    startsAt: e.from.toISOString(),
+    endsAt: e.to.toISOString(),
+    allDay: false,
+    attendees: [],
+    conferenceUrl: null,
+    location: null,
+    declined: false,
+  }),
+);
+
+/** `calendar`: a connected one, with two events this week; the second has the call's page. */
+export async function withFakeApi(browserPage: Page, { calendar = false }: { calendar?: boolean } = {}): Promise<{ seen: Seen[] }> {
   const seen: Seen[] = [];
   const favorites = new Set([LONG.id]);
   const trashed = new Set<string>();
@@ -189,6 +217,12 @@ export async function withFakeApi(browserPage: Page): Promise<{ seen: Seen[] }> 
         next: null,
         yesterday: [],
       };
+    if (calendar && rest === "/integrations/calendar") return { accounts: [{ provider: "google", status: "active", accountEmail: "ada@example.com", connectedAt: at(99) }], available: ["google"] };
+    if (calendar && rest === "/integrations/calendar/events") return { events: WEEK_EVENTS.filter((e) => e.startsAt >= (q.get("from") ?? "") && e.startsAt < (q.get("to") ?? "9")), problems: [] };
+    if (calendar && rest === "/meetings" && method === "GET" && !q.get("pageId")) {
+      const e = WEEK_EVENTS[1]!;
+      return { meetings: [{ ...MEETING, startedAt: e.startsAt, endedAt: e.endsAt, calendarEvent: { provider: e.provider, eventId: e.id, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, attendees: [] } }], nextCursor: null };
+    }
     if (rest === "/meetings" && method === "GET") {
       if (q.get("pageId")) return { meetings: q.get("pageId") === CALL.id ? [MEETING] : [], nextCursor: null };
       return { meetings: [MEETING], nextCursor: null };
