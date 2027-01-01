@@ -65,3 +65,17 @@ the code departed from `design.md`.
 - **Departures:** Ask opens beside the screen, not as a screen of its own. No
   line for a recording elsewhere: a recording ends when its page is left. Menus,
   tables and dialogs keep 14px; the menu's rows are 15 and a page's words 17.
+
+## KL-4 as built
+
+- **Search** (`components/app/search-dialog.tsx`, `search-preview.tsx`,
+  `lib/search-preview.ts`): from 1024px up, the chosen result's page is beside
+  the results as plain lines, at the block the server named or the line with the
+  most of the words. Cmd or Ctrl+Enter opens it beside. The last row asks the
+  same words; it waits for the first results, so a quick Enter never asks.
+- **All pages:** the server still orders by title and last edit. For any other
+  order, and while words are typed in the filter, the rest of the rows are
+  fetched (at most twenty answers) and ordered on the device. Several pages move
+  into a page found by name; Undo puts each back in the list it came from, at
+  its end.
+- **Ask's sources** name the heading, read from the page's document.

@@ -72,6 +72,43 @@ export function toggleAllShown(selected: ReadonlySet<string>, shownIds: Readonly
   return next;
 }
 
+/** The table's columns (KL-4). The server orders by title and by last edit; the others are ordered here. */
+export type LibraryColumn = "title" | "section" | "owner" | "edited";
+
+export interface LibraryOrder {
+  column: LibraryColumn;
+  dir: "up" | "down";
+}
+
+/** How a column is ordered when it is first chosen: names from A, edits from the newest. */
+export const firstDir = (column: LibraryColumn): LibraryOrder["dir"] => (column === "edited" ? "down" : "up");
+
+/** The order after a press on a column's name: turned round when it is that one already. */
+export function orderAfter(order: LibraryOrder, column: LibraryColumn): LibraryOrder {
+  if (order.column !== column) return { column, dir: firstDir(column) };
+  return { column, dir: order.dir === "up" ? "down" : "up" };
+}
+
+/** Does the server send the rows in this order? Otherwise it takes every row to put them in it. */
+export const isServerOrder = (order: LibraryOrder): boolean => (order.column === "title" || order.column === "edited") && order.dir === firstDir(order.column);
+
+/** The rows in `order`; those that are equal stay as they came. */
+export function orderRows<T extends { title: string; updatedAt: string; root: { id: string; title: string }; id: string; createdBy: string }>(
+  rows: readonly T[],
+  order: LibraryOrder,
+  ownerOf: (row: T) => string,
+): T[] {
+  if (isServerOrder(order)) return [...rows];
+  const word = (row: T): string => {
+    if (order.column === "title") return row.title;
+    if (order.column === "section") return row.root.id === row.id ? "" : row.root.title;
+    return order.column === "owner" ? ownerOf(row) : row.updatedAt;
+  };
+  const by = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+  const sign = order.dir === "up" ? 1 : -1;
+  return [...rows].sort((a, b) => sign * (order.column === "edited" ? word(a).localeCompare(word(b)) : by.compare(word(a), word(b))));
+}
+
 /** "1 page selected", "3 pages selected". */
 export function selectionLabel(count: number): string {
   return `${count} ${count === 1 ? "page" : "pages"} selected`;
