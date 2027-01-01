@@ -13,6 +13,9 @@ struct PlaceScreen: View {
             case .pages: pages
             case .meetings: meetings
             case .inbox: inbox
+            case .settings:
+                title("Settings")
+                SettingsRows(app: app)
             case .ask: EmptyView()
             }
             Color.clear.frame(height: 90).plain()
@@ -121,7 +124,7 @@ struct PlaceScreen: View {
 
 extension View {
     /// A list's row without the list's own margins and lines.
-    fileprivate func plain() -> some View {
+    func plain() -> some View {
         frame(maxWidth: .infinity, alignment: .leading).listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Ink.paper)
     }
 }

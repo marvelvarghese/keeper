@@ -12,7 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class Screen(val title: String, val place: Place?) {
-    Home("Home", Place.Home), Meetings("Meetings", Place.Meetings), Ask("Ask", Place.Ask), Pages("All pages", null), Inbox("Inbox", null)
+    Home("Home", Place.Home), Meetings("Meetings", Place.Meetings), Ask("Ask", Place.Ask), Pages("All pages", null), Inbox("Inbox", null), Settings("Settings", null)
 }
 
 /** A list from the source: the last one stays while a new one is on its way, or when it does not come. */
@@ -46,7 +46,7 @@ class OpenPage(val row: PageRow, val model: EditorModel, val under: OpenPage?)
 /** A line at the foot for a moment, with one thing to press. */
 class Notice(val words: String, val button: String? = null, val act: () -> Unit = {})
 
-class AppModel(val source: Source) : ViewModel() {
+class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewModel() {
     var screen by mutableStateOf(Screen.Home)
         private set
     var page by mutableStateOf<OpenPage?>(null)
@@ -79,6 +79,7 @@ class AppModel(val source: Source) : ViewModel() {
 
     fun refresh() {
         for (shelf in listOf(library, favorites, meetings, inbox, asking.earlier)) viewModelScope.launch { shelf.load() }
+        if (screen == Screen.Settings) for (shelf in listOf(members, habits, trashed)) viewModelScope.launch { shelf.load() }
     }
 
     fun go(to: Screen) {
@@ -95,13 +96,13 @@ class AppModel(val source: Source) : ViewModel() {
             base = Base(source, viewModelScope, row)
             return@attempt
         }
-        page = OpenPage(row, source.open(row), null)
+        page = opened(row)
     }
 
     /** What the inbox tells of is read then; one that was said in a comment shows the comments. */
     fun open(row: InboxRow) = attempt {
         val of = library.rows?.firstOrNull { it.id == row.pageId } ?: PageRow(row.pageId, row.pageTitle, null, row.at)
-        page = OpenPage(of, source.open(of), null)
+        page = opened(of)
         if (row.comment) {
             comments.of(of.id)
             comments.show()
@@ -110,6 +111,13 @@ class AppModel(val source: Source) : ViewModel() {
             source.readInbox(row.id)
             inbox.load()
         }
+    }
+
+    private suspend fun opened(row: PageRow): OpenPage {
+        val model = source.open(row)
+        drafts.removeAll { it.saved != Saved.Saving && it.saved != Saved.Offline }
+        if (model !in drafts) drafts += model
+        return OpenPage(row, model, null)
     }
 
     fun openById(id: String, title: String) = open(library.rows?.firstOrNull { it.id == id } ?: PageRow(id, title, null, java.time.Instant.now()))
@@ -125,7 +133,7 @@ class AppModel(val source: Source) : ViewModel() {
     fun newPage() = attempt {
         val made = source.create("", "")
         library.load()
-        page = OpenPage(made, source.open(made), null)
+        page = opened(made)
     }
 
     /** What was written in the box, as a page of its own. */
@@ -180,6 +188,49 @@ class AppModel(val source: Source) : ViewModel() {
                 return@attempt
             }
             delay(10_000)
+        }
+    }
+
+    val members = Shelf { source.members() }
+    val habits = Shelf { listOf(source.habits()) }
+    val trashed = Shelf { source.trashed() }
+    var changing by mutableStateOf<Changing?>(null)
+
+    fun call(name: String) = attempt {
+        source.rename(name.trim().ifEmpty { null })
+        members.load()
+    }
+
+    /** Shown at once; when the server says no, what it has comes back. */
+    fun keep(now: Habits) = attempt {
+        habits.rows = listOf(now)
+        try {
+            source.keep(now)
+        } finally {
+            habits.load()
+        }
+    }
+
+    fun restore(row: PageRow) = attempt {
+        source.restore(row.id)
+        trashed.load()
+        library.load()
+        notice = Notice("Put back")
+    }
+
+    /** Written here and not yet on the server. */
+    private val drafts = mutableListOf<EditorModel>()
+    val unsaved get() = drafts.any { it.saved == Saved.Saving || it.saved == Saved.Offline }
+
+    fun leave() {
+        if (recording.phase != Recording.Phase.Idle) {
+            notice = Notice("Stop the recording first")
+            return
+        }
+        // Gone from the phone whether or not the server hears of it.
+        viewModelScope.launch {
+            runCatching { source.signOut() }
+            onLeft()
         }
     }
 

@@ -65,7 +65,8 @@ is the page's body only.
 - KZ-14: Comments on both: read, answered, resolved, and opened from the inbox.
 - KZ-15: Share on both: who can open a page, inviting, and publishing.
 - KZ-16: Databases on both: table, board, list and calendar, and a row.
-- Next, not cut yet: settings, the copy on the phone.
+- KZ-17: Settings on both: you, your meetings, the workspace, the trash, sign out.
+- Next, not cut yet: the copy on the phone.
 
 ## Sequencing note
 

@@ -641,3 +641,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   publishing it, in both native apps. Next: databases, settings.
 - 2027-01-01, Claude Code. keeper-phones KZ-16: databases in both native apps,
   as a table, a board, a list and a calendar. Next: settings, the copy.
+- 2027-01-01, Claude Code. keeper-phones KZ-17: settings, the trash and signing
+  out in both native apps. Next: the copy on the phone.

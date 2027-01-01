@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16); the rest is not cut yet | #289, #290, #291, #292, #293, #294, #295 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16), settings (KZ-17); the rest is not cut yet | #289, #290, #291, #292, #293, #294, #295, #296 |
 
 ## KZ-2 as built
 
@@ -239,4 +239,17 @@ the code departed from `design.md`.
   view, files, people, relations, a date's end or time (a new date takes them
   away), renaming a row, a database inside a page, and a row's properties on
   its page.
+- **Not tested:** against a real server.
+
+## KZ-17 as built
+
+- Settings are behind the gear at the foot of the side menu: the person's name,
+  how their own meetings are kept (notes written by themselves, numbers hidden,
+  what the others are told), who is in the workspace, the trash, and Sign out.
+- A switch moves at once, and moves back when the server refuses it.
+- The trash gives a page back. Deleting one for good stays on the website.
+- Sign out waits for a recording, and says so when something written has not
+  reached the server.
+- **Not there:** everything else in the website's dialog, and the app says where
+  it is.
 - **Not tested:** against a real server.

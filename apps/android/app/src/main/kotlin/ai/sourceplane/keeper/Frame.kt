@@ -180,6 +180,7 @@ private fun Menu(app: AppModel, modifier: Modifier, onSearch: () -> Unit, close:
         }
         Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(app.source.account.run { displayName ?: email }.orEmpty(), Modifier.weight(1f), color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(R.drawable.ic_settings, "Settings") { go(Screen.Settings) }
             WideButton("New page", R.drawable.ic_plus) {
                 app.newPage()
                 close()

@@ -242,6 +242,10 @@ private struct Menu: View {
             HStack {
                 Text(app.source.account.displayName ?? app.source.account.email ?? "").foregroundStyle(Ink.quiet).lineLimit(1)
                 Spacer()
+                IconButton(symbol: "gearshape", name: "Settings") {
+                    app.go(.settings)
+                    close()
+                }
                 WideButton(words: "New page", symbol: "plus") {
                     app.newPage()
                     close()

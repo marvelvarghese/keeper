@@ -1,0 +1,18 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-17
+spec:
+  goal: "Both phone apps have the settings a phone needs, give pages back from the trash, and sign out."
+  affects:
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-17.TaskContract.yaml"
+  doneWhen:
+    - "the person's name and how their meetings are kept are changed, and a refused change is taken back"
+    - "the members and their roles are listed"
+    - "a page in the trash is put back, and none is deleted for good"
+    - "signing out says when something written has not reached the server"
+  gates: []

@@ -349,6 +349,46 @@ final class KeeperApi: Source {
         }
     }
 
+    func rename(_ name: String?) async throws {
+        _ = try await call(Nothing.self, "PATCH", "/v1/auth/profile", ["displayName": name as Any? ?? NSNull()] as [String: Any])
+        account.displayName = name
+    }
+
+    func members() async throws -> [Member] {
+        struct All: Decodable {
+            struct Part: Decodable { let role: String, scopeKind: String }
+            struct One: Decodable { let id: String, subjectType: String; let displayName: String?, email: String?, roles: [Part]? }
+            let members: [One]
+        }
+        return try await call(All.self, "GET", "\(org)/members").members.filter { $0.subjectType == "user" }.map { one in
+            let role = one.roles?.first { $0.scopeKind == "organization" }?.role ?? "member"
+            return Member(id: one.id, name: one.displayName ?? one.email ?? "Someone", email: one.email, role: role.prefix(1).uppercased() + role.dropFirst().replacingOccurrences(of: "_", with: " "))
+        }
+    }
+
+    func habits() async throws -> Habits {
+        struct Said: Decodable {
+            struct Prefs: Decodable { let autoEnhance: Bool?, hideNumbers: Bool?, noticeText: String? }
+            let prefs: Prefs
+        }
+        let now = try await call(Said.self, "GET", "\(org)/meeting-prefs").prefs
+        return Habits(writeNotes: now.autoEnhance ?? false, hideNumbers: now.hideNumbers ?? false, notice: now.noticeText)
+    }
+
+    func keep(_ habits: Habits) async throws {
+        _ = try await call(Nothing.self, "PATCH", "\(org)/meeting-prefs", ["autoEnhance": habits.writeNotes, "hideNumbers": habits.hideNumbers, "noticeText": habits.notice as Any? ?? NSNull()] as [String: Any])
+    }
+
+    func trashed() async throws -> [PageRow] {
+        struct All: Decodable { let pages: [Page] }
+        return try await call(All.self, "GET", "\(org)/trash?limit=100").pages.map(\.row)
+    }
+
+    func signOut() async throws {
+        defer { token = nil }
+        _ = try await call(Nothing.self, "POST", "/v1/auth/logout")
+    }
+
     func readInbox(_ id: String) async throws { _ = try await call(Nothing.self, "PATCH", "\(org)/inbox/\(id)", ["read": true]) }
 
     private struct Loaded: Decodable { let state: Data; let schemaVersion: UInt32 }

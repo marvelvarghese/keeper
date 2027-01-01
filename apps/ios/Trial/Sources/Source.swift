@@ -113,12 +113,31 @@ protocol Source: AnyObject {
     func rows(_ database: String, _ view: DataView, from: String?, _ days: Within?) async throws -> Rows
     func setValue(_ row: String, _ property: Property, _ value: Value?) async throws
     func addRow(_ database: String, _ title: String, _ values: [String: Value]) async throws
+    /// The person's own name, for everyone in the workspace.
+    func rename(_ name: String?) async throws
+    func members() async throws -> [Member]
+    func habits() async throws -> Habits
+    func keep(_ habits: Habits) async throws
+    func trashed() async throws -> [PageRow]
+    func signOut() async throws
 }
 
 /// Invented pages, to try the app without an account. What is written stays until the app closes.
 @MainActor
 final class Sample: Source {
-    let account = Account(workspace: "Example workspace", displayName: "Ada Example")
+    private(set) var account = Account(workspace: "Example workspace", displayName: "Ada Example")
+    private var kept = Habits(writeNotes: false, hideNumbers: true)
+
+    func rename(_ name: String?) async throws { account.displayName = name }
+    func members() async throws -> [Member] {
+        [Member(id: ada.id, name: account.displayName ?? ada.name, email: ada.email, role: "Owner"), Member(id: grace.id, name: grace.name, email: grace.email, role: "Builder")]
+    }
+
+    func habits() async throws -> Habits { kept }
+    func keep(_ habits: Habits) async throws { kept = habits }
+    func trashed() async throws -> [PageRow] { Array(gone.values) }
+    func signOut() async throws {}
+
     private struct Documents: Decodable {
         struct One: Decodable { let state: Data }
         let schemaVersion: UInt32

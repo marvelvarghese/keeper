@@ -8,8 +8,10 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -38,10 +41,11 @@ class FrameTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
     private lateinit var app: AppModel
+    private var left = false
 
     @Before
     fun open() {
-        rule.runOnUiThread { app = AppModel(Sample(rule.activity)) }
+        rule.runOnUiThread { app = AppModel(Sample(rule.activity)) { left = true } }
         rule.setContent { Ink { App(app) } }
         shown("Recent pages")
     }
@@ -173,6 +177,31 @@ class FrameTest {
         shown("Earlier")
         rule.onNodeWithText("Where is the reading list?").performClick()
         rule.waitUntil(5_000) { app.asking.talks.size == 2 }
+    }
+
+    @Test
+    fun settingsAreChangedAndTheTrashGivesBack() {
+        rule.runOnUiThread { app.trash(app.library.rows!!.first { it.id == "trip" }) }
+        rule.waitUntil(5_000) { app.library.rows!!.none { it.id == "trip" } }
+        rule.onNodeWithContentDescription("Menu").performClick()
+        rule.waitUntil(5_000) { menuIsOpen }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        shown("Your meetings")
+        rule.onNodeWithText("Name").performClick()
+        rule.onNodeWithContentDescription("New words").performTextReplacement("Ada L. Example")
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(5_000) { app.source.account.displayName == "Ada L. Example" }
+        rule.onNodeWithText("Write the notes by itself").performClick()
+        rule.waitUntil(5_000) { app.habits.rows?.single()?.writeNotes == true }
+        rule.onNodeWithTag("list").performScrollToNode(hasContentDescription("Put back Trip ideas"))
+        rule.onNodeWithContentDescription("Put back Trip ideas").performClick()
+        rule.waitUntil(5_000) { app.library.rows!!.any { it.id == "trip" } && app.trashed.rows!!.isEmpty() }
+        rule.onNodeWithTag("list").performScrollToNode(hasText("Sign out"))
+        rule.onNodeWithText("Sign out").performClick()
+        shown("Your notes stay in your workspace.")
+        rule.onAllNodesWithText("Sign out").filterToOne(hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(5_000) { left }
     }
 
     @Test

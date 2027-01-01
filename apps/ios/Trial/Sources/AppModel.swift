@@ -3,7 +3,7 @@ import KeeperDocument
 import KeeperFrame
 
 enum Screen: String, CaseIterable {
-    case home = "Home", meetings = "Meetings", ask = "Ask", pages = "All pages", inbox = "Inbox"
+    case home = "Home", meetings = "Meetings", ask = "Ask", pages = "All pages", inbox = "Inbox", settings = "Settings"
     var place: Place? { Place(rawValue: rawValue) }
 }
 
@@ -70,13 +70,23 @@ final class AppModel {
     /// Words to pass on, on the share sheet.
     var passing: ShareSheet.Words?
     private(set) var composing = false
+    let members: Shelf<Member>
+    let habits: Shelf<Habits>
+    let trashed: Shelf<PageRow>
+    @ObservationIgnored private let onLeft: () -> Void
+    /// Written here and not yet on the server.
+    @ObservationIgnored private var drafts: [EditorModel] = []
+    var unsaved: Bool { drafts.contains { $0.saved == .saving || $0.saved == .offline } }
 
-    init(_ source: Source) {
-        self.source = source
+    init(_ source: Source, onLeft: @escaping () -> Void = {}) {
+        (self.source, self.onLeft) = (source, onLeft)
         library = Shelf { try await source.library() }
         favorites = Shelf { try await source.favorites() }
         meetings = Shelf { try await source.meetings() }
         inbox = Shelf { try await source.inbox() }
+        members = Shelf { try await source.members() }
+        habits = Shelf { [try await source.habits()] }
+        trashed = Shelf { try await source.trashed() }
         asking = Asking(source)
         recording = Recording(source)
         comments = Comments(source)
@@ -99,6 +109,10 @@ final class AppModel {
         Task { await meetings.load() }
         Task { await inbox.load() }
         Task { await asking.earlier.load() }
+        guard screen == .settings else { return }
+        Task { await members.load() }
+        Task { await habits.load() }
+        Task { await trashed.load() }
     }
 
     func go(_ to: Screen) {
@@ -110,7 +124,7 @@ final class AppModel {
     func open(_ row: PageRow) {
         if row.kind == "database" { return (page, base, searching) = (nil, Base(source, row), false) }
         attempt {
-            self.page = OpenPage(row: row, model: try await self.source.open(row))
+            self.page = try await self.opened(row)
             self.searching = false
         }
     }
@@ -119,7 +133,7 @@ final class AppModel {
     func open(_ row: InboxRow) {
         attempt {
             let of = self.library.rows?.first { $0.id == row.pageId } ?? PageRow(id: row.pageId, title: row.pageTitle, icon: nil, updatedAt: row.at)
-            self.page = OpenPage(row: of, model: try await self.source.open(of))
+            self.page = try await self.opened(of)
             if row.comment { self.comments.show() }
             if row.unread {
                 try await self.source.readInbox(row.id)
@@ -143,7 +157,7 @@ final class AppModel {
         attempt {
             let made = try await self.source.create(title: "", words: "")
             await self.library.load()
-            self.page = OpenPage(row: made, model: try await self.source.open(made))
+            self.page = try await self.opened(made)
         }
     }
 
@@ -198,6 +212,51 @@ final class AppModel {
                 try await Task.sleep(for: .seconds(10))
             }
         }
+    }
+
+    func call(_ name: String) {
+        attempt {
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            try await self.source.rename(name.isEmpty ? nil : String(name.prefix(100)))
+            await self.members.load()
+        }
+    }
+
+    /// Shown at once; when the server says no, what it has comes back.
+    func keep(_ now: Habits) {
+        habits.rows = [now]
+        attempt {
+            do { try await self.source.keep(now) } catch {
+                await self.habits.load()
+                throw error
+            }
+            await self.habits.load()
+        }
+    }
+
+    func restore(_ row: PageRow) {
+        attempt {
+            try await self.source.restore(row.id)
+            await self.trashed.load()
+            await self.library.load()
+            self.notice = Notice(words: "Put back")
+        }
+    }
+
+    func leave() {
+        guard recording.phase == .idle else { return notice = Notice(words: "Stop the recording first") }
+        // Gone from the phone whether or not the server hears of it.
+        Task {
+            try? await source.signOut()
+            onLeft()
+        }
+    }
+
+    private func opened(_ row: PageRow) async throws -> OpenPage {
+        let model = try await source.open(row)
+        drafts.removeAll { $0 === model || ($0.saved != .saving && $0.saved != .offline) }
+        drafts.append(model)
+        return OpenPage(row: row, model: model)
     }
 
     func isFavorite(_ row: PageRow) -> Bool { favorites.rows?.contains { $0.id == row.id } ?? false }

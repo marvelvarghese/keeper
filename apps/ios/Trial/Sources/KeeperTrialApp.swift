@@ -15,7 +15,7 @@ struct KeeperTrialApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if let app { Whole(app: app) } else { SignIn { app = AppModel($0) } }
+                if let app { Whole(app: app) } else { SignIn { app = AppModel($0) { app = nil } } }
             }
             .foregroundStyle(Ink.ink)
             .tint(Ink.ink)
