@@ -667,3 +667,6 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2027-01-01, Claude Code. keeper-phones KZ-20: the website on a phone looks as
   the two apps do: letters, colours, header, side menu, Home, All pages and a
   page. Next: KZ-21, the other screens.
+- 2027-01-01, Claude Code. keeper-phones KZ-21: the phone website's other
+  screens as the apps have them: Meetings, Ask, search, notes, the inbox,
+  Settings, databases, sheets and signing in. The epic has no task left.

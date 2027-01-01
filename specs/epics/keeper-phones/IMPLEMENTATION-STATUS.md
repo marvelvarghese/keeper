@@ -9,7 +9,7 @@ the code departed from `design.md`.
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
 | KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16), settings (KZ-17), notes without a connection (KZ-18), a recording kept until it is sent (KZ-19); real phones next | #289 to #299 |
-| KZ5 — the website as the apps look | KZ-20 built | |
+| KZ5 — the website as the apps look | KZ-20 and KZ-21 built | |
 
 ## KZ-2 as built
 
@@ -324,3 +324,29 @@ the code departed from `design.md`.
   Trash in the side menu.
 - **Not as in the apps:** a browser on an iPhone has no haptics, and swiping
   back from the edge is the browser's own.
+
+## KZ-21 as built
+
+- `styles/phone-screens.css` comes after `phone.css`, and like it holds only
+  under 768px.
+- A dialog comes up as a sheet at the foot and goes down with a finger
+  (`components/ui/dialog.tsx`, `components/phone/use-sheet-pull.ts`); what a
+  button opens beside itself is a sheet where it holds more than a menu
+  (`sheet` on `PopoverContent`). `--keyboard` is how much of the page the
+  keyboard covers, for what has to stay over it.
+- Search is a whole screen: its field is over an iPhone's keyboard, and at the
+  top of an Android phone. With nothing found it offers to ask the notes.
+- A new note is a card over the keyboard. Where it goes is on its chip before
+  it is saved; the chip opens "Save to".
+- Settings is a list, each part a screen with a way back; the inbox is a screen
+  with a letter for each person.
+- Meetings is a week of seven days, with the chosen day's meetings under it; a
+  finger to the side goes to another week. A meeting's page has its transcript
+  in the page, and its bar at the foot.
+- A database has its views as chips and its rows as the view has them: cards,
+  rows of two lines, a month to choose a day in. What narrows and orders it is
+  behind the header's button, and New row is at the foot. Timeline, gallery,
+  chart and form have the phone's letters and colours, and are otherwise as on
+  a wide screen: the design has none of them.
+- **Not tested:** on a phone, or signed in to the live site. The browser tests
+  run Chromium and WebKit at a phone's size with made-up data.
