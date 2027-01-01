@@ -76,7 +76,7 @@ import { versionTime } from "@/lib/history";
 import { Backlinks } from "./backlinks";
 import { Linked } from "@/components/knowledge/linked";
 import { DatabaseView } from "@/components/databases/database-view";
-import { RowProperties } from "@/components/databases/row-peek";
+import { RowProperties } from "@/components/databases/row-properties";
 import type { Present } from "@/lib/room-sync";
 
 const VersionPreview = dynamic<VersionPreviewProps>(() => import("@/components/editor/version-preview"), {

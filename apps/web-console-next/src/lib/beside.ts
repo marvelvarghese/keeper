@@ -41,6 +41,11 @@ export function goBeside(cur: Beside, pageId: string, hash: string): Beside {
   return { kind: "page", at: { pageId, hash }, trail: [...cur.trail, cur.at] };
 }
 
+/** The next or the one before in a list: it takes the place, and Back leaves the list. */
+export function stepBeside(cur: Beside, pageId: string): Beside {
+  return cur?.kind === "page" ? { ...cur, at: { pageId, hash: "" } } : cur;
+}
+
 export function backBeside(cur: Beside): Beside {
   if (cur?.kind !== "page" || cur.trail.length === 0) return cur;
   return { kind: "page", at: cur.trail[cur.trail.length - 1]!, trail: cur.trail.slice(0, -1) };

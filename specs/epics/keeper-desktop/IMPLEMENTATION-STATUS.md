@@ -5,7 +5,7 @@ the code departed from `design.md`.
 
 | Milestone | State | PR |
 |---|---|---|
-| KL1 — two cards | KL-1 in review | |
+| KL1 — two cards | KL-1 and KL-2 | #300, #301 |
 | KL2 — the menu and Home | not started | |
 | KL3 — finding and meetings | not started | |
 | KL4 — the desktop window | not started | |
@@ -33,3 +33,16 @@ the code departed from `design.md`.
   beside goes away when the window gets narrower than 768px, and is back when
   it is wider.
 - **Not tested:** a real Mac or Windows computer, a screen reader.
+
+## KL-2 as built
+
+- A row opens as its own page (`PageScreen`) in the second card; the row peek
+  is gone, and with it a second, smaller row screen. A row now has comments,
+  history and sharing where it opens.
+- A view on the main card says the order of its rows (`lib/row-order.ts`), and
+  the card's arrows step through it. A calendar, a timeline, a gallery and a
+  chart ask for rows of their own and say no order yet, so there are no arrows.
+- Rows of a database inside a page open beside it too; before, they left the page.
+- A rename, a new icon and the trash reach the lists of rows at once
+  (`patchRowLists`), since both are on screen.
+- `?peek=` in a link still works, and becomes `?beside=`.

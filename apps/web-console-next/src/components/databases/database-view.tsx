@@ -3,15 +3,15 @@
 // KD-5/KD-6: a database page's body — the view bar, then the view.
 
 import * as React from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCardPlace } from "@/components/app/beside";
+import { useSearchParams } from "next/navigation";
+import { useBeside, useCardPlace } from "@/components/app/beside";
+import { sayRowOrder } from "@/lib/row-order";
 import { useMembers } from "@/lib/use-members";
 import { TableView } from "./table-view";
 import { ViewBar } from "./view-bar";
 import { BoardView } from "./board-view";
 import { ListView } from "./list-view";
 import { CalendarView } from "./calendar-view";
-import { RowPeek } from "./row-peek";
 import { useDatabase, useDatabaseActions, useRows } from "./use-database";
 import { CellContext, type DatabaseCellContext } from "./computed-cells";
 import { GalleryView } from "./gallery-view";
@@ -28,7 +28,7 @@ export interface DatabaseViewProps {
   slug: string;
   databaseId: string;
   editable: boolean;
-  /** KD-10: shown inside a page: the table capped at ten rows, rows open on their own page. */
+  /** KD-10: shown inside a page: the table capped at ten rows. */
   inline?: boolean;
   initialViewId?: string | undefined;
 }
@@ -58,29 +58,29 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
   const total = rowsQ.data?.pages[0]?.total;
   const loadMore = React.useCallback(() => void rowsQ.fetchNextPage(), [rowsQ]);
 
-  // KD-9: the open row, in the address so it survives a reload and can be shared.
-  const router = useRouter();
-  const pathname = usePathname();
-  const search = useSearchParams();
-  const peek = search.get("peek");
-  const beside = useCardPlace() !== null;
-  const setPeek = React.useCallback(
-    (rowId: string | null) => {
-      const params = new URLSearchParams(search.toString());
-      if (rowId) params.set("peek", rowId);
-      else params.delete("peek");
-      const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-    },
-    [router, pathname, search],
-  );
-  const openRowInPeek = React.useCallback((rowId: string) => setPeek(rowId), [setPeek]);
-  // Inside a page, a row opens on its own page: the host page may hold several databases.
-  // In the second card too: there it has a Back (KL-1).
-  const openRow = inline || beside ? undefined : openRowInPeek;
+  // KD-9, KL-2: a row opens in the second card, where the arrows step through
+  // the rows of this view. In the second card it opens in the card itself.
+  const { openPage } = useBeside();
+  const inSecondCard = useCardPlace() !== null;
+  const openRow = inSecondCard ? undefined : openPage;
   const [shown, setShown] = React.useState(INLINE_ROWS);
-  const shownRows = inline ? rows.slice(0, shown) : rows;
-  const closePeek = React.useCallback(() => setPeek(null), [setPeek]);
+  const shownRows = React.useMemo(() => (inline ? rows.slice(0, shown) : rows), [inline, rows, shown]);
+  const me = React.useId();
+  const order = React.useMemo(() => shownRows.map((r) => r.id), [shownRows]);
+  React.useEffect(() => {
+    if (!inSecondCard) sayRowOrder(me, order);
+  }, [me, order, inSecondCard]);
+  React.useEffect(() => () => sayRowOrder(me, null), [me]);
+  // `?peek=`: a link to a row, beside its database. Once open it is the second card's.
+  const peek = useSearchParams().get("peek");
+  React.useEffect(() => {
+    if (inline || inSecondCard || !peek) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete("peek");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    if (/^pg_[0-9a-f]{32}$/.test(peek)) openPage(peek);
+  }, [peek, inline, inSecondCard, openPage]);
 
   if (db.isError) return <p className="text-sm text-faint">Couldn&apos;t load this database.</p>;
   if (!database || !view) return <p className="text-sm text-faint">Loading…</p>;
@@ -166,9 +166,6 @@ export function DatabaseView({ orgId, slug, databaseId, editable, inline = false
         >
           Load more
         </button>
-      ) : null}
-      {!inline && peek && /^pg_[0-9a-f]{32}$/.test(peek) ? (
-        <RowPeek orgId={orgId} slug={slug} databaseId={databaseId} rowId={peek} editable={editable} onClose={closePeek} />
       ) : null}
     </section>
     </CellContext.Provider>

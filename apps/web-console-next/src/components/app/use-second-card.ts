@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { PHONE } from "@/components/phone/use-side-menu";
 import { useToast } from "@/components/ui/toast";
-import { backBeside, besideAfterMove, besideFromSearch, goBeside, openBeside, searchWithBeside, type Beside, type BesideAt } from "@/lib/beside";
+import { backBeside, besideAfterMove, besideFromSearch, goBeside, openBeside, searchWithBeside, stepBeside, type Beside, type BesideAt } from "@/lib/beside";
 import { pagePath } from "@/lib/routes";
 import type { BesideFrame, PanelHost } from "./beside";
 import { usePanelHost } from "./use-panel-host";
@@ -73,6 +73,12 @@ export function useSecondCard({ slug, pathname, pageId, allowed }: { slug: strin
       const cur = now.current.shown;
       if (!(cur?.kind === "page" && cur.at.pageId === to.pageId) && busy()) return;
       show(goBeside(cur, to.pageId, to.hash));
+    },
+    [busy, show],
+  );
+  const step = React.useCallback(
+    (id: string) => {
+      if (id !== now.current.pageId && !busy()) show(stepBeside(now.current.shown, id));
     },
     [busy, show],
   );
@@ -155,5 +161,5 @@ export function useSecondCard({ slug, pathname, pageId, allowed }: { slug: strin
     () => ({ shown, canOpen, openPage, close, panels: { owner, slot, claim, release } }),
     [shown, canOpen, openPage, close, owner, slot, claim, release],
   );
-  return { frame, card, setSlot: host.setSlot, goTo, goBack, close, openAsk, onRecording };
+  return { frame, card, setSlot: host.setSlot, goTo, step, goBack, close, openAsk, onRecording };
 }
