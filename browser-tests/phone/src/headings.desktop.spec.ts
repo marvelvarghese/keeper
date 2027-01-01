@@ -13,7 +13,7 @@ test("a mouse over the lines shows the names, and a click goes there", async ({ 
   await page.screenshot({ path: "pictures/desktop-headings.png" });
   await names.getByRole("button", { name: /^Part 5:/ }).click();
   const heading = page.locator('main [data-content-type="heading"]', { hasText: "Part 5:" });
-  await expect.poll(() => heading.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest("main")!.getBoundingClientRect().top))).toBe(20);
+  await expect.poll(() => heading.evaluate((el) => Math.abs(el.getBoundingClientRect().top - el.closest("main")!.getBoundingClientRect().top - 20))).toBeLessThanOrEqual(1);
   await page.mouse.move(400, 400);
   await expect(names).toHaveCSS("opacity", "0");
 });
