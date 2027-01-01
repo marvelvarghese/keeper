@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CALL, SLUG, withFakeApi } from "./fake-api";
+import { CALL, inWeek, SLUG, withFakeApi } from "./fake-api";
 
 test("a meeting of the week opens beside it, and an event without notes too", async ({ page }) => {
   await withFakeApi(page, { calendar: true });
@@ -35,10 +35,7 @@ test("a meeting of the week opens beside it, and an event without notes too", as
 test("Home has the day's meetings with a line for now", async ({ page }) => {
   await withFakeApi(page, { calendar: true });
   // A Tuesday afternoon of this week, whatever the day of the run.
-  const tuesday = new Date();
-  tuesday.setDate(tuesday.getDate() - ((tuesday.getDay() + 6) % 7) + 1);
-  tuesday.setHours(15, 0, 0, 0);
-  await page.clock.setFixedTime(tuesday);
+  await page.clock.setFixedTime(inWeek(1, 15));
   await page.goto(`/w/${SLUG}/home`);
   const meetings = page.locator("main").getByRole("region", { name: "Meetings" });
   await expect(meetings.getByRole("button", { name: /Design review/ })).toBeVisible();
