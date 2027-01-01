@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, AudioLines, FileText, FolderInput, PanelRight, Plus, Star, Trash2 } from "lucide-react";
 import type { LibrarySort, PublicLibraryPage } from "@saas/contracts/pages";
@@ -75,8 +75,6 @@ export function LibraryScreen() {
   const [selected, setSelected] = React.useState<Set<string>>(() => new Set());
   // Rows just moved to the trash: gone from the table at once, back on Undo.
   const [hidden, setHidden] = React.useState<Set<string>>(() => new Set());
-  const qc = useQueryClient();
-  const refresh = () => void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "library"] });
 
   const mine = filter === "mine";
   const q = useInfiniteQuery<LibraryPageResult, Error, InfiniteData<LibraryPageResult, string | undefined>, QueryKey, string | undefined>({
@@ -137,7 +135,8 @@ export function LibraryScreen() {
         label: "Undo",
         onSelect: () => {
           setHidden((h) => new Set([...h].filter((id) => !moved.some((p) => p.id === id))));
-          void Promise.all(moved.map((p) => actions.restore(p))).then(refresh);
+          // The list is asked again once the server has each of them back (settleApplied).
+          void Promise.all(moved.map((p) => actions.restore(p)));
         },
       },
     });
@@ -162,7 +161,6 @@ export function LibraryScreen() {
     // One after another: each goes to the end of the same list of pages.
     const moved: PublicLibraryPage[] = [];
     for (const page of pages) if (await actions.move({ id: page.id, parentId: into.id }, page)) moved.push(page);
-    refresh();
     if (moved.length === 0) return;
     toast(`Moved ${moved.length === 1 ? "1 page" : `${moved.length} pages`} into ${into.title}`, {
       action: {
@@ -170,7 +168,6 @@ export function LibraryScreen() {
         onSelect: () => {
           void (async () => {
             for (const p of moved) await actions.move({ id: p.id, parentId: p.parentId, ...(p.parentId === null ? { teamspaceId: p.teamspaceId ?? null } : {}) });
-            refresh();
           })();
         },
       },
