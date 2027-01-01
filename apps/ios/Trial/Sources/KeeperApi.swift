@@ -147,6 +147,7 @@ final class KeeperApi: Source {
         let words = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
         let op = Op(act, page: page, title: title, method, path, body: words)
         kept.add(op)
+        count()
         try await sendWaiting(mine: op.key)
     }
 
