@@ -466,6 +466,10 @@
   .dark .phone-seg > button:is([aria-selected="true"], [aria-checked="true"]) {
     background: #474656;
   }
+  /* The bar stands at the foot: the room that a page keeps there is the bar's. */
+  .page-column:has(.meeting-bar-box:not([hidden])) {
+    padding-bottom: 0;
+  }
   .meeting-bar-box.meeting-bar-box {
     position: static;
     margin: 0 -8px;

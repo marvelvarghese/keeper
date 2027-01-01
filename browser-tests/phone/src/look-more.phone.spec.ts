@@ -163,11 +163,10 @@ test("a meeting: its bar over the foot, and what was said in the page", async ({
   const bar = page.locator(".meeting-bar");
   await expect(bar).toBeVisible();
   await page.waitForTimeout(450);
-  console.log("bar", test.info().project.name, JSON.stringify(page.viewportSize()), await page.evaluate(() => [...document.querySelectorAll(".meeting-bar, .meeting-bar *, .meeting-bar-box, .app-foot, .page-column")].map((el) => [el.tagName, String(el.getAttribute("class")).slice(0, 40), el.getBoundingClientRect()] as const).filter(([, , r]) => r.height > 0).map(([tag, name, r]) => `${tag} ${name} ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`).join(" | ")));
   const at = await look(bar);
   expect(at).toMatchObject({ left: 14, right: 14, radius: 28 });
   expect(at.height).toBeGreaterThanOrEqual(74);
-  expect(at.top).toBeGreaterThan(page.viewportSize()!.height * 0.7);
+  expect(Math.round(page.viewportSize()!.height - at.top - at.height)).toBe(20);
   await picture(page, "meeting");
   await page.getByRole("tab", { name: "Transcript" }).click();
   await expect(page.locator(".app-transcript")).toBeVisible();
