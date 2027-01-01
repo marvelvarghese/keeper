@@ -106,10 +106,12 @@ export interface Seen {
   body: unknown;
 }
 
-/** A time of this week: `day` 0 is Monday. */
+/** The browsers' clock (playwright.config.ts): India, 5:30 ahead. */
+const AHEAD = 5.5 * 3_600_000;
+/** A time of this week on that clock: `day` 0 is Monday. */
 export const inWeek = (day: number, hour: number): Date => {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + day, hour);
+  const there = new Date(Date.now() + AHEAD);
+  return new Date(Date.UTC(there.getUTCFullYear(), there.getUTCMonth(), there.getUTCDate() - ((there.getUTCDay() + 6) % 7) + day, hour) - AHEAD);
 };
 const WEEK_EVENTS = [
   { id: "ev1", title: "Design review", from: inWeek(1, 10), to: inWeek(1, 11) },
