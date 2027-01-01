@@ -5,8 +5,7 @@
  *   Home, Meetings, Ask     ← `places`, one row (a phone has them at its foot)
  *   Inbox, All pages        ← `top`
  *   (Favorites, Meetings, Pages) ← mounted by components/pages/sidebar-pages.tsx
- *   Settings, Invite members ← `bottom`, on a phone; a wide screen has the
- *                              person and New page at the menu's foot (KL-3)
+ *   the person (Settings) and New page ← the menu's foot (KL-3, KZ-20)
  *
  * A `link` row goes to an address and can be the current one; an `action` row
  * opens something (search, settings) and is wired by the frame. Dependency-free.
@@ -14,26 +13,18 @@
 
 import { workspaceHomePath, workspaceMeetingsPath, workspacePagesPath } from "./routes";
 
-export type NavIcon = "search" | "ask" | "home" | "inbox" | "meetings" | "pages" | "settings" | "invite";
+export type NavIcon = "search" | "ask" | "home" | "inbox" | "meetings" | "pages";
 
 export type NavItem =
   | { id: "home" | "meetings" | "pages"; kind: "link"; label: string; icon: NavIcon; href: string }
-  | { id: "search" | "ask" | "inbox" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
+  | { id: "search" | "ask" | "inbox"; kind: "action"; label: string; icon: NavIcon };
 
 export interface SidebarNav {
   places: NavItem[];
   top: NavItem[];
-  bottom: NavItem[];
 }
 
-export interface SidebarNavOptions {
-  /** May this person invite? Only then is "Invite members" offered (roles.ts). */
-  canInvite: boolean;
-}
-
-export function buildSidebarNav(workspaceSlug: string, { canInvite }: SidebarNavOptions): SidebarNav {
-  const bottom: NavItem[] = [{ id: "settings", kind: "action", label: "Settings", icon: "settings" }];
-  if (canInvite) bottom.push({ id: "invite", kind: "action", label: "Invite members", icon: "invite" });
+export function buildSidebarNav(workspaceSlug: string): SidebarNav {
   return {
     places: [
       { id: "home", kind: "link", label: "Home", icon: "home", href: workspaceHomePath(workspaceSlug) },
@@ -49,7 +40,6 @@ export function buildSidebarNav(workspaceSlug: string, { canInvite }: SidebarNav
       // KG-23: every page in one list.
       { id: "pages", kind: "link", label: "All pages", icon: "pages", href: workspacePagesPath(workspaceSlug) },
     ],
-    bottom,
   };
 }
 

@@ -78,7 +78,8 @@ test("a slide to the right on a row opens the side menu", async ({ page }) => {
 
 test("several at once, with Select", async ({ page }) => {
   await openPages(page);
-  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("button", { name: "Sort and more" }).click();
+  await page.getByRole("menuitem", { name: "Select pages" }).click();
   await page.getByRole("checkbox", { name: "Select Office move" }).check();
   await page.getByRole("checkbox", { name: "Select Interview guide" }).check();
   await expect(page.getByText("2 pages selected")).toBeVisible();

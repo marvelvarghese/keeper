@@ -6,6 +6,8 @@ import { ArrowRight } from "lucide-react";
 import type { PublicTodo } from "@saas/contracts/meetings";
 import { useFrame } from "@/components/app/frame-context";
 import { useKnowledge } from "@/components/knowledge/use-knowledge";
+import { SwipeRow } from "@/components/phone/swipe-row";
+import { usePhone } from "@/components/phone/use-phone";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -52,7 +54,7 @@ export function HomeTodos({ now }: { now: Date }) {
   };
 
   return (
-    <section className="mt-11" aria-labelledby="todos-heading">
+    <section className="home-part mt-11" aria-labelledby="todos-heading">
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <h2 id="todos-heading" className={HOME_HEADING}>
           To do today
@@ -66,7 +68,7 @@ export function HomeTodos({ now }: { now: Date }) {
           ))}
         </div>
       ) : (
-        <ul className="-mx-3 space-y-0.5">
+        <ul className="todo-list -mx-3 space-y-0.5">
           {list.today.map((todo) => (
             <Row key={todo.id} todo={todo} slug={workspace.slug} today={today} now={now} onTick={tick} onTomorrow={todo.doneAt ? null : moveToTomorrow} />
           ))}
@@ -85,7 +87,7 @@ export function HomeTodos({ now }: { now: Date }) {
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Add something for today"
           maxLength={500}
-          className="h-11 min-w-0 flex-1 rounded-xl border-[1.5px] border-input bg-transparent px-3.5 text-base text-foreground outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/35"
+          className="phone-field h-11 min-w-0 flex-1 rounded-xl border-[1.5px] border-input bg-transparent px-3.5 text-base text-foreground outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/35"
         />
         <Button type="submit" variant="secondary" className="h-11 rounded-xl border-0 bg-selected px-[18px] text-[15px] font-semibold hover:bg-hover" disabled={!draft.trim()}>
           Add
@@ -93,8 +95,8 @@ export function HomeTodos({ now }: { now: Date }) {
       </form>
       {list.later.length > 0 ? (
         <>
-          <h3 className="mb-1 mt-6 text-sm font-semibold text-muted-foreground">Later</h3>
-          <ul className="-mx-3 space-y-0.5">
+          <h3 className="phone-group mb-1 mt-6 text-sm font-semibold text-muted-foreground">Later</h3>
+          <ul className="todo-list -mx-3 space-y-0.5">
             {list.later.map((todo) => (
               <Row key={todo.id} todo={todo} slug={workspace.slug} today={today} now={now} onTick={tick} onTomorrow={null} />
             ))}
@@ -123,16 +125,17 @@ function Row({
   const { task, source } = todo;
   const text = todo.text || "Untitled";
   const small = "text-sm text-muted-foreground hover:text-foreground hover:underline";
-  return (
-    <li id={`todo-${todo.id}`} className="group/todo flex items-start gap-3.5 rounded-xl px-3 py-2 hover:bg-hover">
+  const phone = usePhone();
+  const row = (
+    <div id={`todo-${todo.id}`} className="todo group/todo flex items-start gap-3.5 rounded-xl px-3 py-2 hover:bg-hover">
       <input
         type="checkbox"
         aria-label={`Done: ${text}`}
         checked={todo.doneAt !== null}
         onChange={(e) => onTick(todo, e.target.checked)}
-        className="mt-px h-[22px] w-[22px] shrink-0 accent-primary"
+        className="todo-tick mt-px h-[22px] w-[22px] shrink-0 accent-primary"
       />
-      <span className="min-w-0 flex-1">
+      <span className="todo-words min-w-0 flex-1">
         <span className={cn("block break-words text-base", todo.doneAt ? "text-muted-foreground line-through" : "text-foreground")}>
           {task ? (
             <Link href={`${pagePath(slug, task.databaseId)}?peek=${task.pageId}`} className="hover:underline">
@@ -152,7 +155,7 @@ function Row({
           </Link>
         ) : null}
       </span>
-      {isLate(todo, today) ? <span className="shrink-0 rounded-[7px] bg-[var(--ink-late-bg)] px-2 py-0.5 text-[13px] font-bold text-[var(--ink-late)]">Late</span> : null}
+      {isLate(todo, today) ? <span className="todo-late shrink-0 rounded-[7px] bg-[var(--ink-late-bg)] px-2 py-0.5 text-[13px] font-bold text-[var(--ink-late)]">Late</span> : null}
       {!todo.doneAt && todo.dueDay && todo.dueDay > today ? <span className="shrink-0 pt-0.5 text-sm text-muted-foreground">{dueLabel({ start: todo.dueDay }, now)}</span> : null}
       {onTomorrow ? (
         <button
@@ -160,11 +163,35 @@ function Row({
           onClick={() => onTomorrow(todo)}
           aria-label={`Move to tomorrow: ${text}`}
           title="Move to tomorrow"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground opacity-0 transition-opacity hover:bg-selected hover:text-foreground focus-visible:opacity-100 group-hover/todo:opacity-100 touch:opacity-100"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] max-md:hidden text-muted-foreground opacity-0 transition-opacity hover:bg-selected hover:text-foreground focus-visible:opacity-100 group-hover/todo:opacity-100 touch:opacity-100"
         >
           <ArrowRight className="h-4 w-4" aria-hidden />
         </button>
       ) : null}
+    </div>
+  );
+  if (!phone || !onTomorrow) return <li>{row}</li>;
+  // KZ-20: a finger slides it aside, as it does a page's row.
+  return (
+    <li>
+      <SwipeRow
+        actions={(close) => (
+          <button
+            type="button"
+            className="line-favorite line-wide"
+            aria-label={`Move to tomorrow: ${text}`}
+            onClick={() => {
+              close();
+              onTomorrow(todo);
+            }}
+          >
+            <ArrowRight className="h-5 w-5" aria-hidden />
+            Tomorrow
+          </button>
+        )}
+      >
+        {row}
+      </SwipeRow>
     </li>
   );
 }

@@ -8,9 +8,12 @@ const names = (page: Page) => page.locator(".heading-rail-names");
 const top = (page: Page) => page.locator("main").evaluate((el) => el.scrollTop);
 const picture = (page: Page, name: string) => page.screenshot({ path: `pictures/${test.info().project.name}-${name}.png` });
 
-/** How far the heading `text` is under the top of the page. */
+/** How far the heading `text` is under the header, which lies over the page's top. */
 const under = (page: Page, text: string) =>
-  page.locator('main [data-content-type="heading"]', { hasText: text }).evaluate((el) => el.getBoundingClientRect().top - el.closest("main")!.getBoundingClientRect().top);
+  page.locator('main [data-content-type="heading"]', { hasText: text }).evaluate((el) => {
+    const main = el.closest("main")!;
+    return el.getBoundingClientRect().top - main.getBoundingClientRect().top - parseFloat(getComputedStyle(main).scrollPaddingTop);
+  });
 
 async function openLong(page: Page) {
   await withFakeApi(page);

@@ -18,16 +18,15 @@ describe("routes", () => {
 });
 
 describe("buildSidebarNav", () => {
-  const nav = buildSidebarNav("acme", { canInvite: true });
+  const nav = buildSidebarNav("acme");
 
   it("is Search, then Home, Meetings and Ask in one row (KL-3), Inbox and All pages above the page tree", () => {
     expect(nav.places.map((i) => i.label)).toEqual(["Home", "Meetings", "Ask"]);
     expect(nav.top.map((i) => i.label)).toEqual(["Search", "Inbox", "All pages"]);
-    expect(nav.bottom.map((i) => i.label)).toEqual(["Settings", "Invite members"]);
   });
 
   it("has three addresses, Home, Meetings (KG-24) and All pages (KG-23), in this workspace", () => {
-    const links = [...nav.places, ...nav.top, ...nav.bottom].filter((i) => i.kind === "link");
+    const links = [...nav.places, ...nav.top].filter((i) => i.kind === "link");
     expect(links).toEqual([
       { id: "home", kind: "link", label: "Home", icon: "home", href: "/w/acme/home" },
       { id: "meetings", kind: "link", label: "Meetings", icon: "meetings", href: "/w/acme/meetings" },
@@ -35,15 +34,9 @@ describe("buildSidebarNav", () => {
     ]);
   });
 
-  it("makes asking, search, the inbox (KC-9), settings and inviting things the frame does", () => {
-    const actions = [...nav.places, ...nav.top, ...nav.bottom].filter((i) => i.kind === "action").map((i) => i.id);
-    expect(actions).toEqual(["ask", "search", "inbox", "settings", "invite"]);
-  });
-
-  it("offers Invite members only to somebody who may invite", () => {
-    const viewer = buildSidebarNav("acme", { canInvite: false });
-    expect(viewer.bottom.map((i) => i.label)).toEqual(["Settings"]);
-    expect(viewer.top).toEqual(nav.top);
+  it("makes asking, search and the inbox (KC-9) things the frame does", () => {
+    const actions = [...nav.places, ...nav.top].filter((i) => i.kind === "action").map((i) => i.id);
+    expect(actions).toEqual(["ask", "search", "inbox"]);
   });
 
   it("has no trace of the baseline's console", () => {

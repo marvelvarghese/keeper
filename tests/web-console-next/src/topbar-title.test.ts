@@ -18,7 +18,7 @@ function titleBox(title: string): string {
       React.createElement(Topbar, { title, scrolled: false, onOpenSidebar: () => {} }),
     ),
   );
-  const box = /<div class="flex min-w-0 flex-1[^"]*">(.*?)<\/div>/.exec(html);
+  const box = /<div class="app-topbar-path flex min-w-0 flex-1[^"]*">(.*?)<\/div>/.exec(html);
   if (!box) throw new Error("the title box was not found");
   return box[1] ?? "";
 }

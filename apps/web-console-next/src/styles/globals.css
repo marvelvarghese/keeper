@@ -169,7 +169,8 @@
     -moz-osx-font-smoothing: grayscale;
   }
   /* KL-3: on a wide screen the words are in the system's own letters, and
-     titles and headings keep Keeper's. A phone has Keeper's throughout. */
+     titles and headings keep Keeper's. A phone does the same in its own
+     (styles/phone.css). */
   @media (min-width: 768px) {
     :root {
       --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -483,17 +484,6 @@
   .swipe-actions[data-shown] {
     opacity: 1;
   }
-  .phone-float {
-    box-shadow:
-      0 0 0 1px var(--border),
-      0 8px 24px -8px rgba(28, 27, 46, 0.28);
-  }
-  .dark .phone-float {
-    box-shadow:
-      0 0 0 1px var(--card-edge),
-      0 8px 24px -8px rgba(0, 0, 0, 0.6);
-  }
-
   /* Home, Meetings and Ask: a round button that opens over the row it is in. */
   .place-nav {
     position: absolute;

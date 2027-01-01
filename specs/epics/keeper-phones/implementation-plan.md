@@ -69,6 +69,19 @@ is the page's body only.
 - KZ-18: Notes without a connection, and staying signed in, on both.
 - KZ-19: A recording's sound is on the phone until the server has it, on both.
 
+## KZ5 — the website as the apps look
+
+The owner, January 1: the website in a phone's browser should be exactly like
+the iPhone and Android design, letters and colours included. The design is the
+page both apps were built to. Where a browser cannot do what an app does, it
+comes as near as it can and `IMPLEMENTATION-STATUS.md` says so.
+
+**Tasks**
+- KZ-20: The letters and colours, the header, the side menu, the foot, Home,
+  All pages and a page.
+- KZ-21: Meetings and a meeting's page, Ask, search, a new note, the inbox,
+  Settings, databases, sheets, menus and messages, signing in.
+
 ## Sequencing note
 
 KZ-1, KZ-2, then KZ-3 and KZ-4 in either order. KZ-5 can start beside them: it

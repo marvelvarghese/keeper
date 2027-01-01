@@ -25,6 +25,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { MoreGlyph } from "@/components/phone/more-glyph";
+import { usePhone } from "@/components/phone/use-phone";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -37,8 +39,10 @@ import { SCHEMA_TOO_NEW_MESSAGE } from "@/lib/schema-version";
 import { pageTitle } from "@/lib/page-tree";
 import { qk } from "@/lib/query-keys";
 import { pageIdFromPath, pagePath, workspaceHomePath, workspaceMeetingsPath } from "@/lib/routes";
+import { callPage, onPageCall } from "@/lib/phone/page-call";
 import { LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import { canPurgePages } from "@/lib/roles";
+import { formatAgo } from "@/lib/relative-time";
 import { useSession } from "@/lib/session";
 import { scalePhoto } from "@/lib/meetings/photo";
 import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
@@ -178,7 +182,7 @@ function Column({ children, hasCover = false, className }: { children: React.Rea
   return (
     <div
       className={cn(
-        "mx-auto w-full max-w-[900px] px-6 pb-40 md:px-[var(--page-pad,clamp(48px,calc(50%-180px),96px))]",
+        "page-column mx-auto w-full max-w-[900px] px-6 pb-40 md:px-[var(--page-pad,clamp(48px,calc(50%-180px),96px))]",
         className,
         hasCover ? "pt-8" : "pt-10 md:pt-[var(--page-top,80px)]",
       )}
@@ -305,6 +309,17 @@ function LoadedPage({
   const [hasNotes, setHasNotes] = React.useState(false);
   const [transcriptOpen, setTranscriptOpen] = React.useState(false);
   const inSecondCard = useCardPlace() !== null;
+  // KZ-20: the pencil at a phone's foot, on a page that can be written on.
+  const canWrite = editable && !isDatabase && !preview && !inSecondCard;
+  React.useEffect(() => {
+    if (!canWrite) return;
+    document.documentElement.dataset.canWrite = "";
+    const off = onPageCall("write", () => editorRef.current?.focusEnd());
+    return () => {
+      delete document.documentElement.dataset.canWrite;
+      off();
+    };
+  }, [canWrite]);
   // KL-1: one the person did not ask for never takes the second card from what is there.
   const openedItself = React.useRef(false);
   const showTranscript = React.useCallback((itself: boolean) => {
@@ -441,6 +456,7 @@ function LoadedPage({
               editable={editable}
               onEnter={() => editorRef.current?.focusStart()}
               subline={meeting ? meetingLine(meeting, new Date(), user?.email) : null}
+              section={page.kind === "row" ? null : breadcrumb.length > 0 ? pageTitle(breadcrumb[breadcrumb.length - 1]!) : ""}
             />
             {!meeting && page.kind !== "row" ? <Backlinks orgId={workspace.id} slug={workspace.slug} pageId={page.id} /> : null}
             {status === "too-large" ? (
@@ -622,7 +638,7 @@ function PageCover({ page, editable }: { page: PublicPage; editable: boolean }) 
   return (
     <div
       data-testid="page-cover"
-      className="group/cover relative h-[30vh] max-h-[280px] min-h-[140px] w-full overflow-hidden bg-hover"
+      className="page-cover group/cover relative h-[30vh] max-h-[280px] min-h-[140px] w-full overflow-hidden bg-hover"
     >
       {parsed.kind === "preset" ? (
         <div
@@ -673,7 +689,7 @@ function PageCover({ page, editable }: { page: PublicPage; editable: boolean }) 
 
 // --- Header: icon and title ----------------------------------------------------
 
-function PageHeader({ page, editable, onEnter, subline = null }: { page: PublicPage; editable: boolean; onEnter: () => void; subline?: string | null }) {
+function PageHeader({ page, editable, onEnter, subline = null, section = null }: { page: PublicPage; editable: boolean; onEnter: () => void; subline?: string | null; /** The page it is in, for a phone's line under the title; null for no such line. */ section?: string | null }) {
   const { workspace } = useFrame();
   const actions = usePageActions(workspace.id, workspace.slug);
   const [pickerOpen, setPickerOpen] = React.useState(false);
@@ -718,21 +734,29 @@ function PageHeader({ page, editable, onEnter, subline = null }: { page: PublicP
   const pickIcon = (icon: string | null) => void actions.update(page.id, { icon });
   const pickCover = (cover: string | null) => void actions.update(page.id, { cover });
   const hasCover = parseCover(page.cover).kind !== "none";
-  const showAddBar = editable && (!page.icon || !hasCover);
+  // KZ-20: a phone has the icon's tile always, and "Add cover" in the page's menu.
+  const phone = usePhone();
+  const showAddBar = editable && !phone && (!page.icon || !hasCover);
+  React.useEffect(() => (phone && editable ? onPageCall("cover", () => setCoverPickerOpen(true)) : undefined), [phone, editable]);
 
   return (
     <div className="group/header">
-      {page.icon ? (
+      {page.icon || phone ? (
         <IconPicker icon={page.icon} onPick={pickIcon} open={pickerOpen} onOpenChange={(o) => editable && setPickerOpen(o)}>
           <button
             type="button"
-            aria-label="Change icon"
+            aria-label={page.icon ? "Change icon" : "Add icon"}
             disabled={!editable}
-            className="mb-2 flex h-[78px] w-[78px] items-center justify-center rounded-md text-[64px] leading-none transition-colors hover:bg-hover disabled:hover:bg-transparent"
+            className="page-icon mb-2 flex h-[78px] w-[78px] items-center justify-center rounded-md text-[64px] leading-none transition-colors hover:bg-hover disabled:hover:bg-transparent"
           >
-            {page.icon}
+            {page.icon ?? <FileText className="h-[30px] w-[30px]" aria-hidden />}
           </button>
         </IconPicker>
+      ) : null}
+      {phone && editable && !hasCover ? (
+        <CoverPicker orgId={workspace.id} pageId={page.id} cover={page.cover} onPick={pickCover} open={coverPickerOpen} onOpenChange={setCoverPickerOpen}>
+          <span className="block h-0" aria-hidden />
+        </CoverPicker>
       ) : null}
       {showAddBar ? (
         <div className="mb-1 flex h-7 items-center gap-1">
@@ -772,7 +796,7 @@ function PageHeader({ page, editable, onEnter, subline = null }: { page: PublicP
             </CoverPicker>
           ) : null}
         </div>
-      ) : !page.icon ? (
+      ) : !page.icon && !phone ? (
         <div className="mb-1 h-7" />
       ) : null}
       <textarea
@@ -810,7 +834,10 @@ function PageHeader({ page, editable, onEnter, subline = null }: { page: PublicP
             : "mb-4 md:text-[42px] md:leading-[1.08] md:tracking-[-0.025em]",
         )}
       />
-      {subline ? <p className="mb-6 text-[15px] text-muted-foreground">{subline}</p> : null}
+      {subline ? <p className="page-meta mb-6 text-[15px] text-muted-foreground">{subline}</p> : null}
+      {!subline && section !== null ? (
+        <p className="page-meta text-[15px] text-muted-foreground md:hidden">{section ? `${section}, edited ${formatAgo(page.updatedAt)}` : `Edited ${formatAgo(page.updatedAt)}`}</p>
+      ) : null}
     </div>
   );
 }
@@ -959,7 +986,7 @@ function PageActions({
           aria-label="Comments"
           aria-pressed={commentsOpen}
           onClick={onComments}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
+          className="max-md:hidden inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
         >
           <MessageSquare className="h-[18px] w-[18px]" aria-hidden />
         </button>
@@ -970,7 +997,7 @@ function PageActions({
           aria-label="History"
           aria-pressed={historyOpen}
           onClick={onHistory}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
+          className="max-md:hidden inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
         >
           <History className="h-[18px] w-[18px]" aria-hidden />
         </button>
@@ -983,7 +1010,7 @@ function PageActions({
             aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
             aria-pressed={isFavorite}
             onClick={() => void actions.setFavorite(page, !isFavorite)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
+            className="max-md:hidden inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected md:h-7 md:w-7 touch:h-10 touch:w-10"
           >
             <Star className={cn("h-[18px] w-[18px]", isFavorite && "fill-[#F5B400] text-[#F5B400]")} aria-hidden />
           </button>
@@ -997,11 +1024,36 @@ function PageActions({
               aria-label="More"
               className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected data-[state=open]:bg-hover md:h-7 md:w-7 touch:h-10 touch:w-10"
             >
-              <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden />
+              <MoreHorizontal className="h-[18px] w-[18px] max-md:hidden" aria-hidden />
+              <span className="md:hidden" aria-hidden>
+                <MoreGlyph />
+              </span>
             </button>
           </DropdownMenuTrigger>
         </Tooltip>
         <DropdownMenuContent align="end">
+          {/* KZ-20: the header's other buttons, on a phone. */}
+          {trashed || guest ? null : (
+            <DropdownMenuItem className="md:hidden" onSelect={() => void actions.setFavorite(page, !isFavorite)}>
+              <Star className={cn(isFavorite && "fill-current")} aria-hidden />
+              {isFavorite ? "Remove from favorites" : "Add to favorites"}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem className="md:hidden" onSelect={onComments}>
+            <MessageSquare aria-hidden />
+            Comments
+          </DropdownMenuItem>
+          <DropdownMenuItem className="md:hidden" onSelect={onHistory}>
+            <History aria-hidden />
+            History
+          </DropdownMenuItem>
+          {trashed || guest || parseCover(page.cover).kind !== "none" ? null : (
+            <DropdownMenuItem className="md:hidden" onSelect={() => window.setTimeout(() => callPage("cover"), 60)}>
+              <ImagePlus aria-hidden />
+              Add cover
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator className="md:hidden" />
           <DropdownMenuItem
             onSelect={() => {
               void navigator.clipboard

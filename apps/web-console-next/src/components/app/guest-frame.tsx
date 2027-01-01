@@ -11,7 +11,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Check, ChevronsLeft, ChevronsUpDown, FileText, LogOut } from "lucide-react";
+import { Check, ChevronsLeft, ChevronDown, ChevronsUpDown, FileText, LogOut } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,7 +30,7 @@ import { JoinableWorkspaces } from "./joinable-workspaces";
 import { WorkspaceSquare } from "./workspace-square";
 
 const ROW =
-  "flex h-[34px] w-full touch:h-11 touch:gap-3 touch:text-[15px] items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground";
+  "menu-row flex h-[34px] w-full touch:h-11 touch:gap-3 touch:text-[15px] items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground";
 const ROW_CURRENT =
   "bg-[var(--sidebar-current)] text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-[var(--sidebar-current)]";
 
@@ -41,7 +41,7 @@ export function GuestSidebar({ onCollapse, onNavigate }: { onCollapse?: () => vo
   const pages = guest?.pages ?? [];
   return (
     <div className="sidebar-scope group/sidebar flex h-full min-h-0 w-full flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-0.5 px-2.5 touch:h-14">
+      <div className="menu-top flex h-12 shrink-0 items-center gap-0.5 px-2.5 touch:h-14">
         <GuestSwitcher onNavigate={onNavigate} />
         {onCollapse ? (
           <Tooltip label="Close sidebar">
@@ -58,9 +58,9 @@ export function GuestSidebar({ onCollapse, onNavigate }: { onCollapse?: () => vo
       </div>
       <nav
         aria-label={`Shared with you at ${workspace.name}`}
-        className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[calc(env(safe-area-inset-bottom)+8px)] pt-1"
+        className="menu-scroll scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[calc(env(safe-area-inset-bottom)+8px)] pt-1"
       >
-        <div className="flex h-[30px] items-center px-2.5 text-xs font-semibold text-muted-foreground touch:h-9">Shared with you</div>
+        <div className="menu-label flex h-[30px] items-center px-2.5 text-xs font-semibold text-muted-foreground touch:h-9">Shared with you</div>
         <ul className="space-y-px">
           {pages.map((p) => (
             <li key={p.id}>
@@ -99,12 +99,13 @@ function GuestSwitcher({ onNavigate }: { onNavigate: (() => void) | undefined })
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left transition-colors touch:h-11 hover:bg-hover active:bg-selected data-[state=open]:bg-hover"
+        className="menu-space flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left transition-colors touch:h-11 hover:bg-hover active:bg-selected data-[state=open]:bg-hover"
         aria-label={`${workspace.name}, switch workspace`}
       >
         <WorkspaceSquare name={workspace.name} />
         <span className="min-w-0 truncate text-sm font-medium">{workspace.name}</span>
-        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
+        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint max-md:hidden" aria-hidden />
+        <ChevronDown className="h-[18px] w-[18px] shrink-0 md:hidden" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-[264px]">
         {user ? <DropdownMenuLabel>{user.email}</DropdownMenuLabel> : null}

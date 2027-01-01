@@ -1,4 +1,4 @@
-import { changesLabel, dayEventsBody, eventsSignature, newSentences, statusLine } from "@web-console-next/lib/day";
+import { changesLabel, dayEventsBody, eventsSignature, newSentences, othersLine, statusLine } from "@web-console-next/lib/day";
 
 const ev = (key: string, extra: Record<string, unknown> = {}) => ({
   key,
@@ -33,5 +33,14 @@ describe("KG-28: the day on Home", () => {
     expect(changesLabel(3)).toBe("2 changes today");
     expect([...newSentences(null, ["a", "b"])]).toEqual([]);
     expect([...newSentences(["a", "b"], ["a", "c"])]).toEqual([1]);
+  });
+
+  it("names who else is there, for the card of the next meeting on a phone (KZ-20)", () => {
+    const at = (...names: string[]) => ({ attendees: [{ self: true, name: "Ada" }, ...names.map((name) => ({ name }))] });
+    expect(othersLine(at("Asha Nair", "Tomás", "Linh Tran"))).toBe("Asha, Tomás and Linh");
+    expect(othersLine(at("Asha", "Tomás", "Linh", "Priya"))).toBe("Asha, Tomás and 2 more");
+    expect(othersLine({ attendees: [{ name: null, email: "tomas@example.com" }] })).toBe("tomas");
+    expect(othersLine(at())).toBeNull();
+    expect(othersLine(undefined)).toBeNull();
   });
 });

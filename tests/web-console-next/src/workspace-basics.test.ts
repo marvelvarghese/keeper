@@ -3,7 +3,6 @@
 // invitation screen says.
 import { isFirstRun, landingPath } from "@web-console-next/lib/landing";
 import { inviteView, joinFailure } from "@web-console-next/lib/invite";
-import { buildSidebarNav } from "@web-console-next/lib/nav";
 import { loginPathFor, safeRedirectTarget, signInIntentFor } from "@web-console-next/lib/redirect";
 import { resolveLanding } from "@web-console-next/lib/resolve-landing";
 import { canManageMembers, canRenameWorkspace } from "@web-console-next/lib/roles";
@@ -25,15 +24,6 @@ describe("what a role may do, from the role the API states", () => {
   ])("%p may rename and manage members: %p", (role, may) => {
     expect(canRenameWorkspace(role)).toBe(may);
     expect(canManageMembers(role)).toBe(may);
-  });
-
-  it("offers Invite members in the sidebar by that role, with nothing asked", () => {
-    const ids = (role: string | null) =>
-      buildSidebarNav("acme", { canInvite: canManageMembers(role) }).bottom.map((i) => i.id);
-    expect(ids("owner")).toEqual(["settings", "invite"]);
-    expect(ids("admin")).toEqual(["settings", "invite"]);
-    expect(ids("viewer")).toEqual(["settings"]);
-    expect(ids(null)).toEqual(["settings"]);
   });
 });
 

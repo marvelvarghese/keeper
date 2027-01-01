@@ -12,6 +12,10 @@ const PAGE_SPRING: Spring = { response: 0.4, damping: 0.92 };
 
 /** Where a heading comes to rest under the top of the page, in px. */
 const REST = 20;
+/** What lies over the top of the page: a phone's header. */
+function covered(page: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(page).scrollPaddingTop) || 0;
+}
 /** A heading this far down the page or higher is the one being read. */
 const READ = 120;
 /** The lines take at most this much of the page's height. */
@@ -94,7 +98,7 @@ export function HeadingRail({ scope }: { scope: React.RefObject<HTMLElement | nu
       if (went.current && Math.abs(page.scrollTop - went.current.top) < 4) return setRead(went.current.index);
       if (held.current !== null || stop.current) return;
       went.current = null;
-      const from = page.getBoundingClientRect().top;
+      const from = page.getBoundingClientRect().top + covered(page);
       setRead(
         headingRead(
           headings.map((h) => h.el.getBoundingClientRect().top - from),
@@ -137,7 +141,7 @@ export function HeadingRail({ scope }: { scope: React.RefObject<HTMLElement | nu
     const heading = shown[index];
     if (!page || !heading) return;
     const from = page.scrollTop;
-    const to = Math.max(0, Math.min(page.scrollHeight - page.clientHeight, from + heading.el.getBoundingClientRect().top - page.getBoundingClientRect().top - REST));
+    const to = Math.max(0, Math.min(page.scrollHeight - page.clientHeight, from + heading.el.getBoundingClientRect().top - page.getBoundingClientRect().top - covered(page) - REST));
     went.current = { index, top: to };
     setRead(index);
     stop.current?.();
