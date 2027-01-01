@@ -1,4 +1,4 @@
-import { freeGaps, hhmm, planSlots, stripPercent } from "@web-console-next/lib/day-strip";
+import { freeGaps, hhmm, planSlots, stripPercent, dayMeetings } from "@web-console-next/lib/day-strip";
 
 // KG-29: the day strip's scheduler. Times are local, as the member sees them.
 const t = (h: number, m = 0) => new Date(2026, 11, 16, h, m).toISOString();
@@ -38,5 +38,28 @@ describe("the day strip", () => {
     expect(stripPercent(new Date(2026, 11, 16, 13, 0), now)).toBe(50);
     expect(stripPercent(new Date(2026, 11, 16, 7, 0), now)).toBe(0);
     expect(stripPercent(new Date(2026, 11, 16, 20, 0), now)).toBe(100);
+  });
+});
+
+describe("today's meetings with a line for now (KL-3)", () => {
+  const day = (h: number, m = 0) => new Date(2027, 0, 4, h, m);
+  const ev = (key: string, h: number, more: { allDay?: boolean; declined?: boolean } = {}) => ({
+    key,
+    title: key,
+    startsAt: day(h).toISOString(),
+    endsAt: day(h + 1).toISOString(),
+    allDay: false,
+    declined: false,
+    ...more,
+  });
+  const events = [ev("late", 16), ev("early", 9), ev("noon", 12), ev("holiday", 0, { allDay: true }), ev("no", 10, { declined: true })];
+
+  it("leaves out whole days and what was declined, in order", () => {
+    expect(dayMeetings(events, day(8)).meetings.map((e) => e.key)).toEqual(["early", "noon", "late"]);
+  });
+
+  it("puts now before the next one to begin, and last when all have", () => {
+    expect([day(8), day(9, 30), day(12), day(18)].map((now) => dayMeetings(events, now).nowAt)).toEqual([0, 1, 2, 3]);
+    expect(dayMeetings([], day(9))).toEqual({ meetings: [], nowAt: 0 });
   });
 });

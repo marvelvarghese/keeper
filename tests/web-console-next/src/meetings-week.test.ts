@@ -100,7 +100,6 @@ describe("KG-24: the week", () => {
   it("is a sidebar link at /w/<slug>/meetings that the top bar calls Meetings", () => {
     expect(workspaceMeetingsPath("acme")).toBe("/w/acme/meetings");
     expect(screenTitle("/w/acme/meetings")).toBe("Meetings");
-    const top = buildSidebarNav("acme", { canInvite: false }).top;
-    expect(top.map((i) => i.id)).toEqual(["note", "search", "chat", "home", "inbox", "meeting", "meetings"]);
+    expect(buildSidebarNav("acme", { canInvite: false }).places.map((i) => i.id)).toEqual(["home", "meetings", "ask"]);
   });
 });

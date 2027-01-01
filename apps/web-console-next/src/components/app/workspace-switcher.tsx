@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, Download, LogOut, Plus, Settings } from "lucide-react";
+import { Check, ChevronsUpDown, Download, LogOut, Plus, Settings, UserPlus } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CREATE_WORKSPACE_PATH, pagePath, workspaceHomePath } from "@/lib/routes";
 import { useSignOut } from "@/lib/use-account";
+import { canManageMembers } from "@/lib/roles";
 import { showsInstallRow } from "@/lib/install";
 import { useFrame } from "./frame-context";
 import { JoinableWorkspaces } from "./joinable-workspaces";
@@ -90,6 +91,17 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | u
           <Settings aria-hidden />
           Settings
         </DropdownMenuItem>
+        {canManageMembers(workspace.role) ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              onNavigate?.();
+              openSettings("members", { focusInvite: true });
+            }}
+          >
+            <UserPlus aria-hidden />
+            Invite members
+          </DropdownMenuItem>
+        ) : null}
         {showsInstallRow(install) ? (
           <DropdownMenuItem
             onSelect={() => {

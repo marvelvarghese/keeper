@@ -1,23 +1,27 @@
 /**
- * The sidebar as data. Two groups, with the page tree's slot between them:
+ * The sidebar as data, with the page tree's slot between `top` and the foot:
  *
- *   New note, Search, Chat, Home, New meeting, Meetings ← `top`
- *   (Favorites, Pages)      ← mounted by components/app/sidebar-pages.tsx
- *   Settings, Invite members ← `bottom` (inviting, for those who may)
+ *   Search
+ *   Home, Meetings, Ask     ← `places`, one row (a phone has them at its foot)
+ *   Inbox, All pages        ← `top`
+ *   (Favorites, Meetings, Pages) ← mounted by components/pages/sidebar-pages.tsx
+ *   Settings, Invite members ← `bottom`, on a phone; a wide screen has the
+ *                              person and New page at the menu's foot (KL-3)
  *
  * A `link` row goes to an address and can be the current one; an `action` row
  * opens something (search, settings) and is wired by the frame. Dependency-free.
  */
 
-import { workspaceHomePath, workspaceMeetingsPath } from "./routes";
+import { workspaceHomePath, workspaceMeetingsPath, workspacePagesPath } from "./routes";
 
-export type NavIcon = "note" | "search" | "chat" | "home" | "inbox" | "meeting" | "meetings" | "settings" | "invite";
+export type NavIcon = "search" | "ask" | "home" | "inbox" | "meetings" | "pages" | "settings" | "invite";
 
 export type NavItem =
-  | { id: "home" | "meetings"; kind: "link"; label: string; icon: NavIcon; href: string }
-  | { id: "note" | "search" | "chat" | "inbox" | "meeting" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
+  | { id: "home" | "meetings" | "pages"; kind: "link"; label: string; icon: NavIcon; href: string }
+  | { id: "search" | "ask" | "inbox" | "settings" | "invite"; kind: "action"; label: string; icon: NavIcon };
 
 export interface SidebarNav {
+  places: NavItem[];
   top: NavItem[];
   bottom: NavItem[];
 }
@@ -31,19 +35,19 @@ export function buildSidebarNav(workspaceSlug: string, { canInvite }: SidebarNav
   const bottom: NavItem[] = [{ id: "settings", kind: "action", label: "Settings", icon: "settings" }];
   if (canInvite) bottom.push({ id: "invite", kind: "action", label: "Invite members", icon: "invite" });
   return {
-    top: [
-      // KP-10: the composer. First, because writing something down is what the app is for.
-      { id: "note", kind: "action", label: "New note", icon: "note" },
-      { id: "search", kind: "action", label: "Search", icon: "search" },
-      // KH-3: a question about the page on screen or about everything.
-      { id: "chat", kind: "action", label: "Chat", icon: "chat" },
+    places: [
       { id: "home", kind: "link", label: "Home", icon: "home", href: workspaceHomePath(workspaceSlug) },
+      // KG-24: the week of meetings, marked while one waits for notes.
+      { id: "meetings", kind: "link", label: "Meetings", icon: "meetings", href: workspaceMeetingsPath(workspaceSlug) },
+      // KH-3: a question about the page on screen or about everything.
+      { id: "ask", kind: "action", label: "Ask", icon: "ask" },
+    ],
+    top: [
+      { id: "search", kind: "action", label: "Search", icon: "search" },
       // KC-9: mentions and replies; the unread count sits on the row.
       { id: "inbox", kind: "action", label: "Inbox", icon: "inbox" },
-      // KG-5: makes a meeting page and opens it.
-      { id: "meeting", kind: "action", label: "New meeting", icon: "meeting" },
-      // KG-24: the week of meetings, and the count still waiting for notes.
-      { id: "meetings", kind: "link", label: "Meetings", icon: "meetings", href: workspaceMeetingsPath(workspaceSlug) },
+      // KG-23: every page in one list.
+      { id: "pages", kind: "link", label: "All pages", icon: "pages", href: workspacePagesPath(workspaceSlug) },
     ],
     bottom,
   };

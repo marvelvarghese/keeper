@@ -20,6 +20,7 @@
        where something records, is late or is lost. */
     --font-sans: "Familjen Grotesk Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont,
       "Segoe UI", Helvetica, Arial, sans-serif;
+    --font-display: "Familjen Grotesk Variable", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
     /* Surfaces */
@@ -166,6 +167,19 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+  /* KL-3: on a wide screen the words are in the system's own letters, and
+     titles and headings keep Keeper's. A phone has Keeper's throughout. */
+  @media (min-width: 768px) {
+    :root {
+      --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    h1,
+    h2,
+    h3,
+    .page-title {
+      font-family: var(--font-display);
+    }
   }
   body {
     font-size: 14px;
@@ -671,7 +685,165 @@
         display: none;
       }
     }
-    /* The menu over the page, while it is used (components/app/use-menu-over.ts). */
+    /* KL-3: the box to write or ask in, on Home and, from a button, over the
+     foot of any other screen. */
+  .write-box {
+    border-radius: 20px;
+    background: rgb(var(--background));
+    box-shadow: 0 0 0 1.5px var(--input);
+    padding: 14px 12px 10px 18px;
+    transition: box-shadow 150ms;
+  }
+  .write-box:focus-within {
+    box-shadow: 0 0 0 2px var(--foreground);
+  }
+  .app-write {
+    position: absolute;
+    inset: auto 0 20px 0;
+    z-index: 24;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    transition:
+      transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 160ms;
+  }
+  .app-write > * {
+    pointer-events: auto;
+  }
+  .app-write[data-away]:not(:focus-within) {
+    opacity: 0;
+    transform: translateY(140%);
+    visibility: hidden;
+  }
+  .app-write[data-open] .write-box {
+    box-shadow:
+      0 0 0 1.5px var(--foreground),
+      var(--shadow-float);
+  }
+  .app-write-button {
+    height: 36px;
+    padding: 0 18px;
+    border-radius: 18px;
+    background: rgb(var(--background));
+    color: var(--muted-foreground);
+    font-size: 15px;
+    box-shadow: var(--shadow-float);
+  }
+  .app-write-button:hover {
+    color: var(--foreground);
+  }
+  /* A meeting's page has a bar of its own there, and words being written come first. */
+  html[data-own-foot] .app-write,
+  .app-card:has(main :is(input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]):focus) .app-write {
+    display: none;
+  }
+  /* KL-3: Home. What is to do beside the day's meetings, and recent pages as sheets. */
+  .home-view {
+    container: home / inline-size;
+  }
+  @container home (min-width: 600px) {
+    .home-columns {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+      gap: 44px;
+    }
+    .home-columns > :only-child {
+      grid-column: 1 / -1;
+    }
+  }
+  .home-sheets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 10px;
+  }
+  @container home (min-width: 600px) {
+    .home-sheets {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  .home-sheet {
+    display: block;
+    border-radius: 14px;
+  }
+  .home-sheet-paper {
+    position: relative;
+    display: block;
+    height: 148px;
+    overflow: hidden;
+    padding: 14px 15px 0;
+    border-radius: 12px;
+    background: rgb(var(--background));
+    box-shadow:
+      0 0 0 1px var(--card-edge),
+      0 8px 18px -12px rgba(28, 27, 46, 0.3);
+    transition:
+      transform 200ms,
+      box-shadow 200ms;
+  }
+  .home-sheet:hover .home-sheet-paper {
+    transform: translateY(-3px);
+    box-shadow:
+      0 0 0 1px var(--input),
+      0 16px 26px -14px rgba(28, 27, 46, 0.4);
+  }
+  .home-sheet-cover {
+    height: 34px;
+    margin: -14px -15px 9px;
+  }
+  .home-sheet-cover:not(.hidden) {
+    display: block;
+  }
+  .home-sheet-icon {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 17px;
+    line-height: 1.2;
+  }
+  .home-sheet-title {
+    display: block;
+    overflow: hidden;
+    margin-bottom: 5px;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  .home-sheet-line {
+    display: block;
+    overflow: hidden;
+    max-height: 3.9em;
+    margin-bottom: 3px;
+    font-size: 7px;
+    line-height: 1.3;
+    color: var(--muted-foreground);
+  }
+  .home-sheet-line[data-kind="heading"] {
+    margin-top: 5px;
+    font-family: var(--font-display);
+    font-size: 8.5px;
+    font-weight: 700;
+    color: var(--foreground);
+  }
+  .home-now {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 20px;
+    padding: 0 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-late);
+  }
+  .home-now::after {
+    content: "";
+    flex: 1;
+    height: 1.5px;
+    background: currentColor;
+    opacity: 0.5;
+  }
+  /* The menu over the page, while it is used (components/app/use-menu-over.ts). */
     .app-edge {
       position: absolute;
       inset: 0 auto 0 0;

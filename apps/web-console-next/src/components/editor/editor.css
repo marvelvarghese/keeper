@@ -55,6 +55,30 @@
   font-weight: 600 !important;
 }
 
+/* KL-3: on a wide screen, for reading: larger words, and headings in Keeper's letters. */
+@media (min-width: 768px) {
+  .keeper-editor .bn-editor {
+    font-size: 17px;
+  }
+  .keeper-editor .bn-editor .bn-inline-content {
+    line-height: 1.65;
+  }
+  .keeper-editor .bn-block-content[data-content-type="heading"] {
+    font-family: var(--font-display);
+    font-weight: 700 !important;
+    letter-spacing: -0.015em;
+  }
+  .keeper-editor .bn-block-content[data-content-type="heading"] .bn-inline-content {
+    line-height: 1.25;
+  }
+  .keeper-editor [data-content-type="heading"][data-level="2"] {
+    --level: 25px;
+  }
+  .keeper-editor [data-content-type="heading"][data-level="3"] {
+    --level: 19px;
+  }
+}
+
 /* Placeholders and selection in Keeper's colours. */
 .keeper-editor .bn-inline-content:has(> .ProseMirror-trailingBreak:only-child)::before {
   color: var(--faint);

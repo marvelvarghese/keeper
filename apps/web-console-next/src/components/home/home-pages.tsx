@@ -11,10 +11,13 @@ import { pageTitle } from "@/lib/page-tree";
 import { sidebarTeamspaces } from "@/lib/teamspaces";
 import { formatAgo } from "@/lib/relative-time";
 import { pagePath, workspacePagesPath } from "@/lib/routes";
+import { HomeSheets } from "./home-sheets";
 import { HOME_HEADING } from "./home-view";
 
 /** How many recent pages Home lists. */
 const RECENT_SHOWN = 6;
+/** …and how many are sheets on a wide screen (KL-3). */
+const SHEETS = 4;
 
 /** Home's pages: the ones opened last, as a list. */
 export function useHomePages() {
@@ -57,7 +60,9 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
       ) : list.length === 0 ? (
         <p className="text-[15px] text-faint">Pages you open show up here.</p>
       ) : (
-        <ul className="-mx-3 space-y-0.5">
+        <>
+        <HomeSheets recents={list.slice(0, SHEETS)} now={now} />
+        <ul className="-mx-3 space-y-0.5 md:hidden">
           {list.map(({ page, visitedAt }) => (
             <li key={page.id}>
               <Link
@@ -79,6 +84,7 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
             </li>
           ))}
         </ul>
+        </>
       )}
     </section>
   );

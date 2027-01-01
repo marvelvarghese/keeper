@@ -4,12 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight, Plus, X } from "lucide-react";
 import type { PublicMeeting } from "@saas/contracts/meetings";
 import type { GetPageResponse } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import { PageRow, RowScope, useTree } from "@/components/pages/sidebar-pages";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { readMeetingsMovedSeen, readMeetingsOpen, writeMeetingsMovedSeen, writeMeetingsOpen } from "@/lib/local-state";
 import { sidebarMeetings } from "@/lib/meetings/filing";
@@ -20,14 +21,19 @@ import { pageIdFromPath, workspaceMeetingsPath } from "@/lib/routes";
 import { useCached } from "@/lib/use-cached";
 import { useAllMeetings, useIsOnline, useWaiting } from "./use-all-meetings";
 import { useFiling } from "./use-filing";
+import { useCreateMeeting } from "./use-meetings";
 
 /**
- * Meetings in the sidebar (KG-33): `row`, the link to the screen with its
- * count, and under it the member's five latest meetings, the one being read,
- * and See all. The rows are the tree's own. A filed meeting dropped on the
- * row comes out of its page.
+ * Meetings in the sidebar (KG-33): under a label that opens and closes them,
+ * the member's five latest meetings, the one being read, and See all. The rows
+ * are the tree's own. A filed meeting dropped on the label comes out of its
+ * page. The screen itself is one of the three places above (KL-3); a phone has
+ * it at its foot, and no list here.
  */
-export function SidebarMeetings({ row }: { row: React.ReactNode }) {
+export function SidebarMeetings() {
+  const { workspace } = useFrame();
+  const { onNavigate } = useTree();
+  const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
   const { orgId, drag, setDrag, dragged } = useTree();
   const filing = useFiling();
   const [open, setOpen] = React.useState(readMeetingsOpen);
@@ -61,26 +67,38 @@ export function SidebarMeetings({ row }: { row: React.ReactNode }) {
   };
 
   return (
-    <>
-      <div {...drop} className={cn("relative rounded-[10px] [&>a]:pr-9 touch:[&>a]:pr-12", over && "bg-primary/15")}>
-        {row}
+    <section aria-label="Latest meetings" className="mt-4 max-md:hidden">
+      <div {...drop} className={cn("group/label flex h-[30px] items-center rounded-[10px] pr-2.5 touch:h-9", over && "bg-primary/15")}>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
-          aria-label={open ? "Hide your latest meetings" : "Show your latest meetings"}
           onClick={toggle}
-          className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-[8px] text-muted-foreground hover:bg-selected hover:text-foreground touch:right-0 touch:h-11 touch:w-11"
+          className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-[10px] px-2.5 text-left text-[13px] font-semibold text-muted-foreground hover:text-foreground"
         >
-          <ChevronRight className={cn("h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden />
+          Latest meetings
+          <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-90")} aria-hidden />
         </button>
+        <Tooltip label="New meeting">
+          <button
+            type="button"
+            aria-label="New meeting"
+            onClick={() => {
+              onNavigate?.();
+              void createMeeting();
+            }}
+            className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/label:opacity-100 touch:h-8 touch:w-8 [@media(pointer:coarse)]:opacity-100"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </Tooltip>
       </div>
       {open ? (
-        <div id={listId} className="pl-3">
+        <div id={listId}>
           <Latest orgId={orgId} />
         </div>
       ) : null}
-    </>
+    </section>
   );
 }
 
@@ -183,7 +201,7 @@ function MovedLine({ orgId, userId, close }: { orgId: string; userId: string; cl
   if (!query.data || meetings.length === 0) return null;
   return (
     <p role="note" className="mt-2 flex items-start gap-1 rounded-[10px] bg-hover py-1 pl-2.5 pr-1 text-[13px] text-muted-foreground">
-      <span className="py-1">Meetings are now under Meetings, above.</span>
+      <span className="py-1">Meetings are now under Latest meetings, above.</span>
       <button
         type="button"
         aria-label="Close"
