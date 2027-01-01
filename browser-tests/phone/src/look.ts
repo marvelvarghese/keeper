@@ -6,6 +6,8 @@ export const look = (at: Locator) =>
     // A screen slides in: measure it where it stands, not on its way.
     const moving = document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
     await Promise.all(moving.map((a) => a.finished.catch(() => undefined)));
+    // WebKit says "finished" before it has drawn the last of it.
+    for (let i = 0; i < 2; i++) await new Promise((drawn) => requestAnimationFrame(drawn));
     const s = getComputedStyle(el);
     const { width, height, left, right, top } = el.getBoundingClientRect();
     const round = (n: number) => Math.round(n * 10) / 10;
