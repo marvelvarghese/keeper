@@ -108,6 +108,7 @@ export function LoginScreen({ mode = "login" }: { mode?: "login" | "signup" }) {
         }
       : {
           heading: "Welcome back",
+          phoneHeading: "Write it down.\nFind it again.",
           sub: `Log in to ${name} with your email. We'll email you a code.`,
           switchPrompt: `New to ${name}?`,
           switchLabel: "Create an account",

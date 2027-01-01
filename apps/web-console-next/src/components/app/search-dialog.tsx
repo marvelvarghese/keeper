@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AudioLines, FileText, MessageCircleQuestion, Search, SquarePen } from "lucide-react";
+import { AudioLines, FileText, MessageCircleQuestion, Search, SquarePen, X } from "lucide-react";
 import { CHAT_TEXT_MAX_LENGTH } from "@saas/contracts/chat";
 import { usePhone } from "@/components/phone/use-phone";
 import { useCreateMeeting } from "@/components/meetings/use-meetings";
@@ -47,13 +47,15 @@ export function SearchDialog({
   const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
 
   // Not while the first results are on their way: Enter would ask, and not open.
-  const question = phone || (searching && results.length === 0) ? "" : query.trim().slice(0, CHAT_TEXT_MAX_LENGTH);
+  // A phone offers to ask when nothing was found (KZ-21).
+  const question = (phone ? results.length > 0 || searching : searching && results.length === 0) ? "" : query.trim().slice(0, CHAT_TEXT_MAX_LENGTH);
   const shown = results.find((r) => r.id === chosen) ?? null;
 
   // The first row is the chosen one until somebody moves: results come in two
   // answers, and the better ones come last, above the others.
   const moved = React.useRef(false);
-  const first = commands[0] ? `command:${commands[0].id}` : (results[0]?.id ?? (question ? ASK : ""));
+  const command = commands[0] ? `command:${commands[0].id}` : undefined;
+  const first = (phone ? (results[0]?.id ?? command) : (command ?? results[0]?.id)) ?? (question ? ASK : "");
   React.useEffect(() => {
     moved.current = false;
   }, [query, kind, open]);
@@ -69,16 +71,34 @@ export function SearchDialog({
     }
   }, [open]);
 
+  // First on a wide screen; on a phone after what was found, as the design has it.
+  const doing = commands.map((c) => (
+              <CommandItem
+                key={c.id}
+                data-command=""
+                value={`command:${c.id}`}
+                onSelect={() => {
+                  onOpenChange(false);
+                  if (c.id === "new-meeting") void createMeeting();
+                  else if (c.id === "new-note") openCapture();
+                }}
+              >
+                {c.id === "new-note" ? <SquarePen aria-hidden /> : <AudioLines aria-hidden />}
+                <span className="truncate">{c.label}</span>
+              </CommandItem>
+            ));
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         hideClose
+        sheet={false}
         aria-describedby={undefined}
         className={cn(
           "top-24 block max-w-[700px] lg:top-16 lg:max-w-[1040px] translate-y-0 gap-0 overflow-hidden rounded-[22px] p-0 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
-          // A phone (KG-18): the whole screen, the field at the top under the
-          // status bar, the results down to the home indicator.
-          "max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-none max-md:w-screen max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]",
+          // A phone: the whole screen; the field is over an iPhone's keyboard,
+          // and at the top of an Android phone (KZ-21, styles/phone-screens.css).
+          "find",
         )}
       >
         <DialogTitle className="sr-only">Search</DialogTitle>
@@ -103,19 +123,20 @@ export function SearchDialog({
           }}
           className="max-md:min-h-0 max-md:flex-1"
         >
-          <div className="flex items-center gap-3 border-b py-2 pl-[22px] pr-3.5">
+          <div className="find-bar flex items-center gap-3 border-b py-2 pl-[22px] pr-3.5">
             <Search className="h-[22px] w-[22px] shrink-0 text-muted-foreground" aria-hidden />
             <CommandInput
               value={query}
               onValueChange={setQuery}
               placeholder={`Search ${workspace.name}`}
             />
-            <DialogClose className="h-11 shrink-0 rounded-[10px] px-2.5 text-sm font-semibold text-muted-foreground hover:bg-hover hover:text-foreground">
-              Close
+            <DialogClose className="find-x h-11 shrink-0 rounded-[10px] px-2.5 text-sm font-semibold text-muted-foreground hover:bg-hover hover:text-foreground">
+              <X className="md:hidden" aria-hidden />
+              <span className="max-md:sr-only">Close</span>
             </DialogClose>
           </div>
           {/* KG-30: narrow the results to pages or meetings. */}
-          <div role="group" aria-label="Show" className="flex gap-1 px-[18px] pb-1.5 pt-2.5">
+          <div role="group" aria-label="Show" className="phone-chips find-kinds flex gap-1 px-[18px] pb-1.5 pt-2.5">
             {SEARCH_KINDS.map((k) => (
               <button
                 key={k.id}
@@ -131,27 +152,16 @@ export function SearchDialog({
               </button>
             ))}
           </div>
-          <div className="search-body">
+          <div className="search-body find-body">
           <CommandList className="max-md:max-h-none max-md:flex-1 max-md:overscroll-contain max-md:pb-[calc(env(safe-area-inset-bottom)+8px)]">
             {searching || commands.length > 0 ? null : <CommandEmpty>No results</CommandEmpty>}
-            {commands.map((c) => (
-              <CommandItem
-                key={c.id}
-                value={`command:${c.id}`}
-                onSelect={() => {
-                  onOpenChange(false);
-                  if (c.id === "new-meeting") void createMeeting();
-                  else if (c.id === "new-note") openCapture();
-                }}
-              >
-                {c.id === "new-note" ? <SquarePen aria-hidden /> : <AudioLines aria-hidden />}
-                <span className="truncate">{c.label}</span>
-              </CommandItem>
-            ))}
+            {phone ? null : doing}
+            {phone && !query.trim() && results.length > 0 ? <p className="phone-group">Recent</p> : null}
             {results.map((r) => (
               <CommandItem
                 key={r.id}
                 value={r.id}
+                data-meeting={r.kind === "meeting" ? "" : undefined}
                 onSelect={() => {
                   onOpenChange(false);
                   router.push(r.href);
@@ -176,6 +186,8 @@ export function SearchDialog({
                 )}
               </CommandItem>
             ))}
+            {phone && commands.length > 0 ? <p className="phone-group">Do something</p> : null}
+            {phone ? doing : null}
             {question ? (
               <CommandItem
                 value={ASK}

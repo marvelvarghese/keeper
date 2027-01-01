@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { FileText } from "lucide-react";
 import type { ChatSourcePart, PublicChatMessage } from "@saas/contracts/chat";
 import { answerBlocks, answerPieces, type AnswerBlock, type AnswerInline } from "@saas/blocks/answer";
 import { cn } from "@/lib/cn";
@@ -31,7 +32,7 @@ export function Answer({ message, retry, canDecide, onDecide, teamspaceName, hea
   const failed = message.status === "failed" ? runFailure(message.error) : null;
   const looking = tools.filter((t) => t.status === "running");
   return (
-    <div className="min-w-0 space-y-2">
+    <div className="ask-answer min-w-0 space-y-2">
       {tools.length > 0 ? (
         running && !text ? (
           <ul className="space-y-1 text-[13px] text-muted-foreground">
@@ -58,7 +59,7 @@ export function Answer({ message, retry, canDecide, onDecide, teamspaceName, hea
       ) : null}
       {running && !text && looking.length === 0 ? <p className="animate-pulse text-[13px] text-muted-foreground motion-reduce:animate-none">Thinking…</p> : null}
       {text ? (
-        <div className="space-y-2 break-words text-[15px] leading-[1.55] text-foreground">
+        <div className="ask-text space-y-2 break-words text-[15px] leading-[1.55] text-foreground">
           {answerPieces(text).map((piece, i) => (
             <Piece key={i} text={piece} sources={sources} slug={drawn.slug} pageId={drawn.pageId} onFollow={drawn.onFollow} />
           ))}
@@ -79,11 +80,12 @@ export function Answer({ message, retry, canDecide, onDecide, teamspaceName, hea
         </p>
       ) : null}
       {sources.length > 0 ? (
-        <ol aria-label="Sources" className="space-y-1 border-t pt-2 text-[13px]">
+        <ol aria-label="Sources" className="ask-sources space-y-1 border-t pt-2 text-[13px]">
           {sources.map((s) => (
             <li key={s.n} className="flex gap-2">
               <span className="shrink-0 tabular-nums text-muted-foreground">{s.n}</span>
               <SourceLink source={s} {...drawn} className="min-w-0 truncate font-medium hover:underline">
+                <FileText className="hidden h-4 w-4 shrink-0" aria-hidden />
                 {sourceTitle(s)}
                 {s.blockId && s.ms === undefined ? headingOf?.(s.pageId, s.blockId) : null}
               </SourceLink>

@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { useSheetPull } from "@/components/phone/use-sheet-pull";
 import { cn } from "@/lib/cn";
 
 export const Dialog = DialogPrimitive.Root;
@@ -15,7 +16,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-overlay data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
+      "sheet-veil fixed inset-0 z-50 bg-overlay data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in",
       className,
     )}
     {...props}
@@ -43,13 +44,27 @@ export const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     /** Leave the corner × out: the dialog has its own way to close. */
     hideClose?: boolean;
+    /** On a phone a sheet at the foot, that a finger pulls down (KZ-21); false for one that has a shape of its own there. */
+    sheet?: boolean;
   }
->(({ className, children, hideClose = false, ...props }, ref) => (
+>(({ className, children, hideClose = false, sheet = true, ...props }, ref) => {
+  const closer = React.useRef<HTMLButtonElement>(null);
+  const pull = useSheetPull(() => closer.current?.click());
+  const both = React.useCallback(
+    (el: HTMLDivElement | null) => {
+      if (sheet) pull(el);
+      if (typeof ref === "function") ref(el);
+      else if (ref) ref.current = el;
+    },
+    [sheet, pull, ref],
+  );
+  return (
   <DialogPrimitive.Portal>
     <DialogOverlay />
     <DialogPrimitive.Content
-      ref={ref}
+      ref={both}
       className={cn(
+        sheet && "sheet",
         "fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-32px)] max-w-[400px] -translate-x-1/2 -translate-y-1/2 gap-4",
         // Never taller than the screen between the status bar and the home indicator.
         "max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-32px)] overflow-y-auto overscroll-contain",
@@ -60,21 +75,23 @@ export const DialogContent = React.forwardRef<
       {...props}
     >
       {children}
-      {hideClose ? null : <DialogCloseButton className="absolute right-3 top-3" />}
+      {hideClose ? null : <DialogCloseButton className={cn("absolute right-3 top-3", sheet && "sheet-x")} />}
+      {sheet ? <DialogPrimitive.Close ref={closer} hidden tabIndex={-1} aria-hidden /> : null}
     </DialogPrimitive.Content>
   </DialogPrimitive.Portal>
-));
+  );
+});
 DialogContent.displayName = "DialogContent";
 
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex justify-end gap-2", className)} {...props} />;
+  return <div className={cn("sheet-foot flex justify-end gap-2", className)} {...props} />;
 }
 
 export const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn("text-base font-semibold", className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn("sheet-title text-base font-semibold", className)} {...props} />
 ));
 DialogTitle.displayName = "DialogTitle";
 
@@ -82,6 +99,6 @@ export const DialogDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn("text-sm text-muted-foreground", className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn("sheet-words text-sm text-muted-foreground", className)} {...props} />
 ));
 DialogDescription.displayName = "DialogDescription";

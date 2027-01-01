@@ -45,7 +45,7 @@ export const SelectContent = React.forwardRef<
       position={position}
       sideOffset={sideOffset}
       className={cn(
-        "relative z-50 max-h-80 min-w-[160px] overflow-hidden rounded-md bg-popover text-popover-foreground shadow-float",
+        "pop relative z-50 max-h-80 min-w-[160px] overflow-hidden rounded-md bg-popover text-popover-foreground shadow-float",
         "data-[state=open]:animate-pop-in",
         className,
       )}
@@ -64,7 +64,7 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex h-7 w-full touch:h-10 cursor-default select-none items-center rounded-sm pl-2 pr-8 text-sm outline-none",
+      "pop-item relative flex h-7 w-full touch:h-10 cursor-default select-none items-center rounded-sm pl-2 pr-8 text-sm outline-none",
       "data-[disabled]:pointer-events-none data-[highlighted]:bg-hover data-[disabled]:opacity-40",
       className,
     )}

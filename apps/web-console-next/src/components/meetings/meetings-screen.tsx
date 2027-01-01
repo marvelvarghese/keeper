@@ -23,11 +23,12 @@ import {
   weekDays,
   weekItems,
   weekLabel,
-  type WeekItem, shownSelection, foldLanes, type MoreChip } from "@/lib/meetings-week";
+  type WeekItem, foldLanes, type MoreChip } from "@/lib/meetings-week";
 import { pagePath } from "@/lib/routes";
 import { AllMeetings } from "./all-meetings";
 import { AskMeetings } from "./ask-meetings";
 import { ImportTranscript } from "./import-transcript";
+import { PhoneMeetings } from "./phone-meetings";
 import { useConnectCalendar, useTakeNotes } from "./use-calendar";
 import { useCreateMeeting } from "./use-meetings";
 import { useWeekEvents, useWeekMeetings } from "./use-meetings-week";
@@ -39,7 +40,7 @@ const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const HOURS = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR }, (_, i) => DAY_START_HOUR + i);
 
 /** The time now, refreshed once a minute and when the tab comes back. */
-function useNow(): Date {
+export function useNow(): Date {
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => {
     const tick = () => setNow(new Date());
@@ -56,11 +57,15 @@ function useNow(): Date {
 /**
  * Meetings (KG-24): the week from the member's calendar beside the
  * workspace's meetings. A block that has a meeting page opens it beside the
- * week (KL-5); an event without one is shown there, with Take notes. A phone
- * has the chosen one under the week. Over the week, the recorded meetings still
- * waiting for notes; under it, every meeting (KG-32).
+ * week (KL-5); an event without one is shown there, with Take notes. Over the
+ * week, the recorded meetings still waiting for notes; under it, every meeting
+ * (KG-32). A phone has one day at a time, as a list (KZ-21).
  */
 export function MeetingsScreen() {
+  return usePhone() ? <PhoneMeetings /> : <WeekScreen />;
+}
+
+function WeekScreen() {
   const { workspace } = useFrame();
   const orgId = workspace.id;
   const now = useNow();
@@ -83,26 +88,20 @@ export function MeetingsScreen() {
   const days = weekDays(monday);
   const isThisWeek = monday.getTime() === thisWeek.getTime();
   const todayIndex = isThisWeek ? (now.getDay() + 6) % 7 : -1;
-  // KP-18: with nothing chosen, the meeting on now or next today.
-  // KP-23: a choice from another week does not leave the column empty.
-  // KL-5: on a wide screen nothing is chosen by itself: what is chosen is what is beside.
-  const phone = usePhone();
+  // KL-5: nothing is chosen by itself: what is chosen is what is beside.
   const beside = useBeside();
   const openPageId = beside.shown?.kind === "page" ? beside.shown.at.pageId : null;
-  const shownKey = phone
-    ? shownSelection(selectedKey, items, todayIndex, now)
-    : (items.find((i) => i.meeting && i.meeting.pageId === openPageId)?.key ?? selectedKey);
-  const selected = items.find((i) => i.key === shownKey) ?? null;
+  const shownKey = items.find((i) => i.meeting && i.meeting.pageId === openPageId)?.key ?? selectedKey;
   const choose = (key: string) => {
     const pageId = items.find((i) => i.key === key)?.meeting?.pageId;
-    if (!phone && pageId) {
+    if (pageId) {
       setSelectedKey(null);
       beside.openPage(pageId);
     } else setSelectedKey(key);
   };
   const event = items.find((i) => i.key === selectedKey && !i.meeting) ?? null;
   const closeEvent = React.useCallback(() => setSelectedKey(null), []);
-  const eventSlot = useSidePanel(!phone && event !== null, closeEvent);
+  const eventSlot = useSidePanel(event !== null, closeEvent);
   // KP-18: blocks that overlap, as drawn, sit side by side.
   // KP-20: at most three lanes; a crowded run folds the rest into "+N more".
   const { lanes, hidden, more } = React.useMemo(() => {
@@ -123,7 +122,6 @@ export function MeetingsScreen() {
   const problems = events.data?.problems ?? [];
 
   return (
-    // KG-32: on a phone the chosen meeting stays right under the week, before the list.
     <div className="flex min-h-full flex-col">
     <SidePanel slot={eventSlot}>
       {event ? (
@@ -198,7 +196,7 @@ export function MeetingsScreen() {
                 <Link
                   href={pagePath(workspace.slug, m.pageId)}
                   onClick={(e) => {
-                    if (phone || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                     e.preventDefault();
                     beside.openPage(m.pageId);
                   }}
@@ -302,20 +300,6 @@ export function MeetingsScreen() {
 
       </div>
     </div>
-        {phone ? (
-        <aside className="mx-6 mb-10 shrink-0 rounded-[18px] border bg-[var(--ink-wash)] px-6 py-6" aria-label="Selected meeting">
-          {selected ? (
-            <Selected
-              orgId={orgId}
-              item={selected}
-              href={selected.meeting ? pagePath(workspace.slug, selected.meeting.pageId) : null}
-              onTakeNotes={(record) => selected.event && void takeNotes(selected.event as CalendarEvent, record ? { record } : {})}
-            />
-          ) : (
-            <p className="text-[15px] text-muted-foreground">Choose a meeting in the week to see it here.</p>
-          )}
-        </aside>
-        ) : null}
         <div className="min-w-0 px-6 pb-24 md:px-10">
           <AllMeetings />
         </div>
@@ -422,7 +406,7 @@ function Legend() {
   );
 }
 
-function Selected({
+export function Selected({
   orgId,
   item,
   href,
@@ -441,7 +425,7 @@ function Selected({
         <p className="text-sm text-muted-foreground">
           {date}, {clock(item.start)} to {clock(item.end)}
         </p>
-        <h3 className="break-words text-[26px] font-bold leading-[1.12] tracking-[-0.02em]">{item.title}</h3>
+        <h3 className="meeting-name break-words text-[26px] font-bold leading-[1.12] tracking-[-0.02em]">{item.title}</h3>
         {event && event.attendees.length > 0 ? <p className="text-[15px] text-muted-foreground">{attendeeSummary(event)}</p> : null}
         <p
           className={cn(
@@ -462,7 +446,7 @@ function Selected({
             <Button className={PILL} onClick={() => onTakeNotes(false)}>
               Open the notepad
             </Button>
-            <Button variant="secondary" className={PILL + " border-[1.5px] border-[var(--sidebar-edge)] font-semibold"} onClick={() => onTakeNotes(true)}>
+            <Button variant="secondary" className={PILL + " sheet-button-quiet border-[1.5px] border-[var(--sidebar-edge)] font-semibold"} onClick={() => onTakeNotes(true)}>
               <span className="h-[9px] w-[9px] rounded-full bg-destructive-strong" aria-hidden />
               Take notes and record
             </Button>
@@ -482,7 +466,7 @@ function Selected({
   );
 }
 
-const PILL = "h-[46px] w-full rounded-full text-[15px] font-bold";
+const PILL = "sheet-button h-[46px] w-full rounded-full text-[15px] font-bold";
 
 const GENERAL = "builtin:general";
 

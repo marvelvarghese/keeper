@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
+import { usePhone } from "@/components/phone/use-phone";
 import { cn } from "@/lib/cn";
 import { pageTitle } from "@/lib/page-tree";
 import { pagePath } from "@/lib/routes";
@@ -39,6 +40,7 @@ export function TrashPopover({ onNavigate, inBar = false }: { onNavigate?: (() =
         <span className="truncate">Trash</span>
       </PopoverTrigger>
       <PopoverContent
+        sheet
         side={inBar ? "bottom" : "right"}
         align="end"
         className="flex max-h-[min(480px,70dvh)] w-[min(400px,calc(100vw-16px))] flex-col"
@@ -78,16 +80,19 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
   const actions = usePageActions(workspace.id, workspace.slug);
   const canManage = canPurgePages(workspace.role);
   const [query, setQuery] = React.useState("");
+  // KZ-21: a sheet on a phone, whose keyboard waits to be asked for.
+  const phone = usePhone();
 
   const q = query.trim().toLowerCase();
   const shown = (pages ?? []).filter((p) => !q || pageTitle(p).toLowerCase().includes(q));
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b px-3">
+      {phone ? <h2 className="sheet-title px-2 pb-1">Trash</h2> : null}
+      <div className="pop-field flex items-center gap-2 border-b px-3">
         <Search className="h-4 w-4 shrink-0 text-faint" aria-hidden />
         <input
-          autoFocus
+          autoFocus={!phone}
           aria-label="Search the trash"
           placeholder="Search pages in the trash"
           value={query}
@@ -110,7 +115,7 @@ function TrashList({ onOpenPage, onDelete }: { onOpenPage: () => void; onDelete:
         ) : (
           <ul className="space-y-px">
             {shown.map((page) => (
-              <li key={page.id} className="group/trash flex h-8 touch:h-11 items-center gap-1 rounded-sm pr-1 hover:bg-hover">
+              <li key={page.id} className="trash-row group/trash flex h-8 touch:h-11 items-center gap-1 rounded-sm pr-1 hover:bg-hover">
                 <Link
                   href={pagePath(workspace.slug, page.id)}
                   onClick={onOpenPage}

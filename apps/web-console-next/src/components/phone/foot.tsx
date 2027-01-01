@@ -4,12 +4,13 @@ import * as React from "react";
 import { MessageCircle, Mic, Pencil, Plus } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useFrame } from "@/components/app/frame-context";
-import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { useMeetingPrefs } from "@/components/meetings/use-meeting-prefs";
+import { useCreateMeeting, useMeetingByPage } from "@/components/meetings/use-meetings";
 import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
 import { usePageActions } from "@/components/pages/use-pages";
 import { cn } from "@/lib/cn";
 import { footOf, placeOf, type PlaceId } from "@/lib/phone/places";
+import { pageIdFromPath } from "@/lib/routes";
 import { callPage } from "@/lib/phone/page-call";
 import { PlaceNav } from "./place-nav";
 
@@ -60,7 +61,13 @@ export function Foot({ away, pushed, onPlace }: { away: boolean; pushed: boolean
         ) : null}
         {kind === "page" ? (
           <>
-            {canAsk ? <Box label="Ask about this page" icon={pushed ? <MessageCircle className="h-5 w-5 shrink-0" aria-hidden /> : null} onClick={() => openChat()} /> : <span className="flex-1" />}
+            {/* A database's own, in place of the two after it (styles/phone-screens.css). */}
+            <span className="foot-row-new ml-auto">
+              <Wide label="New row" onClick={() => callPage("row")}>
+                <Plus className="h-[21px] w-[21px]" aria-hidden />
+              </Wide>
+            </span>
+            {canAsk ? <AskHere icon={pushed ? <MessageCircle className="h-5 w-5 shrink-0" aria-hidden /> : null} onClick={() => openChat()} /> : <span className="flex-1" />}
             <Round label="Write on this page" quiet onClick={() => callPage("write")}>
               <Pencil className="h-[22px] w-[22px]" aria-hidden />
             </Round>
@@ -69,6 +76,13 @@ export function Foot({ away, pushed, onPlace }: { away: boolean; pushed: boolean
       </div>
     </div>
   );
+}
+
+/** KZ-21: what it asks about, by what the page is. */
+function AskHere({ icon, onClick }: { icon: React.ReactNode; onClick: () => void }) {
+  const { workspace } = useFrame();
+  const meeting = useMeetingByPage(workspace.id, pageIdFromPath(usePathname() ?? "") ?? "").data;
+  return <Box label={meeting ? "Ask about this meeting" : "Ask about this page"} icon={icon} onClick={onClick} />;
 }
 
 /** A field to look at, a button to press: what is typed is typed where it can be seen whole. */

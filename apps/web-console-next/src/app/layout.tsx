@@ -3,6 +3,7 @@ import "../styles/globals.css";
 import "@fontsource-variable/familjen-grotesk";
 import "../styles/ink.css";
 import "../styles/phone.css";
+import "../styles/phone-screens.css";
 import { Providers } from "./providers";
 import { headers } from "next/headers";
 import { appName, rememberRequestHost, resolveAppConfig, type AppConfig } from "@/lib/app-config";

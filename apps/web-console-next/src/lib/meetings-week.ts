@@ -41,7 +41,7 @@ export interface WeekItem {
   title: string;
   start: Date;
   end: Date;
-  /** 0–4, Monday to Friday. */
+  /** 0–4, Monday to Friday; to 6 in a phone's list. */
   day: number;
   /** Where the block sits in the day, as percentages of 08:00–18:00. */
   topPct: number;
@@ -66,27 +66,27 @@ export function shiftWeek(monday: Date, weeks: number): Date {
   return d;
 }
 
-/** Monday to Friday of the week. */
-export function weekDays(monday: Date): Date[] {
-  return Array.from({ length: 5 }, (_, i) => {
+/** Monday to Friday of the week; a phone's list has all seven (KZ-21). */
+export function weekDays(monday: Date, days = 5): Date[] {
+  return Array.from({ length: days }, (_, i) => {
     const d = new Date(monday);
     d.setDate(d.getDate() + i);
     return d;
   });
 }
 
-/** What to ask the server for: Monday 00:00 to Saturday 00:00. */
-export function weekWindow(monday: Date): { from: Date; to: Date } {
+/** What to ask the server for: Monday 00:00 to Saturday 00:00, or to the next Monday. */
+export function weekWindow(monday: Date, days = 5): { from: Date; to: Date } {
   const to = new Date(monday);
-  to.setDate(to.getDate() + 5);
+  to.setDate(to.getDate() + days);
   return { from: new Date(monday), to };
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** "14 to 18 December", or "29 December to 2 January" across months. */
-export function weekLabel(monday: Date): string {
-  const friday = weekDays(monday)[4]!;
+export function weekLabel(monday: Date, days = 5): string {
+  const friday = weekDays(monday, days)[days - 1]!;
   if (monday.getMonth() === friday.getMonth()) return `${monday.getDate()} to ${friday.getDate()} ${MONTHS[friday.getMonth()]}`;
   return `${monday.getDate()} ${MONTHS[monday.getMonth()]} to ${friday.getDate()} ${MONTHS[friday.getMonth()]}`;
 }
@@ -120,12 +120,14 @@ function statusOf(event: WeekEventLike | null, meeting: WeekMeetingLike | null):
  * The week's blocks: timed, not declined events (with their meeting when one
  * was made from them), then meetings made without an event, each placed in
  * its day between 08:00 and 18:00. Anything outside Monday to Friday or
- * wholly outside the day's hours is left out.
+ * wholly outside the day's hours is left out, but with seven `days`: that is a
+ * phone's list, which has no hours to fit in.
  */
 export function weekItems(
   monday: Date,
   events: ReadonlyArray<WeekEventLike>,
   meetings: ReadonlyArray<WeekMeetingLike>,
+  days = 5,
 ): WeekItem[] {
   const byKey = new Map<string, WeekMeetingLike>();
   meetings.forEach((m) => {
@@ -137,12 +139,12 @@ export function weekItems(
 
   const place = (key: string, title: string, start: Date, end: Date, event: WeekEventLike | null, meeting: WeekMeetingLike | null) => {
     const day = Math.floor((startOfDay(start).getTime() - monday.getTime()) / DAY_MS + 0.5);
-    if (day < 0 || day > 4) return;
+    if (day < 0 || day >= days) return;
     const dayStart = new Date(start.getFullYear(), start.getMonth(), start.getDate(), DAY_START_HOUR);
     const span = (DAY_END_HOUR - DAY_START_HOUR) * 60 * 60 * 1000;
     const from = Math.max(0, start.getTime() - dayStart.getTime());
     const to = Math.min(span, end.getTime() - dayStart.getTime());
-    if (to <= 0 || from >= span) return;
+    if (days <= 5 && (to <= 0 || from >= span)) return;
     items.push({
       key,
       title,

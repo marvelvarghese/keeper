@@ -46,6 +46,7 @@ import { DesktopCallListener } from "@/components/meetings/desktop-calls";
 import { Foot } from "@/components/phone/foot";
 import { PhoneTools } from "@/components/phone/tools";
 import { useStack } from "@/components/phone/use-stack";
+import { useKeyboard } from "@/components/phone/use-keyboard";
 import { PHONE, useSideMenu } from "@/components/phone/use-side-menu";
 import { awayAfter, placeOf, placePath, slideFrom, type PlaceId } from "@/lib/phone/places";
 import { reducedMotion } from "@/lib/phone/spring";
@@ -158,6 +159,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   // --- Sidebar: docked state on <html>; on a phone, a menu under the page;
   // on a window without room for it, over the page while it is used ----------
   const menu = useSideMenu();
+  useKeyboard();
   const { show: showMenu, hide: hideMenu, open: menuOpen } = menu;
   const setDocked = React.useCallback((state: SidebarState) => {
     writeSidebarState(state);
@@ -340,12 +342,13 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             openComposer,
             openChat,
             openSettings,
+            openMenu: openSidebar,
             topbar: { title: titleSlot, actions: actionsSlot },
             guest: guestPages ? { pages: guestPages } : null,
             guestWorkspaces: guestList,
           }
         : null,
-    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openComposer, openChat, openSettings, titleSlot, actionsSlot, guestPages, guestList],
+    [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openComposer, openChat, openSettings, openSidebar, titleSlot, actionsSlot, guestPages, guestList],
   );
   const isGuest = frame?.guest != null;
   const cards = React.useRef<HTMLDivElement>(null);

@@ -89,6 +89,8 @@ export interface ViewBarProps {
   members: ReadonlyArray<{ id: string; name: string }>;
   actions: ReturnType<typeof useDatabaseActions>;
   offeredTypes?: ViewType[];
+  /** KZ-21: on a phone, whether what narrows and orders the view is shown. */
+  toolsShown?: boolean;
 }
 
 export const VIEW_ICONS: Record<ViewType, typeof Table2> = {
@@ -115,15 +117,15 @@ export function ViewBar(props: ViewBarProps) {
   const filterCount = model.items.length;
 
   return (
-    <div className="mb-1">
-      <div className="flex items-center gap-1">
-        <div role="tablist" aria-label="Views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+    <div className="db-bar mb-1">
+      <div className="flex items-center gap-1 max-md:flex-wrap">
+        <div role="tablist" aria-label="Views" className="db-views flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
           {database.views.map((v, i) => (
             <ViewTab key={v.id} index={i} v={v} active={v.id === view.id} {...props} />
           ))}
           {editable ? <AddView {...props} /> : null}
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="db-tools flex shrink-0 items-center gap-0.5" data-shown={props.toolsShown ? "" : undefined}>
           {props.total !== undefined ? <span className="mr-1 text-xs text-faint max-sm:hidden">{props.total}</span> : null}
           {view.type === "board" ? <GroupMenu {...props} onSave={(config) => save(config)} /> : null}
           {view.type === "calendar" ? <DateMenu {...props} onSave={(config) => save(config)} /> : null}
@@ -138,7 +140,7 @@ export function ViewBar(props: ViewBarProps) {
                 </button>
               </PopoverTrigger>
             </Tooltip>
-            <PopoverContent align="end" className="w-[min(560px,calc(100vw-16px))] p-2">
+            <PopoverContent sheet align="end" className="w-[min(560px,calc(100vw-16px))] p-2">
               <FilterBuilder {...props} model={model} onSave={(filter) => save({ filter: filter as PropertyFilterGroup })} />
             </PopoverContent>
           </Popover>
@@ -150,7 +152,7 @@ export function ViewBar(props: ViewBarProps) {
                 </button>
               </PopoverTrigger>
             </Tooltip>
-            <PopoverContent align="end" className="w-[min(380px,calc(100vw-16px))] p-2">
+            <PopoverContent sheet align="end" className="w-[min(380px,calc(100vw-16px))] p-2">
               <SortEditor {...props} sorts={sorts} onSave={(next) => save({ sorts: next })} />
             </PopoverContent>
           </Popover>
@@ -162,7 +164,7 @@ export function ViewBar(props: ViewBarProps) {
                 </button>
               </PopoverTrigger>
             </Tooltip>
-            <PopoverContent align="end" className="w-64 p-1">
+            <PopoverContent sheet align="end" className="w-64 p-1">
               <PropertiesEditor {...props} onSave={(visible) => save({ visible })} />
             </PopoverContent>
           </Popover>
@@ -171,7 +173,7 @@ export function ViewBar(props: ViewBarProps) {
             <button
               type="button"
               onClick={() => actions.addRow.mutate({})}
-              className="ml-1 inline-flex h-7 items-center rounded-sm bg-primary px-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              className="db-new ml-1 inline-flex h-7 items-center rounded-sm bg-primary px-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
             >
               New
             </button>
@@ -378,7 +380,7 @@ function ChartMenu({ database, view, editable, onSave }: ViewBarProps & { onSave
           </button>
         </PopoverTrigger>
       </Tooltip>
-      <PopoverContent align="end" className="grid w-64 gap-2 p-3">
+      <PopoverContent sheet align="end" className="grid w-64 gap-2 p-3">
         <label className="grid gap-1 text-xs text-faint">
           Type
           <select value={type} onChange={(e) => onSave({ chartType: e.target.value as "bar" })} className={sel}>

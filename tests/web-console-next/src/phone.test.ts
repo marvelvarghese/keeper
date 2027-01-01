@@ -120,8 +120,8 @@ describe("Home, Meetings and Ask at the foot", () => {
   });
 });
 
-describe("the colours in globals.css and phone.css", () => {
-  const css = ["globals", "phone"].map((name) => readFileSync(new URL(`../../../apps/web-console-next/src/styles/${name}.css`, import.meta.url), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+describe("the colours in globals.css and the phone's two", () => {
+  const css = ["globals", "phone", "phone-screens"].map((name) => readFileSync(new URL(`../../../apps/web-console-next/src/styles/${name}.css`, import.meta.url), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
   // `--background: 255 255 255` goes inside rgb(); `--foreground: #1c1b2e` does not.
   const parts = new Set<string>();
   const whole = new Set<string>();

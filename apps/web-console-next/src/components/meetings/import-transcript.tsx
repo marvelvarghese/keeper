@@ -21,12 +21,18 @@ export function ImportTranscript({ orgId, slug, className }: { orgId: string; sl
       <Button variant="secondary" className={className} onClick={() => setOpen(true)}>
         Import transcript
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-[560px]">
-          <ImportForm orgId={orgId} slug={slug} onClose={() => setOpen(false)} />
-        </DialogContent>
-      </Dialog>
+      <ImportTranscriptDialog orgId={orgId} slug={slug} open={open} onOpenChange={setOpen} />
     </>
+  );
+}
+
+export function ImportTranscriptDialog({ orgId, slug, open, onOpenChange }: { orgId: string; slug: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-[560px]">
+        <ImportForm orgId={orgId} slug={slug} onClose={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
   );
 }
 

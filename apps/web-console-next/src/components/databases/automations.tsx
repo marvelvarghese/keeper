@@ -97,6 +97,7 @@ export function AutomationsButton({ className, ...shared }: Shared & { className
           </PopoverTrigger>
         </Tooltip>
         <PopoverContent
+        sheet
           align="end"
           className="w-[min(380px,calc(100vw-16px))] p-1"
           onCloseAutoFocus={(e) => {

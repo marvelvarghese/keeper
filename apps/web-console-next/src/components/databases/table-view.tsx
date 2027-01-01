@@ -53,6 +53,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { usePhone } from "@/components/phone/use-phone";
 import { cn } from "@/lib/cn";
 import { pagePath } from "@/lib/routes";
 import {
@@ -91,6 +92,8 @@ export const TYPE_ICONS: Record<PropertyType, LucideIcon> = {
 
 const TITLE_WIDTH = 280;
 const COLUMN_WIDTH = 180;
+/** A finger's height for a row (KZ-21). */
+const PHONE_ROW = 56;
 
 export interface TableViewProps {
   orgId: string;
@@ -117,14 +120,15 @@ export function TableView(props: TableViewProps) {
   const width = (p: PublicProperty) => widths[p.id] ?? COLUMN_WIDTH;
   const totalWidth = TITLE_WIDTH + columns.reduce((sum, p) => sum + width(p), 0) + (editable ? 44 : 0);
 
+  const tall = usePhone() ? PHONE_ROW : ROW_HEIGHT;
   const scroller = React.useRef<HTMLDivElement>(null);
   const [range, setRange] = React.useState({ start: 0, end: 40 });
   const measure = React.useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    const next = visibleRange(el.scrollTop, el.clientHeight, rows.length);
+    const next = visibleRange(el.scrollTop, el.clientHeight, rows.length, tall);
     setRange((r) => (r.start === next.start && r.end === next.end ? r : next));
-  }, [rows.length]);
+  }, [rows.length, tall]);
   React.useEffect(() => {
     measure();
     const el = scroller.current;
@@ -140,7 +144,7 @@ export function TableView(props: TableViewProps) {
   const shown = rows.slice(range.start, range.end);
 
   return (
-    <div className="-mx-1 border-t border-border text-sm">
+    <div className="db-table -mx-1 border-t border-border text-sm">
       <div
         ref={scroller}
         onScroll={measure}
@@ -157,11 +161,12 @@ export function TableView(props: TableViewProps) {
             ))}
             {editable ? <AddProperty {...props} /> : null}
           </div>
-          <div style={{ height: rows.length * ROW_HEIGHT, position: "relative" }}>
+          <div style={{ height: rows.length * tall, position: "relative" }}>
             {shown.map((row, i) => (
               <RowLine
                 key={row.id}
                 index={range.start + i}
+                tall={tall}
                 row={row}
                 columns={columns}
                 width={width}
@@ -178,7 +183,7 @@ export function TableView(props: TableViewProps) {
           type="button"
           onClick={() => actions.addRow.mutate({})}
           disabled={actions.addRow.isPending}
-          className="flex h-[33px] w-full items-center gap-1.5 border-t border-border px-2 text-muted-foreground hover:bg-hover hover:text-foreground"
+          className="db-add flex h-[33px] w-full items-center gap-1.5 border-t border-border px-2 text-muted-foreground hover:bg-hover hover:text-foreground"
         >
           <Plus className="h-4 w-4" aria-hidden />
           New
@@ -199,6 +204,7 @@ function HeaderCell({ width, icon: Icon, name }: { width: number; icon: LucideIc
 
 function RowLine({
   index,
+  tall,
   row,
   columns,
   width,
@@ -212,6 +218,7 @@ function RowLine({
   onOpenRow,
 }: TableViewProps & {
   index: number;
+  tall: number;
   row: PublicRow;
   columns: PublicProperty[];
   width: (p: PublicProperty) => number;
@@ -227,7 +234,7 @@ function RowLine({
       role="row"
       aria-rowindex={index + 2}
       className="group/row absolute left-0 right-0 flex border-b border-border hover:bg-hover/60"
-      style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT }}
+      style={{ top: index * tall, height: tall }}
     >
       <div role="gridcell" style={{ width: TITLE_WIDTH }} className="relative flex shrink-0 items-center border-r border-border">
         <TitleCell row={row} editable={editable} onRename={(title) => actions.setTitle.mutate({ rowId: row.id, title })} />

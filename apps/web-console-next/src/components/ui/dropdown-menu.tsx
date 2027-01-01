@@ -18,7 +18,7 @@ export const DropdownMenuContent = React.forwardRef<
       collisionPadding={collisionPadding}
       className={cn(
         // Never wider or taller than the screen leaves (a phone, KG-18).
-        "z-50 min-w-[200px] max-w-[calc(100vw-16px)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overflow-x-hidden rounded-md bg-popover p-1 text-popover-foreground shadow-float",
+        "pop z-50 min-w-[200px] max-w-[calc(100vw-16px)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overflow-x-hidden rounded-md bg-popover p-1 text-popover-foreground shadow-float",
         "data-[state=open]:animate-pop-in",
         className,
       )}
@@ -36,10 +36,10 @@ export const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex h-7 touch:h-10 touch:text-[15px] cursor-default select-none items-center gap-2 rounded-sm px-2 text-sm outline-none",
+      "pop-item relative flex h-7 touch:h-10 touch:text-[15px] cursor-default select-none items-center gap-2 rounded-sm px-2 text-sm outline-none",
       "data-[disabled]:pointer-events-none data-[highlighted]:bg-hover data-[disabled]:opacity-40",
       "[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint",
-      destructive && "data-[highlighted]:text-destructive-strong [&_svg]:data-[highlighted]:text-destructive-strong",
+      destructive && "pop-item-bad data-[highlighted]:text-destructive-strong [&_svg]:data-[highlighted]:text-destructive-strong",
       className,
     )}
     {...props}
@@ -53,7 +53,7 @@ export const DropdownMenuLabel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
-    className={cn("truncate px-2 py-1 text-xs font-medium text-muted-foreground", className)}
+    className={cn("pop-label truncate px-2 py-1 text-xs font-medium text-muted-foreground", className)}
     {...props}
   />
 ));
@@ -63,6 +63,6 @@ export const DropdownMenuSeparator = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Separator>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Separator>
 >(({ className, ...props }, ref) => (
-  <DropdownMenuPrimitive.Separator ref={ref} className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />
+  <DropdownMenuPrimitive.Separator ref={ref} className={cn("pop-line -mx-1 my-1 h-px bg-border", className)} {...props} />
 ));
 DropdownMenuSeparator.displayName = "DropdownMenuSeparator";

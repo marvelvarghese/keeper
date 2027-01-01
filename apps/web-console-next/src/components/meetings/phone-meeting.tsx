@@ -6,7 +6,6 @@
 // (KZ-2). Wide screens keep their own layout (KP-16, KP-18).
 
 import * as React from "react";
-import { cn } from "@/lib/cn";
 import type { LiveTranscriptStore } from "@/lib/meetings/live-transcript";
 import type { NotesView } from "@/lib/meetings/notes-view";
 import { useLiveSnapshot } from "./use-live-transcript";
@@ -20,8 +19,10 @@ export function PhoneMeetingTabs({
   onView,
   transcriptOpen,
   onTranscript,
+  recording,
 }: {
   enhanced: boolean;
+  recording: boolean;
   view: NotesView;
   onView: (view: NotesView) => void;
   transcriptOpen: boolean;
@@ -50,7 +51,7 @@ export function PhoneMeetingTabs({
     refs.current[next]?.focus();
   };
   return (
-    <div role="tablist" aria-label="Notes or transcript" onKeyDown={onKeyDown} className="mb-4 flex w-full gap-0.5 rounded-xl bg-secondary p-1 md:hidden">
+    <div role="tablist" aria-label="Notes or transcript" onKeyDown={onKeyDown} className="phone-seg md:hidden">
       {tabs.map((tab, i) => {
         const on = tab.id === current;
         return (
@@ -64,12 +65,9 @@ export function PhoneMeetingTabs({
             aria-selected={on}
             tabIndex={on ? 0 : -1}
             onClick={() => pick(tab.id)}
-            className={cn(
-              "h-10 flex-1 rounded-[10px] text-[15px] font-semibold transition-colors",
-              on ? "bg-background text-foreground shadow-[0_1px_2px_rgba(28,27,46,0.18)]" : "text-muted-foreground",
-            )}
           >
             {tab.label}
+            {tab.id === "transcript" && recording ? <span className="h-2 w-2 rounded-full bg-destructive-strong" aria-label="Recording" role="img" /> : null}
           </button>
         );
       })}
@@ -78,18 +76,18 @@ export function PhoneMeetingTabs({
 }
 
 /** The newest live line, as a card above the bar, on a phone while it records. */
-export function PhoneLiveCard({ store, recording }: { store: LiveTranscriptStore; recording: boolean }) {
+export function PhoneLiveCard({ store, recording, onOpen }: { store: LiveTranscriptStore; recording: boolean; /** To the whole transcript. */ onOpen: () => void }) {
   const snap = useLiveSnapshot(store);
   const last = snap.segments[snap.segments.length - 1];
   if (!recording || !last) return null;
   return (
-    <div className="mx-auto mb-2 w-full rounded-[16px] bg-sidebar px-4 py-3 md:hidden" aria-live="polite">
-      <span className="flex items-center gap-1.5 text-[13px] font-bold text-destructive-strong">
-        <span className="h-2 w-2 rounded-full bg-destructive-strong" aria-hidden />
+    <button type="button" onClick={onOpen} className="live-card md:hidden">
+      <b>
+        <i aria-hidden />
         Live
-      </span>
-      <p className="mt-0.5 line-clamp-2 text-[15px]">{last.text}</p>
-    </div>
+      </b>
+      <span aria-live="polite">{last.text}</span>
+    </button>
   );
 }
 

@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-21
+spec:
+  goal: "The phone website's other screens look like the two phone apps: Meetings and a meeting's page, Ask, search, a new note, the inbox, Settings, databases, sheets, menus and messages, signing in."
+  affects:
+    - "apps/web-console-next/src/app/**"
+    - "apps/web-console-next/src/components/**"
+    - "apps/web-console-next/src/lib/**"
+    - "apps/web-console-next/src/styles/**"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-21.TaskContract.yaml"
+    - "tests/web-console-next/src/**"
+  doneWhen:
+    - "under 768px what opens over the app is the design's: sheets at the foot, menus and messages in its corners and colours, light and dark"
+    - "Search, Settings and the inbox are whole screens with a way back; a new note is a card over the keyboard that says where it goes"
+    - "Meetings is a week of days with the chosen day's meetings; a meeting's page has its transcript in it and its bar at the foot"
+    - "a database has its views as chips, a board of cards, two-line rows, a month to choose a day in, and New row at the foot"
+    - "signing in is the lined page with the form on a card"
+    - "nothing on these screens is wider than the phone; sizes, corners and places are measured in Chromium and WebKit"
+    - "from 768px up nothing changes"
+  gates: []

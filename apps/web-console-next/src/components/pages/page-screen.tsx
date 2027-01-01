@@ -3,11 +3,11 @@
 import * as React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, Hash, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, Repeat, SmilePlus, Star, Trash2 } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, Download, FileText, FolderInput, Hash, History, ImagePlus, LayoutTemplate, Link2, Mail, MessageSquare, MoreHorizontal, Repeat, SlidersHorizontal, SmilePlus, Star, Trash2 } from "lucide-react";
 import type { GetPageResponse, PublicPage } from "@saas/contracts/pages";
 import type { PublicChatPrompt } from "@saas/contracts/chat";
 import { SidePanel, useBeside, useCardPlace, usePlaceHash, useSidePanel } from "@/components/app/beside";
@@ -25,6 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Letter } from "@/components/phone/letter";
 import { MoreGlyph } from "@/components/phone/more-glyph";
 import { usePhone } from "@/components/phone/use-phone";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,10 +46,10 @@ import { canPurgePages } from "@/lib/roles";
 import { formatAgo } from "@/lib/relative-time";
 import { useSession } from "@/lib/session";
 import { scalePhoto } from "@/lib/meetings/photo";
-import { MeetingBar, TranscriptPanel } from "@/components/meetings/meeting-panel";
+import { MeetingBar, meetingRests, TranscriptPanel } from "@/components/meetings/meeting-panel";
 import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
-import { meetingLine } from "@/lib/meetings/meeting-line";
+import { meetingLine, meetingPeople } from "@/lib/meetings/meeting-line";
 import { MeetingBrief } from "@/components/meetings/meeting-brief";
 import { MeetingTasks } from "@/components/meetings/meeting-tasks";
 import { NotePostsDialog } from "@/components/meetings/note-posts";
@@ -314,7 +315,11 @@ function LoadedPage({
   React.useEffect(() => {
     if (!canWrite) return;
     document.documentElement.dataset.canWrite = "";
-    const off = onPageCall("write", () => editorRef.current?.focusEnd());
+    const off = onPageCall("write", () => {
+      // KZ-21: from the transcript, back to the notes: what is hidden takes no words.
+      flushSync(() => setTranscriptOpen(false));
+      editorRef.current?.focusEnd();
+    });
     return () => {
       delete document.documentElement.dataset.canWrite;
       off();
@@ -384,7 +389,9 @@ function LoadedPage({
   // The transcript opens by itself when it becomes ready while the page is open.
   const meetingState = meeting?.state;
   // KZ-2: on a phone the meeting's bar is the foot of its page.
-  useHideFoot(isMeetingPage && !inSecondCard);
+  // KZ-21: once its notes are written it has the foot of any page.
+  const phone = usePhone();
+  useHideFoot(meeting !== null && !inSecondCard && !meetingRests(meeting));
   const lastState = React.useRef(meetingState);
   React.useEffect(() => {
     if (lastState.current && lastState.current !== "ready" && meetingState === "ready") showTranscript(true);
@@ -404,7 +411,9 @@ function LoadedPage({
   // this page when it is the one in the second card.
   const commentsSlot = useSidePanel(commentsOpen, closeComments);
   const historySlot = useSidePanel(historyOpen, closeHistory);
-  const transcriptSlot = useSidePanel(transcriptOpen && meeting !== null, closeTranscript, () => openedItself.current);
+  const transcriptSlot = useSidePanel(transcriptOpen && meeting !== null && !phone, closeTranscript, () => openedItself.current);
+  // KZ-21: on a phone the transcript is in the page, in place of the notes.
+  const transcriptHere = phone && transcriptOpen && meeting !== null && !preview;
   const { canOpen: canOpenBeside } = useBeside();
   const onOpenPage = React.useCallback(
     (to: { pageId: string; hash: string }, event: { metaKey: boolean; ctrlKey: boolean }) => {
@@ -414,6 +423,17 @@ function LoadedPage({
     },
     [canOpenBeside, router, workspace.slug],
   );
+
+  const transcript = meeting ? (
+    <TranscriptPanel
+      orgId={workspace.id}
+      meeting={meeting}
+      live={liveStore}
+      jump={jump}
+      editable={editable && !guest}
+      onClose={closeTranscript}
+    />
+  ) : null;
 
   return (
     <>
@@ -438,6 +458,7 @@ function LoadedPage({
               onFollowUp={onFollowUp}
               onStopFiling={series.filedHere ? () => void series.forget() : null}
               onPostNotes={seriesKey ? () => setNotePostsOpen(true) : null}
+              onMeeting={meeting && !preview ? () => window.setTimeout(() => callPage("meeting"), 60) : null}
             />,
             topbar.actions,
           )
@@ -455,8 +476,9 @@ function LoadedPage({
               page={page}
               editable={editable}
               onEnter={() => editorRef.current?.focusStart()}
-              subline={meeting ? meetingLine(meeting, new Date(), user?.email) : null}
-              section={page.kind === "row" ? null : breadcrumb.length > 0 ? pageTitle(breadcrumb[breadcrumb.length - 1]!) : ""}
+              subline={meeting ? meetingLine(meeting, new Date(), user?.email, !phone) : null}
+              who={meeting && phone ? meetingPeople(meeting, user?.email) : []}
+              section={page.kind !== "page" ? null : breadcrumb.length > 0 ? pageTitle(breadcrumb[breadcrumb.length - 1]!) : ""}
             />
             {!meeting && page.kind !== "row" ? <Backlinks orgId={workspace.id} slug={workspace.slug} pageId={page.id} /> : null}
             {status === "too-large" ? (
@@ -469,6 +491,7 @@ function LoadedPage({
                 view={notesView.view}
                 onView={notesView.setView}
                 transcriptOpen={transcriptOpen}
+                recording={meetingState === "recording"}
                 onTranscript={(open) => (open ? showTranscript(false) : closeTranscript())}
               />
             ) : null}
@@ -512,7 +535,7 @@ function LoadedPage({
               <DatabaseView orgId={workspace.id} slug={workspace.slug} databaseId={page.id} editable={editable} />
             ) : null}
             {/* The editor stays mounted under a preview, so the live room and unsaved edits stay with it. */}
-            <div ref={notesScope} data-notes-scope="" hidden={preview !== null || isDatabase}>
+            <div ref={notesScope} data-notes-scope="" hidden={preview !== null || isDatabase || transcriptHere}>
             <PageEditor
               orgId={workspace.id}
               pageId={page.id}
@@ -538,12 +561,13 @@ function LoadedPage({
               databaseId={page.databaseId}
             />
             </div>
-            {notesView.show && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
-            {meeting && !guest && notesView.show && notesView.view === "enhanced" ? <MeetingTasks key={meeting.id} meeting={meeting} /> : null}
+            {transcriptHere ? transcript : null}
+            {notesView.show && !transcriptHere && notesView.view === "enhanced" ? <NotesViewFootnote /> : null}
+            {meeting && !guest && notesView.show && !transcriptHere && notesView.view === "enhanced" ? <MeetingTasks key={meeting.id} meeting={meeting} /> : null}
             {meeting ? (
               // KP-18: the bar sits at the foot of the window, however short the notes.
               <div className="sticky bottom-0 z-20 mt-auto">
-              <PhoneLiveCard store={liveStore} recording={meetingState === "recording"} />
+              <PhoneLiveCard store={liveStore} recording={meetingState === "recording" && !transcriptOpen} onOpen={() => showTranscript(false)} />
               <MeetingBar
                 orgId={workspace.id}
                 meeting={meeting}
@@ -582,18 +606,7 @@ function LoadedPage({
             onClose={closeHistory}
           />
         </SidePanel>
-        {meeting ? (
-          <SidePanel slot={transcriptSlot}>
-            <TranscriptPanel
-              orgId={workspace.id}
-              meeting={meeting}
-              live={liveStore}
-              jump={jump}
-              editable={editable && !guest}
-              onClose={closeTranscript}
-            />
-          </SidePanel>
-        ) : null}
+        {meeting ? <SidePanel slot={transcriptSlot}>{transcript}</SidePanel> : null}
       </div>
     </>
   );
@@ -689,7 +702,7 @@ function PageCover({ page, editable }: { page: PublicPage; editable: boolean }) 
 
 // --- Header: icon and title ----------------------------------------------------
 
-function PageHeader({ page, editable, onEnter, subline = null, section = null }: { page: PublicPage; editable: boolean; onEnter: () => void; subline?: string | null; /** The page it is in, for a phone's line under the title; null for no such line. */ section?: string | null }) {
+function PageHeader({ page, editable, onEnter, subline = null, who = [], section = null }: { page: PublicPage; editable: boolean; onEnter: () => void; subline?: string | null; /** KZ-21: who is at the meeting, as letters before that line, on a phone. */ who?: readonly string[]; /** The page it is in, for a phone's line under the title; null for no such line. */ section?: string | null }) {
   const { workspace } = useFrame();
   const actions = usePageActions(workspace.id, workspace.slug);
   const [pickerOpen, setPickerOpen] = React.useState(false);
@@ -741,7 +754,7 @@ function PageHeader({ page, editable, onEnter, subline = null, section = null }:
 
   return (
     <div className="group/header">
-      {page.icon || phone ? (
+      {page.icon || (phone && !subline && page.kind !== "database") ? (
         <IconPicker icon={page.icon} onPick={pickIcon} open={pickerOpen} onOpenChange={(o) => editable && setPickerOpen(o)}>
           <button
             type="button"
@@ -834,7 +847,19 @@ function PageHeader({ page, editable, onEnter, subline = null, section = null }:
             : "mb-4 md:text-[42px] md:leading-[1.08] md:tracking-[-0.025em]",
         )}
       />
-      {subline ? <p className="page-meta mb-6 text-[15px] text-muted-foreground">{subline}</p> : null}
+      {subline ? (
+        <p className="page-meta mb-6 text-[15px] text-muted-foreground" data-meeting={phone ? "" : undefined}>
+          {who.length > 0 ? (
+            <span className="letters">
+              {who.slice(0, 4).map((name, i) => (
+                <Letter key={i} name={name} size={28} />
+              ))}
+              <span className="sr-only">{`With ${who.join(", ")}. `}</span>
+            </span>
+          ) : null}
+          <span>{subline}</span>
+        </p>
+      ) : null}
       {!subline && section !== null ? (
         <p className="page-meta text-[15px] text-muted-foreground md:hidden">{section ? `${section}, edited ${formatAgo(page.updatedAt)}` : `Edited ${formatAgo(page.updatedAt)}`}</p>
       ) : null}
@@ -942,6 +967,7 @@ function PageActions({
   onFollowUp,
   onStopFiling,
   onPostNotes,
+  onMeeting,
 }: {
   page: PublicPage;
   present: Present[];
@@ -955,6 +981,8 @@ function PageActions({
   onStopFiling: (() => void) | null;
   /** KX-6; null for a meeting that is not one of a series. */
   onPostNotes: (() => void) | null;
+  /** KZ-21: what else the meeting has, on a phone; null for a page without one. */
+  onMeeting: (() => void) | null;
 }) {
   const { workspace, guest } = useFrame();
   const { toast } = useToast();
@@ -1053,6 +1081,12 @@ function PageActions({
               Add cover
             </DropdownMenuItem>
           )}
+          {onMeeting ? (
+            <DropdownMenuItem className="md:hidden" onSelect={onMeeting}>
+              <SlidersHorizontal aria-hidden />
+              Meeting options
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuSeparator className="md:hidden" />
           <DropdownMenuItem
             onSelect={() => {

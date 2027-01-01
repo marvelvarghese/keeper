@@ -11,6 +11,7 @@ import { KeeperMark } from "@/components/brand/mark";
 export function AuthShell({
   name,
   heading,
+  phoneHeading,
   sub,
   switchPrompt,
   switchLabel,
@@ -19,6 +20,8 @@ export function AuthShell({
 }: {
   name: string;
   heading: string;
+  /** KZ-21: on a phone, in its place: the line the phone apps open with. */
+  phoneHeading?: string;
   sub: string;
   switchPrompt: string;
   switchLabel: string;
@@ -27,13 +30,22 @@ export function AuthShell({
 }) {
   return (
     <div className="flex min-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-wrap bg-background text-foreground">
-      <div className="flex min-w-0 flex-[1_1_420px] flex-col px-6 pb-12 pt-8 sm:px-8 sm:pt-10">
-        <Link href="/" aria-label={`${name} home`} className="flex items-center gap-2.5 self-start text-xl font-bold">
+      <div className="auth-page flex min-w-0 flex-[1_1_420px] flex-col px-6 pb-12 pt-8 sm:px-8 sm:pt-10">
+        <Link href="/" aria-label={`${name} home`} className="auth-mark flex items-center gap-2.5 self-start text-xl font-bold">
           <KeeperMark size={30} />
           <span className="capitalize">{name}</span>
         </Link>
         <main className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-12">
-          <h1 className="text-[38px] font-bold leading-[1.05] tracking-[-0.025em] sm:text-[44px]">{heading}</h1>
+          <h1 className="text-[38px] font-bold leading-[1.05] tracking-[-0.025em] sm:text-[44px]">
+            {phoneHeading ? (
+              <>
+                <span className="whitespace-pre-line md:hidden">{phoneHeading}</span>
+                <span className="max-md:hidden">{heading}</span>
+              </>
+            ) : (
+              heading
+            )}
+          </h1>
           <p className="mb-7 mt-2.5 text-[17px] leading-normal text-muted-foreground">{sub}</p>
           <div className="ink-auth-form">{children}</div>
         </main>
