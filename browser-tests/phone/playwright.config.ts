@@ -29,5 +29,7 @@ export default defineConfig({
     { name: "android", use: { ...devices["Pixel 7"] }, testIgnore: /desktop/ },
     { name: "iphone", use: { ...devices["iPhone 14"] }, testIgnore: /desktop/ },
     { name: "desktop", use: { ...devices["Desktop Chrome"] }, testMatch: /desktop/ },
+    // Safari on a Mac, as near as Linux has it (keeper-desktop).
+    { name: "desktop-webkit", use: { ...devices["Desktop Safari"] }, testMatch: /desktop/ },
   ],
 });

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, AudioLines, FileText, Plus, Star, Trash2 } from "lucide-react";
 import type { LibrarySort, PublicLibraryPage } from "@saas/contracts/pages";
 import type { LibraryPageResult } from "@saas/sdk";
@@ -61,8 +61,6 @@ export function LibraryScreen() {
   const [selected, setSelected] = React.useState<Set<string>>(() => new Set());
   // Rows just moved to the trash: gone from the table at once, back on Undo.
   const [hidden, setHidden] = React.useState<Set<string>>(() => new Set());
-  const qc = useQueryClient();
-  const refresh = () => void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "library"] });
 
   const mine = filter === "mine";
   const q = useInfiniteQuery<LibraryPageResult, Error, InfiniteData<LibraryPageResult, string | undefined>, QueryKey, string | undefined>({
@@ -114,7 +112,8 @@ export function LibraryScreen() {
         label: "Undo",
         onSelect: () => {
           setHidden((h) => new Set([...h].filter((id) => !moved.some((p) => p.id === id))));
-          void Promise.all(moved.map((p) => actions.restore(p))).then(refresh);
+          // The list is asked again once the server has each of them back (settleApplied).
+          void Promise.all(moved.map((p) => actions.restore(p)));
         },
       },
     });

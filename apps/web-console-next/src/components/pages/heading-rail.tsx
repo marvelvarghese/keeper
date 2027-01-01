@@ -73,7 +73,7 @@ export function HeadingRail({ scope }: { scope: React.RefObject<HTMLElement | nu
 
   React.useEffect(() => {
     const root = scope.current;
-    const page = root?.closest("main");
+    const page = root?.closest<HTMLElement>("[data-page-scroll]");
     if (!root || !page) return;
     let timer = 0;
     let frame = 0;
@@ -133,7 +133,7 @@ export function HeadingRail({ scope }: { scope: React.RefObject<HTMLElement | nu
   }, [scope]);
 
   const go = (index: number, last: boolean) => {
-    const page = scope.current?.closest("main");
+    const page = scope.current?.closest<HTMLElement>("[data-page-scroll]");
     const heading = shown[index];
     if (!page || !heading) return;
     const from = page.scrollTop;

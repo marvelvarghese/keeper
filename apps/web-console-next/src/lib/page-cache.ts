@@ -400,7 +400,11 @@ export function settleApplied(qc: QueryClient, orgId: string, op: OutboxOp, resu
       if (op.kind === "page.move") patchSection(qc, orgId, page.id, section);
       qc.setQueryData<GetPageResponse>(qk.page(orgId, page.id), (data) => (data ? { ...data, page: { ...data.page, ...page } } : data));
       // A move changes the breadcrumbs of the page and its descendants.
-      if (op.kind === "page.move") void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
+      if (op.kind === "page.move") {
+        void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "page"] });
+        // All pages names the section it is in.
+        void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "library"] });
+      }
       return;
     }
     case "page.update": {
@@ -416,6 +420,9 @@ export function settleApplied(qc: QueryClient, orgId: string, op: OutboxOp, resu
       void qc.invalidateQueries({ queryKey: qk.trash(orgId) });
       void qc.invalidateQueries({ queryKey: qk.favorites(orgId) });
       void qc.invalidateQueries({ queryKey: qk.recents(orgId) });
+      // All pages too, and only now: asked as soon as Undo was pressed, the
+      // answer could be from before the page was back, and it stayed away.
+      void qc.invalidateQueries({ queryKey: [...qk.pages(orgId), "library"] });
       return;
     }
     case "favorite.put": {

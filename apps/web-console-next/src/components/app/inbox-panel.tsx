@@ -80,7 +80,7 @@ export function InboxPanel({ onClose }: { onClose: () => void }) {
       className={cn(
         "fixed z-50 flex flex-col border-border bg-popover text-sm shadow-float",
         "max-md:inset-0 max-md:pt-[env(safe-area-inset-top)]",
-        "md:bottom-2 md:left-[248px] md:top-2 md:w-[380px] md:rounded-[10px] md:border",
+        "md:bottom-2 md:left-[272px] md:top-2 md:w-[380px] md:rounded-[10px] md:border",
       )}
     >
       <div className="flex h-12 shrink-0 items-center justify-between px-3">

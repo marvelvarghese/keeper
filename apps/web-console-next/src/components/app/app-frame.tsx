@@ -13,14 +13,16 @@ import {
 } from "@/lib/local-state";
 import type { PublicOrganization } from "@saas/contracts/membership";
 import { guestHoldsScreen, guestRedirect, guestWorkspaceFor, guestWorkspaces } from "@/lib/guest";
+import { menuCanStay, menuIsAway, pageTarget } from "@/lib/beside";
 import { screenTitle } from "@/lib/nav";
-import { pageIdFromPath, workspaceSlugFromPath } from "@/lib/routes";
+import { pageIdFromPath, pagePath, workspaceSlugFromPath } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { parseSettingsParam, settingsHref, SETTINGS_PARAM, type SettingsSection } from "@/lib/settings-link";
 import { shortcutFor } from "@/lib/shortcuts";
 import { SIDEBAR_ATTRIBUTE, type SidebarState } from "@/lib/sidebar-state";
 import { useDropExpiredSession, useProfile, useWorkspaces } from "@/lib/use-account";
 import { useRequireAuth } from "@/lib/use-require-auth";
+import { BesideProvider } from "./beside";
 import { FrameProvider, type ChatAsk, type Frame } from "./frame-context";
 import { LaunchAction } from "./launch-action";
 import { CaptureDialog } from "@/components/capture/capture-dialog";
@@ -30,10 +32,13 @@ import { SidebarMeetings } from "@/components/meetings/sidebar-meetings";
 import { SidebarPages, SidebarTree } from "@/components/pages/sidebar-pages";
 import { useSharedWithMe } from "@/components/pages/use-sharing";
 import { GuestSidebar } from "./guest-frame";
+import { SplitHandle } from "./split-handle";
 import { Topbar } from "./topbar";
 import { useRememberOfflineAccount, useSendUnsentDocs } from "./use-device-sync";
 import { useOfflineSet } from "./use-offline-set";
+import { useMenuOver } from "./use-menu-over";
 import { useOutbox } from "./use-outbox";
+import { useSecondCard } from "./use-second-card";
 import { useUnsynced } from "./use-unsynced";
 import { CalendarPrompt } from "@/components/meetings/calendar-prompt";
 import { DesktopCallListener } from "@/components/meetings/desktop-calls";
@@ -44,12 +49,15 @@ import { reducedMotion } from "@/lib/phone/spring";
 
 // KH-3: its own chunk: the Markdown parser comes with it.
 const ChatPanel = dynamic(() => import("@/components/chat/chat-panel").then((m) => m.ChatPanel), { ssr: false });
+// KL-1: the page screen is the page route's chunk; here only once a page opens beside another.
+const BesidePage = dynamic(() => import("./beside-page").then((m) => m.BesidePage), { ssr: false });
 
 /**
  * The app's frame, around every screen under `/w/<workspace>`: the sidebar
  * (docked, collapsible; under 768px it lies under the page, which moves aside
- * for it, KZ-2), the top bar, a phone's foot, and the two things
- * that open over any screen: quick find, the chat (KH-3, beside the screen), New note (KP-10) and Settings.
+ * for it, KZ-2), the top bar, a phone's foot, the second card beside the
+ * screen (KL-1: another page, the chat, a page's comments, history or
+ * transcript), and what opens over any screen: quick find, New note (KP-10) and Settings.
  *
  * It also owns the entry checks. No session: sign in, then come back. A
  * workspace the person is not in: back to the root, which finds one they are.
@@ -127,7 +135,15 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     });
   }, [workspace, profile.data, client]);
 
-  // --- Sidebar: docked state on <html>; on a phone, a menu under the page ----
+  // --- The second card (KL-1) -----------------------------------------------
+  const mainPageId = pageIdFromPath(pathname);
+  const beside = useSecondCard({ slug, pathname, pageId: mainPageId, allowed: workspace !== null });
+  const besideKind = beside.frame.shown?.kind ?? null;
+  const besideShown = React.useRef(false);
+  besideShown.current = besideKind !== null;
+
+  // --- Sidebar: docked state on <html>; on a phone, a menu under the page;
+  // on a window without room for it, over the page while it is used ----------
   const menu = useSideMenu();
   const { show: showMenu, hide: hideMenu, open: menuOpen } = menu;
   const setDocked = React.useCallback((state: SidebarState) => {
@@ -135,17 +151,26 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     if (state === "collapsed") document.documentElement.setAttribute(SIDEBAR_ATTRIBUTE, "collapsed");
     else document.documentElement.removeAttribute(SIDEBAR_ATTRIBUTE);
   }, []);
+  const over = useMenuOver(menu.menu);
+  const { show: showOver, hide: hideOver, open: overOpen } = over;
   const openSidebar = React.useCallback(() => {
     if (window.matchMedia(PHONE).matches) showMenu();
-    else setDocked("open");
-  }, [setDocked, showMenu]);
+    else if (menuCanStay(window.innerWidth, besideShown.current)) setDocked("open");
+    else showOver();
+  }, [setDocked, showMenu, showOver]);
   const toggleSidebar = React.useCallback(() => {
     if (window.matchMedia(PHONE).matches) (menuOpen ? hideMenu : showMenu)();
-    else setDocked(readSidebarState() === "collapsed" ? "open" : "collapsed");
-  }, [setDocked, showMenu, hideMenu, menuOpen]);
+    else if (overOpen) hideOver();
+    else if (menuIsAway(window.innerWidth, besideShown.current, readSidebarState() === "collapsed")) openSidebar();
+    else setDocked("collapsed");
+  }, [setDocked, showMenu, hideMenu, menuOpen, overOpen, hideOver, openSidebar]);
+  const closeSidebar = React.useCallback(() => (overOpen ? hideOver() : setDocked("collapsed")), [overOpen, hideOver, setDocked]);
   // Whatever opened another screen (the tree, a new page, a link elsewhere),
   // the page comes back over the menu with it.
-  React.useEffect(() => hideMenu(), [pathname, hideMenu]);
+  React.useEffect(() => {
+    hideMenu();
+    hideOver();
+  }, [pathname, hideMenu, hideOver]);
 
   // --- Settings: its open section is in the address -------------------------
   const section = parseSettingsParam(search?.get(SETTINGS_PARAM));
@@ -175,10 +200,15 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const openCapture = React.useCallback(() => setCaptureOpen(true), []);
 
   // --- Chat (KH-3) ----------------------------------------------------------
-  const [chat, setChat] = React.useState<{ open: boolean; ask: ChatAsk | null }>({ open: false, ask: null });
-  const openChat = React.useCallback<Frame["openChat"]>((ask) => setChat({ open: true, ask: ask ?? null }), []);
-  const closeChat = React.useCallback(() => setChat({ open: false, ask: null }), []);
-  const askTaken = React.useCallback(() => setChat((cur) => ({ ...cur, ask: null })), []);
+  // In the second card; on a phone, all of the screen.
+  const [chatAsk, setChatAsk] = React.useState<ChatAsk | null>(null);
+  const chatOpen = besideKind === "ask";
+  const { openAsk, close: closeBeside } = beside;
+  const openChat = React.useCallback<Frame["openChat"]>((ask) => {
+    if (openAsk()) setChatAsk(ask ?? null);
+  }, [openAsk]);
+  const closeChat = closeBeside;
+  const askTaken = React.useCallback(() => setChatAsk(null), []);
 
   // --- Shortcuts ------------------------------------------------------------
   const settingsOpen = section !== null;
@@ -188,14 +218,28 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       if (!shortcut) return;
       e.preventDefault();
       if (shortcut === "search") setSearchOpen((open) => !open);
-      else if (shortcut === "chat") setChat((cur) => ({ open: !cur.open, ask: null }));
+      else if (shortcut === "chat") (chatOpen ? closeChat : openChat)();
       else if (shortcut === "sidebar") toggleSidebar();
       else if (settingsOpen) setSection(null);
       else openSettings("account");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleSidebar, openSettings, setSection, settingsOpen]);
+  }, [toggleSidebar, openSettings, setSection, settingsOpen, chatOpen, closeChat, openChat]);
+
+  // KL-1: Cmd or Ctrl click on a page opens it in the other card: wherever the
+  // link is in the frame, the menu, search and the editor included.
+  const { openPage: openBesidePage, canOpen: canOpenBeside } = beside.frame;
+  const onLinkCapture = (e: React.MouseEvent) => {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.button !== 0 || !canOpenBeside()) return;
+    const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+    const to = pageTarget(link?.getAttribute("href") ?? "", window.location.origin, slug);
+    if (!link || !to) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (link.closest(".app-beside")) router.push(pagePath(slug, to.pageId) + to.hash);
+    else openBesidePage(to.pageId, to.hash);
+  };
 
   // --- The top bar's border appears once the page has scrolled, and a
   // phone's foot steps away while a page is read down (KZ-2) ----------------
@@ -216,7 +260,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const slide = React.useRef<1 | -1 | null>(null);
   const goPlace = React.useCallback(
     (to: PlaceId) => {
-      const from = placeOf(pathname, slug, chat.open);
+      const from = placeOf(pathname, slug, chatOpen);
       if (from === to) {
         main.current?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
         return;
@@ -224,10 +268,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       const path = placePath(to, slug);
       if (path === null) return openChat();
       slide.current = slideFrom(from, to);
-      if (chat.open) closeChat();
+      if (chatOpen) closeChat();
       if (placeOf(pathname, slug, false) !== to) router.push(path);
     },
-    [pathname, slug, chat.open, openChat, closeChat, router],
+    [pathname, slug, chatOpen, openChat, closeChat, router],
   );
   // A screen comes in from the side its place is on, any other from below.
   const shownPath = React.useRef(pathname);
@@ -269,22 +313,31 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     [shownWorkspace, workspaces.data, profile.data, openSearch, openCapture, openChat, openSettings, titleSlot, actionsSlot, guestPages, guestList],
   );
   const isGuest = frame?.guest != null;
+  const cards = React.useRef<HTMLDivElement>(null);
 
   const failed = !frame && workspaces.error && workspaces.error.code !== "unauthenticated";
 
   return (
     <FrameProvider value={frame}>
-    <div ref={menu.frame} className="app-frame relative flex h-dvh overflow-hidden bg-background md:bg-sidebar">
-      <aside ref={menu.menu} tabIndex={-1} aria-label="Sidebar" className="app-sidebar shrink-0 bg-sidebar outline-none md:w-60">
+    <BesideProvider value={beside.frame}>
+    <div
+      ref={menu.frame}
+      onClickCapture={onLinkCapture}
+      data-beside={besideKind ?? undefined}
+      data-menu-over={overOpen ? "" : undefined}
+      className="app-frame relative flex h-dvh overflow-hidden bg-background md:bg-sidebar"
+    >
+      <div aria-hidden className="app-edge" {...over.edge} />
+      <aside ref={menu.menu} tabIndex={-1} aria-label="Sidebar" {...over.menu} className="app-sidebar shrink-0 bg-sidebar outline-none md:w-[264px]">
         {frame ? (
           isGuest ? (
-            <GuestSidebar onCollapse={() => setDocked("collapsed")} onNavigate={hideMenu} />
+            <GuestSidebar onCollapse={closeSidebar} onNavigate={hideMenu} />
           ) : (
             <SidebarTree onNavigate={hideMenu}>
               <Sidebar
                 pages={<SidebarPages onNavigate={hideMenu} />}
                 meetings={(row) => <SidebarMeetings row={row} />}
-                onCollapse={() => setDocked("collapsed")}
+                onCollapse={closeSidebar}
                 onNavigate={hideMenu}
               />
             </SidebarTree>
@@ -293,6 +346,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           <SidebarSkeleton />
         )}
       </aside>
+      <div ref={cards} className="app-cards">
       <div ref={menu.card} className="app-card relative flex min-w-0 flex-1 flex-col">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col" inert={menuOpen}>
           <Topbar
@@ -304,7 +358,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             unsynced={frame ? unsynced : 0}
             onOpenUnsynced={() => openSettings("account")}
           />
-          <main ref={main} className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
+          <main ref={main} data-page-scroll="" className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
             {frame ? (
               // KS-8 review: no screen while a guest is being moved to a page (its member queries would 404).
               guestHoldsScreen(guestWs, pageIdFromPath(pathname)) ? null : children
@@ -321,9 +375,34 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         </div>
         <button ref={menu.veil} type="button" aria-label="Close the side menu" onClick={hideMenu} className="app-veil" />
       </div>
-      {frame && !isGuest && chat.open ? (
-        <ChatPanel pageId={pageIdFromPath(pathname)} ask={chat.ask} onAskTaken={askTaken} onClose={closeChat} onPlace={goPlace} />
+      {frame && beside.frame.shown ? (
+        <>
+          <SplitHandle cards={cards} />
+          <section
+            ref={beside.card}
+            tabIndex={-1}
+            aria-label="Beside the page"
+            data-kind={beside.frame.shown.kind}
+            className="app-beside outline-none"
+          >
+            {beside.frame.shown.kind === "page" ? (
+              <BesidePage
+                at={beside.frame.shown.at}
+                canGoBack={beside.frame.shown.trail.length > 0}
+                onGo={beside.goTo}
+                onBack={beside.goBack}
+                onClose={beside.close}
+                onRecording={beside.onRecording}
+              />
+            ) : beside.frame.shown.kind === "ask" ? (
+              isGuest ? null : <ChatPanel pageId={mainPageId} ask={chatAsk} onAskTaken={askTaken} onClose={closeChat} onPlace={goPlace} />
+            ) : (
+              <div ref={beside.setSlot} className="app-beside-slot" />
+            )}
+          </section>
+        </>
       ) : null}
+      </div>
       {/* A guest gets the page and nothing else: no quick find, New note, Settings. */}
       {frame && !isGuest ? (
         <>
@@ -347,6 +426,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         </>
       ) : null}
     </div>
+    </BesideProvider>
     </FrameProvider>
   );
 }

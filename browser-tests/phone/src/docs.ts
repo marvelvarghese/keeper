@@ -5,6 +5,8 @@ export interface Block {
   /** A heading's level; none is a paragraph. */
   level?: 1 | 2 | 3;
   text: string;
+  /** Words after the text, linked to an address. */
+  link?: { text: string; href: string };
 }
 
 const LINE = "The person sees one thing to do next, and nothing else moves. We tried it with eleven people, and nine went on without asking.";
@@ -32,7 +34,9 @@ export function docState(blocks: readonly Block[]): string {
       const inner = new Y.XmlElement(block.level ? "heading" : "paragraph");
       const props = { backgroundColor: "default", textColor: "default", textAlignment: "left", ...(block.level ? { level: block.level, isToggleable: false } : {}) };
       for (const [name, value] of Object.entries(props)) inner.setAttribute(name, value as string);
-      inner.insert(0, [new Y.XmlText(block.text)]);
+      const words = new Y.XmlText(block.text);
+      if (block.link) words.insert(block.text.length, block.link.text, { link: { href: block.link.href } });
+      inner.insert(0, [words]);
       box.insert(0, [inner]);
       return box;
     }),

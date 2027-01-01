@@ -100,7 +100,7 @@
     /* Ink, at night: the same roles on a near-black with a little of the
        ink's violet in it. */
     --background: 24 23 32;
-    --sidebar: 30 29 40;
+    --sidebar: 34 33 44;
     --card: 24 23 32;
     --popover: 36 35 48;
 
@@ -567,38 +567,73 @@
   .app-sidebar-open {
     display: inline-flex;
   }
+  .app-edge,
+  .app-split {
+    display: none;
+  }
+  /* One page and, on a wide screen, one card beside it (keeper-desktop KL-1).
+     A phone has only the page: what the second card holds there is either
+     over all of the screen (Ask, comments, a transcript) or not shown. */
+  .app-cards,
+  .app-beside {
+    display: contents;
+  }
+  .app-beside-over:empty {
+    display: none;
+  }
+  .app-beside-over {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: rgb(var(--background));
+  }
+  @media (max-width: 767.98px) {
+    .app-beside[data-kind="page"] {
+      display: none;
+    }
+  }
   @media (min-width: 768px) {
     .app-sidebar {
       display: flex;
       margin-left: 0;
-      transition: margin-left 200ms cubic-bezier(0.32, 0.72, 0, 1);
+      transition: margin-left 340ms cubic-bezier(0.22, 1, 0.36, 1);
     }
     .app-sidebar-open {
       display: none;
     }
     html[data-sidebar="collapsed"] .app-sidebar {
-      margin-left: -240px;
+      margin-left: -264px;
       visibility: hidden;
       transition:
-        margin-left 200ms cubic-bezier(0.32, 0.72, 0, 1),
-        visibility 0s 200ms;
+        margin-left 340ms cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s 340ms;
     }
     html[data-sidebar="collapsed"] .app-sidebar-open {
       display: inline-flex;
     }
-    /* KP-17: beside the sidebar, the screen sits on the canvas's white card,
-       10px in from the window on the sidebar's ground. With the sidebar
-       collapsed the card keeps its 10px on the left too. */
-    .app-card {
-      margin: 10px 10px 10px 0;
+    html[data-sidebar="collapsed"] .app-edge {
+      display: block;
+    }
+    /* KP-17: beside the sidebar, the screen sits on a white card, 8px in from
+       the window on the sidebar's ground. With the sidebar away the cards keep
+       their 8px on the left too. */
+    .app-cards {
+      position: relative;
+      display: flex;
+      min-width: 0;
+      flex: 1;
+      padding: 8px 8px 8px 0;
+      transition: padding-left 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    html[data-sidebar="collapsed"] .app-cards {
+      padding-left: 8px;
+    }
+    .app-card,
+    .app-beside {
       overflow: hidden;
       border: 1px solid var(--card-edge);
-      border-radius: 26px;
+      border-radius: 16px;
       background: rgb(var(--background));
-      transition: margin-left 200ms cubic-bezier(0.32, 0.72, 0, 1);
-    }
-    html[data-sidebar="collapsed"] .app-card {
-      margin-left: 10px;
     }
     /* The top bar floats over the card's top edge, so a screen's content
        starts where the canvas puts it; it fills in once the page scrolls. */
@@ -607,12 +642,155 @@
       inset: 0 0 auto 0;
       z-index: 10;
     }
+    .app-beside {
+      --page-pad: 32px;
+      --page-top: 20px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 340px;
+      flex: 0 1 calc(var(--beside-part, 0.46) * 100%);
+      animation: beside-in 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .app-beside > *,
+    .app-beside-slot > *,
+    .app-beside-over > * {
+      min-height: 0;
+      flex: 1;
+    }
+    .app-beside-slot,
+    .app-beside-over:not(:empty) {
+      display: flex;
+      flex-direction: column;
+    }
+    .app-beside-bar {
+      container-type: inline-size;
+    }
+    @container (max-width: 400px) {
+      .app-beside-bar [data-quiet] {
+        display: none;
+      }
+    }
+    /* The menu over the page, while it is used (components/app/use-menu-over.ts). */
+    .app-edge {
+      position: absolute;
+      inset: 0 auto 0 0;
+      z-index: 44;
+      width: 8px;
+    }
+    .app-frame[data-menu-over] .app-sidebar {
+      position: absolute;
+      inset: 8px auto 8px 8px;
+      z-index: 45;
+      margin-left: 0;
+      visibility: visible;
+      overflow: hidden;
+      border-radius: 16px;
+      box-shadow: var(--shadow-float);
+      transition: none;
+      animation: menu-over-in 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
   }
-  /* KP-24: with the transcript open on a wide screen it runs from the card's
-     top edge, as the canvas draws it, and the top bar ends beside it. */
-  @media (min-width: 1024px) {
-    .app-card:has(.app-transcript) .app-topbar {
-      right: 340px;
+  /* Two cards, and the handle between them. */
+  @media (min-width: 900px) {
+    .app-frame[data-beside] .app-card {
+      min-width: 360px;
+    }
+    .app-split {
+      position: relative;
+      display: block;
+      flex: none;
+      cursor: col-resize;
+      touch-action: none;
+      outline: none;
+    }
+    .app-split::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 4px;
+      height: 44px;
+      border-radius: 2px;
+      background: var(--foreground);
+      opacity: 0;
+      transform: translate(-50%, -50%);
+      transition: opacity 140ms;
+    }
+    .app-split:hover::after {
+      opacity: 0.25;
+    }
+    .app-split:focus-visible::after,
+    html[data-splitting] .app-split::after {
+      opacity: 0.6;
+    }
+    html[data-splitting],
+    html[data-splitting] * {
+      cursor: col-resize;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html[data-splitting] iframe {
+      pointer-events: none;
+    }
+  }
+  @media (min-width: 1240px) {
+    .app-beside {
+      flex-basis: calc(var(--beside-part, 0.42) * 100%);
+    }
+  }
+  /* No room for the menu and two cards: it steps aside for the second. */
+  @media (min-width: 768px) and (max-width: 1239.98px) {
+    .app-frame[data-beside]:not([data-menu-over]) .app-sidebar {
+      margin-left: -264px;
+      visibility: hidden;
+      transition:
+        margin-left 340ms cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s 340ms;
+    }
+    .app-frame[data-beside] .app-cards {
+      padding-left: 8px;
+    }
+    .app-frame[data-beside] .app-sidebar-open {
+      display: inline-flex;
+    }
+    .app-frame[data-beside] .app-edge {
+      display: block;
+    }
+  }
+  /* A narrow window: no menu beside the page, and the second card lies over it. */
+  @media (min-width: 768px) and (max-width: 899.98px) {
+    .app-frame:not([data-menu-over]) .app-sidebar {
+      margin-left: -264px;
+      visibility: hidden;
+    }
+    .app-cards {
+      padding-left: 8px;
+    }
+    .app-sidebar-open {
+      display: inline-flex;
+    }
+    .app-edge {
+      display: block;
+    }
+    .app-beside {
+      position: absolute;
+      inset: 8px 8px 8px auto;
+      z-index: 30;
+      width: min(440px, calc(100% - 72px));
+      box-shadow: var(--shadow-float);
+    }
+  }
+  @keyframes beside-in {
+    from {
+      opacity: 0;
+      transform: translateX(40px);
+    }
+  }
+  @keyframes menu-over-in {
+    from {
+      opacity: 0;
+      transform: translateX(-40px);
     }
   }
 }

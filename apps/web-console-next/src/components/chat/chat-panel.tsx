@@ -42,8 +42,8 @@ function subscribeOnline(onChange: () => void): () => void {
 }
 
 /**
- * The chat (KH-3, design §7): beside the screen, over it on a narrower one,
- * all of it on a phone. It stays while the member moves between pages. What it
+ * The chat (KH-3, design §7): in the second card (KL-1), all of the screen on
+ * a phone. It stays while the member moves between pages. What it
  * asks over is said above the input, and is the page on screen until chosen.
  * On a phone it is one of the three places at the foot (KZ-2).
  */
@@ -152,9 +152,6 @@ export function ChatPanel({ pageId, ask: asked, onAskTaken, onClose, onPlace }: 
       className={cn(
         "flex flex-col bg-background text-sm outline-none",
         "max-md:fixed max-md:inset-0 max-md:z-50 max-md:animate-rise-in max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)]",
-        "md:max-xl:fixed md:max-xl:inset-y-[10px] md:max-xl:right-[10px] md:max-xl:z-40 md:max-xl:shadow-float",
-        "md:w-[380px] md:overflow-hidden md:rounded-[26px] md:border md:border-[var(--card-edge)]",
-        "xl:my-[10px] xl:mr-[10px] xl:shrink-0",
       )}
     >
       <div className="flex h-12 shrink-0 items-center gap-0.5 pl-4 pr-2">

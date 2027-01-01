@@ -1,0 +1,27 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-desktop
+  key: KL
+spec:
+  title: "Keeper on a computer: one page, and one card beside it"
+  summary: "From 768px up a page, a row, Ask, comments, history or a transcript opens in one second card beside the page; then the menu, Home, search and meetings to match, and the desktop app's window without a title bar."
+  state: in_progress
+  milestones:
+    - name: "KL1 — two cards"
+      exitCriteria:
+        - "two pages are read and written side by side, and a reload brings both back"
+        - "Ask, comments, history, a transcript and a row open in the second card and nowhere else"
+      tasks: [KL-1, KL-2]
+    - name: "KL2 — the menu and Home"
+      exitCriteria:
+        - "Home, Meetings and Ask are one row at the top of the menu, and Settings and New page are at its foot"
+      tasks: [KL-3]
+    - name: "KL3 — finding and meetings"
+      exitCriteria:
+        - "search shows the chosen page beside its results, at the words that match"
+      tasks: [KL-4, KL-5]
+    - name: "KL4 — the desktop window"
+      exitCriteria:
+        - "the desktop app's window has no title bar, and is moved by its top edge"
+      tasks: [KL-6]

@@ -9,26 +9,29 @@ import { useMembers } from "@/lib/use-members";
 import { ThreadView } from "./thread-view";
 
 /** The page's blocks in order, as the editor draws them. */
-function blockOrder(): string[] {
-  return [...document.querySelectorAll<HTMLElement>('.keeper-editor [data-node-type="blockContainer"][data-id]')].map(
+function blockOrder(page: HTMLElement | null): string[] {
+  return [...(page ?? document).querySelectorAll<HTMLElement>('.keeper-editor [data-node-type="blockContainer"][data-id]')].map(
     (el) => el.dataset.id ?? "",
   );
 }
 
 /**
  * Every thread of the page (KC-7, design §5): open ones in document order,
- * those on a deleted block last; a Resolved toggle. A 320px panel at the right,
+ * those on a deleted block last; a Resolved toggle. In the second card (KL-1),
  * full screen on a phone. "Show" scrolls to the block and opens its popover.
  */
 export function CommentsPanel({
   orgId,
   pageId,
+  blocks,
   me,
   canComment,
   onClose,
 }: {
   orgId: string;
   pageId: string;
+  /** What the page's editor is drawn in. */
+  blocks: React.RefObject<HTMLElement | null>;
   me: string | null;
   canComment: boolean;
   onClose: () => void;
@@ -45,7 +48,7 @@ export function CommentsPanel({
     () => (list.data?.threads ?? []).filter((t) => (resolved ? t.resolvedAt !== null : t.resolvedAt === null)),
     [list.data, resolved],
   );
-  const ordered = React.useMemo(() => inDocumentOrder(threads, blockOrder()), [threads]);
+  const ordered = React.useMemo(() => inDocumentOrder(threads, blockOrder(blocks.current)), [threads, blocks]);
   const closeRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => closeRef.current?.focus(), []);
   React.useEffect(() => {
@@ -60,9 +63,8 @@ export function CommentsPanel({
     <aside
       aria-label="Comments"
       className={cn(
-        "flex flex-col bg-sidebar text-sm",
+        "flex flex-col bg-sidebar text-sm md:bg-background",
         "max-md:fixed max-md:inset-0 max-md:z-50 max-md:pt-[env(safe-area-inset-top)]",
-        "md:sticky md:top-0 md:h-[calc(100dvh-var(--topbar-h,44px))] md:w-[320px] md:shrink-0 md:border-l md:border-border",
       )}
     >
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-3">

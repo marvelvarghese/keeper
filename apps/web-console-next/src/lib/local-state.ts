@@ -10,6 +10,7 @@
  */
 
 import { appConfig } from "./app-config";
+import { parsePart } from "./beside";
 import { parseMeetingsShow, type MeetingsShow } from "./meetings/all-meetings";
 import { parseSidebarState, sidebarStorageKey, type SidebarState } from "./sidebar-state";
 
@@ -103,6 +104,15 @@ export function readSidebarState(): SidebarState {
 
 export function writeSidebarState(state: SidebarState): void {
   write("localStorage", sidebarStorageKey(appConfig().storagePrefix), state);
+}
+
+/** KL-1: how much of a wide window the second card takes, on this computer. */
+export function readBesidePart(): number | null {
+  return parsePart(read("localStorage", key("beside-part")));
+}
+
+export function writeBesidePart(part: number | null): void {
+  write("localStorage", key("beside-part"), part === null ? null : part.toFixed(4));
 }
 
 // --- Recording consent (KG-5) -----------------------------------------------

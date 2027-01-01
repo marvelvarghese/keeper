@@ -1,7 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import type { PublicMeeting, PublicTodo } from "@saas/contracts/meetings";
 import type { PublicLibraryPage, PublicPage } from "@saas/contracts/pages";
-import { docState, LONG_PAGE, SHORT_PAGE } from "./docs";
+import { docState, LONG_PAGE, SHORT_PAGE, type Block } from "./docs";
 
 /** A made-up workspace, answered in the browser: no request leaves it. */
 const EDGE = /^https:\/\/keeper-api-edge-stage\./;
@@ -38,9 +38,16 @@ function page(n: number, title: string, icon: string | null, more: Partial<Publi
 export const LONG = page(1, "Onboarding, third version", "🧭");
 export const SHORT = page(2, "Pricing notes", null);
 export const CALL = page(3, "Customer call with Tomás", null);
+export const ROADMAP = page(4, "Roadmap for spring", "🌱");
+/** Its words have a link to the pricing notes. */
+export const GUIDE = page(5, "Interview guide", null);
+const GUIDE_PAGE: Block[] = [
+  { text: "Before the first question, read the ", link: { text: "pricing notes", href: `http://127.0.0.1:3001/w/${SLUG}/p/${SHORT.id}` } },
+  { text: "Then ask what they did last time." },
+];
 const OTHERS = [
-  page(4, "Roadmap for spring", "🌱"),
-  page(5, "Interview guide", null),
+  ROADMAP,
+  GUIDE,
   page(6, "What we learned from the first hundred people who tried it", null),
   page(7, "Office move", "📦"),
 ];
@@ -116,7 +123,7 @@ export async function withFakeApi(browserPage: Page): Promise<{ seen: Seen[] }> 
         return { page: { ...now, trashedAt: null } };
       }
       if (one[2] === "/doc") {
-        if (method === "GET") return { state: docState(found.id === LONG.id ? LONG_PAGE : SHORT_PAGE), seq: 3, schemaVersion: 9 };
+        if (method === "GET") return { state: docState(found.id === LONG.id ? LONG_PAGE : found.id === GUIDE.id ? GUIDE_PAGE : SHORT_PAGE), seq: 3, schemaVersion: 9 };
         return { seq: 4, update: "AAA=" };
       }
       if (one[2] === "/backlinks") return { pages: [] };

@@ -4,8 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, ChevronRight, FileText, FolderInput, Layers, Library, Link2, LogOut, MoreHorizontal, Pencil, Plus, Settings as SettingsIcon, Star, StarOff, Table2, Trash2, Users } from "lucide-react";
+import { CalendarDays, ChevronRight, FileText, FolderInput, Layers, Library, Link2, LogOut, MoreHorizontal, PanelRight, Pencil, Plus, Settings as SettingsIcon, Star, StarOff, Table2, Trash2, Users } from "lucide-react";
 import type { PublicPage, PublicTeamspace } from "@saas/contracts/pages";
+import { useBeside } from "@/components/app/beside";
 import { useFrame } from "@/components/app/frame-context";
 import { MoveToDialog, useCanMove } from "@/components/teamspaces/move-to-dialog";
 import { TeamspaceDirectory } from "@/components/teamspaces/teamspace-directory";
@@ -692,6 +693,8 @@ function RowMenu({
   const { toast } = useToast();
   const { client } = useSession();
   const { workspace } = useFrame();
+  const { canOpen: canOpenBeside, openPage: openBeside } = useBeside();
+  const pathname = usePathname() ?? "";
   const qc = useQueryClient();
   const router = useRouter();
   const isFavorite = tree.favoriteIds.has(page.id);
@@ -738,6 +741,17 @@ function RowMenu({
           renaming.current = false;
           tree.setRenaming(`${scope}:${page.id}`);
         }}>
+        {canOpenBeside() && pageIdFromPath(pathname) !== page.id ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              openBeside(page.id);
+              tree.onNavigate?.();
+            }}
+          >
+            <PanelRight aria-hidden />
+            Open beside
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={() => void tree.actions.setFavorite(page, !isFavorite)}>
           {isFavorite ? <StarOff aria-hidden /> : <Star aria-hidden />}
           {isFavorite ? "Remove from favorites" : "Add to favorites"}
