@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The tests have a server of their own, on the phone itself. -->
+<!--
+  The tests have a server of their own, on the phone itself. And a screen of
+  their own: a phone that has just started gives itself its look, and would
+  start that screen again without what the test had put there.
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/tests_only" />
+    <application android:networkSecurityConfig="@xml/tests_only">
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|assetsPaths"
+            android:exported="true" />
+    </application>
 </manifest>

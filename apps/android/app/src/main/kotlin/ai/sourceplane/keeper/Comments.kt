@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -215,8 +216,8 @@ private fun CommentRow(comment: Comment, people: List<Person>, pages: List<PageR
 @Composable
 private fun SayBox(comments: Comments, model: EditorModel) {
     val colours = MaterialTheme.colorScheme
-    var value by remember { mutableStateOf(TextFieldValue("")) }
-    val picked = remember { mutableStateOf(emptyList<Person>()) }
+    var value by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val text = value.text
     val first = model.blocks.firstOrNull()?.id ?: return
     val on = model.blocks.firstOrNull { it.id == (comments.block ?: first) }?.words.orEmpty().ifBlank { "an empty line" }
@@ -225,7 +226,7 @@ private fun SayBox(comments: Comments, model: EditorModel) {
         naming(text)?.let { typed ->
             for (one in comments.people.fitting(typed)) TextButton({
                 named(text, one).let { value = TextFieldValue(it, TextRange(it.length)) }
-                picked.value += one
+                picked += one.id
             }) { Text(one.name) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,9 +244,9 @@ private fun SayBox(comments: Comments, model: EditorModel) {
                 )
             }
             TextButton({
-                comments.say(addressed(text, picked.value), first) {
+                comments.say(addressed(text, comments.people.filter { it.id in picked }), first) {
                     value = TextFieldValue("")
-                    picked.value = emptyList()
+                    picked = emptyList()
                 }
             }, enabled = text.isNotBlank() && !comments.sending) { Text("Send", fontWeight = FontWeight.Bold) }
         }
