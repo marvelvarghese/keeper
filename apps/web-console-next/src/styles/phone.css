@@ -1,0 +1,851 @@
+/*
+ * A phone's own look (keeper-phones KZ-20): the design the two phone apps were
+ * built to, for the website in a phone's browser. The same colours, letters,
+ * sizes and corners, read from that design; nothing here is for a screen of
+ * 768px or more. `html[data-android]` (lib/phone/platform.ts) is an Android
+ * phone, which the design draws with squarer corners and a title at the left.
+ */
+.only-android,
+html[data-android] .not-android {
+  display: none;
+}
+html[data-android] .only-android {
+  display: block;
+}
+
+@media (max-width: 767.98px) {
+  /* --- Letters and colours ------------------------------------------------ */
+  :root {
+    /* The phone's own letters; titles and headings keep Keeper's. */
+    --font-sans: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+
+    --phone-head: 60px;
+    --glass: rgba(255, 255, 255, 0.86);
+    --glass-edge: rgba(28, 27, 46, 0.09);
+    --float: 0 1px 2px rgba(28, 27, 46, 0.08), 0 10px 28px -8px rgba(28, 27, 46, 0.24);
+    --sidebar-hover: #efeff5;
+    --sidebar-edge: #eae9f1;
+    --avatar: #d9d7ea;
+  }
+  html[data-android] {
+    --font-sans: Roboto, system-ui, sans-serif;
+  }
+  .dark {
+    --sidebar: 30 29 40;
+    --border: #2d2c38;
+    --hover: #201f2a;
+    --selected: #2b2a37;
+    --secondary: #2b2a37;
+    --muted: #201f2a;
+    --accent: #2b2a37;
+    --ink-mark: #5a5638;
+    --ink-mark-edge: #8f8650;
+    --ink-late-bg: #3d2630;
+    --ink-tint: #2b2a37;
+    --glass: rgba(44, 43, 56, 0.88);
+    --glass-edge: rgba(255, 255, 255, 0.1);
+    --float: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px -8px rgba(0, 0, 0, 0.7);
+    --sidebar-hover: #2b2a37;
+    --sidebar-current: #181720;
+    --sidebar-edge: #2d2c38;
+  }
+  body {
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  h1,
+  h2,
+  h3,
+  .page-title {
+    font-family: var(--font-display);
+  }
+
+  /* --- The header ---------------------------------------------------------- */
+  /* Round buttons over the page, with nothing behind them until the page goes
+     under: then it fades out, and its title is said in the middle. */
+  .app-topbar {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 30;
+    height: var(--phone-head);
+    gap: 8px;
+    padding: 6px 12px 0;
+    align-items: flex-start;
+    border: 0;
+    background: none;
+    pointer-events: none;
+  }
+  .app-topbar::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 74px;
+    background: linear-gradient(rgb(var(--background)) 58%, rgb(var(--background) / 0));
+    opacity: 0;
+    transition: opacity 200ms;
+  }
+  .app-topbar[data-scrolled]::before {
+    opacity: 1;
+  }
+  .app-topbar > * {
+    position: relative;
+    pointer-events: auto;
+  }
+  .app-topbar-path {
+    display: none;
+  }
+  .app-topbar-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 44px;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition:
+      opacity 200ms,
+      transform 250ms;
+  }
+  .app-topbar[data-named] .app-topbar-name {
+    opacity: 1;
+    transform: none;
+  }
+  html[data-android] .app-topbar-name {
+    padding-left: 4px;
+    text-align: left;
+    font-size: 20px;
+    font-weight: 500;
+  }
+  .app-topbar-actions {
+    gap: 8px;
+  }
+  .head-button,
+  .app-topbar-actions > button {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    color: var(--foreground);
+    background: var(--glass);
+    box-shadow:
+      0 0 0 1px var(--glass-edge),
+      0 6px 18px -6px rgba(28, 27, 46, 0.22);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+    transition: transform 200ms;
+  }
+  /* One of the two at the left is there at a time (topbar.tsx). */
+  .head-button[class~="max-md:hidden"] {
+    display: none;
+  }
+  .head-button:active,
+  .app-topbar-actions > button:active {
+    transform: scale(0.9);
+  }
+  .head-button svg,
+  .app-topbar-actions > button svg {
+    width: 22px;
+    height: 22px;
+  }
+  html[data-android] .head-button,
+  html[data-android] .app-topbar-actions > button {
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html[data-android] .head-button:active,
+  html[data-android] .app-topbar-actions > button:active {
+    background: var(--selected);
+  }
+  /* The page begins under the header and goes up behind it. */
+  .app-card main {
+    padding-top: var(--phone-head);
+    scroll-padding-top: var(--phone-head);
+    scrollbar-width: none;
+    overscroll-behavior: contain;
+  }
+  .app-card main::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* --- A screen ------------------------------------------------------------ */
+  .phone-page {
+    padding: 6px 20px 120px;
+  }
+  .phone-title {
+    margin: 0;
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.022em;
+  }
+  .phone-group {
+    margin: 20px 0 2px;
+    padding: 0;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+    letter-spacing: 0;
+    color: var(--muted-foreground);
+  }
+  .phone-chips {
+    gap: 8px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .phone-chips > button {
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 20px;
+    background: var(--selected);
+    box-shadow: none;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  html[data-android] .phone-chips > button {
+    border-radius: 12px;
+  }
+  .phone-chips > button:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"]) {
+    background: rgb(var(--primary));
+    color: rgb(var(--primary-foreground));
+  }
+  .phone-field {
+    height: 50px;
+    border: 0;
+    border-radius: 18px;
+    padding: 0 16px;
+    background: var(--selected);
+    font-size: 17px;
+  }
+
+  /* --- Rows ---------------------------------------------------------------- */
+  .line-in {
+    display: flex;
+    width: 100%;
+    min-height: 62px;
+    align-items: center;
+    gap: 13px;
+    padding: 8px 0;
+    background: rgb(var(--background));
+    text-align: left;
+    color: var(--foreground);
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .line-in:active {
+    background: var(--hover);
+  }
+  .line-tile {
+    display: flex;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    background: var(--selected);
+    font-size: 20px;
+    line-height: 1;
+  }
+  .line-tile[data-meeting] {
+    background: var(--ink-tint);
+    color: var(--ink-violet);
+  }
+  .line-words {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    align-self: stretch;
+    justify-content: center;
+  }
+  .line-words > b,
+  .line-words > small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .line-words > b {
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .line-words > small {
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
+  /* Between two rows a line under the words, not under the tile. */
+  .lines > li + li .line-words {
+    box-shadow: 0 -1px 0 var(--border);
+  }
+  .line-favorite,
+  .line-trash {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+  }
+  .line-favorite {
+    background: var(--ink-tint);
+    color: var(--ink-violet);
+  }
+  .line-trash {
+    background: rgb(var(--destructive-strong));
+    color: #fff;
+  }
+  .line-wide {
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .line-tag {
+    flex: none;
+    border-radius: 8px;
+    padding: 3px 8px;
+    background: var(--ink-mark);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.45;
+    white-space: nowrap;
+    color: var(--foreground);
+  }
+
+  /* --- The side menu ------------------------------------------------------- */
+  .menu-top {
+    height: 54px;
+    gap: 8px;
+    padding: 6px 12px 0 14px;
+  }
+  .menu-space {
+    height: 48px;
+    flex: 0 1 auto;
+    gap: 10px;
+    margin-right: auto;
+    border-radius: 14px;
+    padding: 0 8px 0 0;
+  }
+  .menu-space > span:first-of-type {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: rgb(var(--primary));
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 700;
+    color: rgb(var(--primary-foreground));
+  }
+  .menu-space > span:nth-of-type(2) {
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .menu-search {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .menu-search:active {
+    transform: scale(0.9);
+  }
+  .menu-scroll {
+    padding: 6px 12px 110px;
+    scrollbar-width: none;
+  }
+  .menu-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .menu-scroll ul {
+    margin: 0;
+  }
+  .menu-scroll section {
+    margin-top: 12px;
+  }
+  .menu-row {
+    height: 46px;
+    gap: 12px;
+    border-radius: 14px;
+    padding: 0 12px 0 10px;
+    font-size: 17px;
+    font-weight: 400;
+    color: var(--foreground);
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .menu-row > svg {
+    width: 22px;
+    height: 22px;
+    color: var(--foreground);
+  }
+  .menu-row:hover {
+    background: none;
+  }
+  .menu-row:active {
+    background: var(--sidebar-hover);
+  }
+  .menu-row[aria-current],
+  [aria-selected="true"] > .menu-page {
+    background: var(--sidebar-current);
+    box-shadow: 0 0 0 1px var(--sidebar-edge);
+    font-weight: 600;
+  }
+  .menu-page {
+    height: 42px;
+    gap: 0;
+    font-size: 16px;
+  }
+  .menu-page .menu-row-icon {
+    width: 22px;
+    height: 32px;
+    margin-right: 11px;
+    font-size: 18px;
+  }
+  .menu-page .menu-row-icon svg {
+    width: 20px;
+    height: 20px;
+    color: var(--foreground);
+  }
+  .menu-page .menu-row-icon button svg {
+    width: 18px;
+    height: 18px;
+    color: var(--faint);
+  }
+  [aria-expanded] > .menu-page {
+    font-weight: 600;
+  }
+  /* Their menu comes with a finger kept on the row; here for the keyboard. */
+  .menu-row-actions:not(:focus-within) {
+    position: absolute;
+    right: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .menu-label {
+    height: 30px;
+    margin: 0;
+    padding: 0 4px 0 10px;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .menu-label button {
+    width: 36px;
+    height: 36px;
+  }
+  .menu-count {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .menu-foot {
+    position: absolute;
+    inset: auto 0 0 0;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 14px calc(env(safe-area-inset-bottom) + 14px);
+    background: linear-gradient(rgb(var(--sidebar) / 0), rgb(var(--sidebar)) 26%);
+  }
+  .menu-me {
+    height: 52px;
+    gap: 10px;
+    padding: 0;
+    font-size: 17px;
+    color: var(--foreground);
+  }
+  .menu-me > span:first-child {
+    width: 38px;
+    height: 38px;
+    background: var(--avatar) !important;
+    font-size: 15px;
+    font-weight: 700;
+    color: #1c1b2e;
+  }
+  .menu-new,
+  .foot-wide {
+    display: inline-flex;
+    height: 52px;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    border-radius: 26px;
+    padding: 0 22px 0 17px;
+    background: rgb(var(--primary));
+    box-shadow: var(--float);
+    font-size: 17px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: rgb(var(--primary-foreground));
+    transition: transform 200ms;
+  }
+  .menu-new svg {
+    width: 21px;
+    height: 21px;
+    stroke-width: 2;
+  }
+  .menu-new:active,
+  .foot-wide:active {
+    transform: scale(0.96);
+  }
+  html[data-android] :is(.menu-new, .foot-wide) {
+    height: 56px;
+    border-radius: 18px;
+  }
+
+  /* --- The foot ------------------------------------------------------------ */
+  .foot-box {
+    display: flex;
+    height: 54px;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    border-radius: 27px;
+    padding: 0 20px;
+    background: rgb(var(--background));
+    box-shadow:
+      0 0 0 1px var(--glass-edge),
+      var(--float);
+    font-size: 17px;
+    color: var(--muted-foreground);
+  }
+  .foot-round {
+    display: inline-flex;
+    width: 54px;
+    height: 54px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgb(var(--primary));
+    box-shadow: var(--float);
+    color: rgb(var(--primary-foreground));
+  }
+  .foot-round-quiet {
+    background: rgb(var(--background));
+    box-shadow:
+      0 0 0 1px var(--glass-edge),
+      var(--float);
+    color: var(--foreground);
+  }
+  html:not([data-can-write]) .foot-round-quiet {
+    display: none;
+  }
+  .foot-box:active {
+    transform: scale(0.985);
+  }
+  .foot-round:active {
+    transform: scale(0.93);
+  }
+  .place-nav {
+    box-shadow:
+      0 0 0 1px var(--glass-edge),
+      var(--float);
+  }
+  html[data-android] .foot-box {
+    height: 56px;
+    border-radius: 20px;
+    background: rgb(var(--sidebar));
+  }
+  html[data-android] .foot-round {
+    width: 56px;
+    height: 56px;
+    border-radius: 20px;
+  }
+  html[data-android] .place-nav {
+    height: 56px;
+    border-radius: 20px;
+    background: rgb(var(--sidebar));
+  }
+  html[data-android] :is(.place-nav-button, .place-nav-row) {
+    height: 56px;
+  }
+  html[data-android] .place-nav-row > button {
+    border-radius: 16px;
+  }
+  html[data-android] .app-foot-row {
+    min-height: 56px;
+  }
+
+  /* --- Home ---------------------------------------------------------------- */
+  .home-date {
+    margin: 0 0 2px;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  .home-day {
+    margin-top: 12px;
+  }
+  .home-lede {
+    font-size: 18px;
+    line-height: 1.5;
+  }
+  .home-day-line {
+    margin-top: 8px;
+    font-size: 14px;
+  }
+  .home-day-line:not(:has(button)) {
+    display: none;
+  }
+  .home-next {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 14px;
+    margin-top: 18px;
+    border-radius: 20px;
+    padding: 15px 16px;
+    background: rgb(var(--sidebar));
+    text-align: left;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  button.home-next:active {
+    transform: scale(0.985);
+  }
+  .home-next > b {
+    font-weight: 700;
+  }
+  .home-next > span {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .home-next small {
+    display: block;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .home-part {
+    margin-top: 28px;
+  }
+  .home-heading {
+    font-size: 20px;
+    line-height: 1.45;
+  }
+  .home-more {
+    font-size: 15px;
+    color: var(--ink-violet);
+  }
+  .home-offer {
+    margin-top: 28px;
+    border: 0;
+    border-radius: 20px;
+    padding: 15px 10px 15px 16px;
+    background: rgb(var(--sidebar));
+  }
+  .todo-list {
+    margin: 0;
+  }
+  .todo {
+    min-height: 52px;
+    gap: 12px;
+    border-radius: 0;
+    padding: 0;
+    background: rgb(var(--background));
+  }
+  .todo-tick {
+    position: relative;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    margin: 14px 0;
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1.6px solid var(--input);
+    border-radius: 8px;
+    background: none;
+    transition: background-color 150ms;
+  }
+  /* A finger's width around the box. */
+  .todo-tick::before {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+  .todo-tick:checked {
+    border-color: rgb(var(--primary));
+    background: rgb(var(--primary));
+  }
+  .todo-tick:checked::after {
+    content: "";
+    position: absolute;
+    left: 7.4px;
+    top: 3.2px;
+    width: 6px;
+    height: 11px;
+    border: solid rgb(var(--primary-foreground));
+    border-width: 0 2.2px 2.2px 0;
+    transform: rotate(45deg);
+  }
+  .todo-words {
+    padding: 13px 0 12px;
+  }
+  .todo-words > span {
+    font-size: 17px;
+    line-height: 1.35;
+  }
+  .todo-late {
+    margin-top: 13px;
+    border-radius: 8px;
+    padding: 3px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  /* --- A page -------------------------------------------------------------- */
+  .page-column {
+    padding: 6px 22px 150px;
+  }
+  .page-cover {
+    height: 210px;
+    min-height: 0;
+    max-height: none;
+    margin-top: calc(-1 * var(--phone-head));
+  }
+  .page-cover ~ .page-column {
+    padding-top: 0;
+  }
+  .page-icon {
+    position: relative;
+    width: 62px;
+    height: 62px;
+    margin: 0 0 12px;
+    border-radius: 19px;
+    background: rgb(var(--background));
+    box-shadow: 0 0 0 1px var(--border);
+    font-size: 32px;
+    color: var(--foreground);
+  }
+  .page-cover ~ .page-column .page-icon {
+    margin-top: -34px;
+  }
+  .page-title {
+    margin: 0 0 8px;
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.022em;
+  }
+  .page-meta {
+    margin: 0 0 18px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+
+  /* The words of a page. The editor brings its own stylesheet after this one. */
+  .keeper-editor.keeper-editor {
+    margin-inline: 0;
+  }
+  .keeper-editor.keeper-editor .bn-editor {
+    font-family: var(--font-sans);
+    font-size: 17px;
+  }
+  .keeper-editor.keeper-editor .bn-editor .bn-inline-content {
+    line-height: 1.55;
+  }
+  .keeper-editor.keeper-editor .bn-block-content[data-content-type="heading"] {
+    --level: 28px;
+    font-family: var(--font-display);
+    font-weight: 700 !important;
+  }
+  .keeper-editor.keeper-editor .bn-block-content[data-content-type="heading"][data-level="2"] {
+    --level: 24px;
+    letter-spacing: -0.015em;
+  }
+  .keeper-editor.keeper-editor .bn-block-content[data-content-type="heading"][data-level="3"] {
+    --level: 19px;
+  }
+  .keeper-editor.keeper-editor .bn-editor .bn-block-content[data-content-type="heading"] .bn-inline-content {
+    line-height: 1.2;
+  }
+  .keeper-editor.keeper-editor .keeper-callout:not([data-callout-bg]),
+  .keeper-editor.keeper-editor .keeper-callout[data-callout-bg="default"] {
+    background-color: rgb(var(--sidebar));
+  }
+  .keeper-editor.keeper-editor .keeper-callout {
+    border-radius: 18px;
+    padding: 14px 16px;
+  }
+  .keeper-editor.keeper-editor .bn-block-content[data-content-type="codeBlock"] {
+    --bn-suggestion-surface: rgb(var(--sidebar));
+    border-radius: 16px;
+    background-color: rgb(var(--sidebar));
+    color: var(--foreground);
+    font-size: 14px;
+  }
+  .keeper-editor.keeper-editor .bn-block-content[data-content-type="codeBlock"] > pre {
+    --bn-suggestion-surface: rgb(var(--sidebar));
+  }
+  .keeper-editor.keeper-editor [data-content-type="quote"] blockquote {
+    border-left: 3px solid var(--foreground);
+    padding-left: 16px;
+    font-size: 18px;
+  }
+  .keeper-editor.keeper-editor .bn-editor table :is(td, th) {
+    border-color: var(--border);
+  }
+  .keeper-editor.keeper-editor .bn-editor a {
+    font-weight: 600;
+    text-decoration-color: var(--input);
+    text-underline-offset: 3px;
+  }
+  .keeper-editor.keeper-editor :is(.bn-visual-media-wrapper, .bn-visual-media) {
+    border-radius: 18px;
+  }
+
+  /* The lines at a long page's edge. */
+  .heading-rail-box {
+    top: calc(50dvh - var(--phone-head));
+  }
+  .heading-rail-lines i::after {
+    width: 10px;
+    height: 3px;
+    background: var(--input);
+    opacity: 0.55;
+  }
+  .heading-rail-lines i[data-read]::after {
+    background: var(--foreground);
+    opacity: 1;
+  }
+  .heading-rail-names {
+    right: 44px;
+    width: 272px;
+    max-width: calc(100vw - 60px);
+    border-radius: 22px;
+    padding: 12px 8px;
+    box-shadow:
+      0 0 0 1px var(--glass-edge),
+      var(--float);
+  }
+  .heading-rail-names button {
+    border-radius: 12px;
+    padding-block: 7px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .heading-rail-names button[aria-current] {
+    background: var(--ink-mark);
+  }
+}

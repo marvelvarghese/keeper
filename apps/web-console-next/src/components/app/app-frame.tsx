@@ -44,6 +44,8 @@ import { useUnsynced } from "./use-unsynced";
 import { CalendarPrompt } from "@/components/meetings/calendar-prompt";
 import { DesktopCallListener } from "@/components/meetings/desktop-calls";
 import { Foot } from "@/components/phone/foot";
+import { PhoneTools } from "@/components/phone/tools";
+import { useStack } from "@/components/phone/use-stack";
 import { PHONE, useSideMenu } from "@/components/phone/use-side-menu";
 import { awayAfter, placeOf, placePath, slideFrom, type PlaceId } from "@/lib/phone/places";
 import { reducedMotion } from "@/lib/phone/spring";
@@ -52,6 +54,13 @@ import { reducedMotion } from "@/lib/phone/spring";
 const ChatPanel = dynamic(() => import("@/components/chat/chat-panel").then((m) => m.ChatPanel), { ssr: false });
 // KL-1: the page screen is the page route's chunk; here only once a page opens beside another.
 const BesidePage = dynamic(() => import("./beside-page").then((m) => m.BesidePage), { ssr: false });
+
+/** The screen's title, once it is out of sight above; null while it can be read, and where there is none. */
+function titleGone(page: HTMLElement): string | null {
+  const title = page.querySelector<HTMLElement>("h1, textarea.page-title");
+  if (!title || title.getBoundingClientRect().bottom > page.getBoundingClientRect().top + 56) return null;
+  return (title instanceof HTMLTextAreaElement ? title.value : title.textContent)?.trim() || null;
+}
 
 /**
  * The app's frame, around every screen under `/w/<workspace>`: the sidebar
@@ -69,6 +78,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
+  const { pushed, fromRoot } = useStack(pathname);
   // From the address, not the route's params: offline, the service worker
   // may answer with the cached document of another workspace's address
   // (KN-2, risk KN-B).
@@ -118,8 +128,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   // A guest frame opens pages only: any other address goes to the first shared page.
   const guestTo = guestWs ? guestRedirect(guestWs, pageIdFromPath(pathname)) : null;
   React.useEffect(() => {
-    if (guestTo) router.replace(guestTo);
-  }, [guestTo, router]);
+    if (!guestTo) return;
+    fromRoot();
+    router.replace(guestTo);
+  }, [guestTo, router, fromRoot]);
 
   // Remember the workspace: in this browser at once, and on the profile so it
   // follows the person to another device. Writing the profile is also what
@@ -255,6 +267,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const main = React.useRef<HTMLElement>(null);
   const [scrolled, setScrolled] = React.useState(false);
   const [footAway, setFootAway] = React.useState(false);
+  // KZ-20: a phone's bar says the page's title once the title itself is under it.
+  const [name, setName] = React.useState<string | null>(null);
   const scrollTop = React.useRef(0);
   const onScroll = (e: React.UIEvent<HTMLElement>) => {
     const top = e.currentTarget.scrollTop;
@@ -262,8 +276,18 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     scrollTop.current = top;
     setScrolled(top > 0);
     setFootAway((away) => awayAfter(away, from, top));
+    if (window.matchMedia(PHONE).matches) setName(titleGone(e.currentTarget));
   };
-  React.useEffect(() => setFootAway(false), [pathname]);
+  React.useEffect(() => {
+    setFootAway(false);
+    setName(null);
+  }, [pathname]);
+
+  // --- A phone's way back (KZ-20) -------------------------------------------
+  const fromMenu = React.useCallback(() => {
+    fromRoot();
+    hideMenu();
+  }, [fromRoot, hideMenu]);
 
   // --- Home, Meetings and Ask, from a phone's foot (KZ-2) -------------------
   const slide = React.useRef<1 | -1 | null>(null);
@@ -277,10 +301,11 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       const path = placePath(to, slug);
       if (path === null) return openChat();
       slide.current = slideFrom(from, to);
+      fromRoot();
       if (chatOpen) closeChat();
       if (placeOf(pathname, slug, false) !== to) router.push(path);
     },
-    [pathname, slug, chatOpen, openChat, closeChat, router],
+    [pathname, slug, chatOpen, openChat, closeChat, router, fromRoot],
   );
   // A screen comes in from the side its place is on, any other from below.
   const shownPath = React.useRef(pathname);
@@ -341,13 +366,13 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       <aside ref={menu.menu} tabIndex={-1} aria-label="Sidebar" {...over.menu} className="app-sidebar shrink-0 bg-sidebar outline-none md:w-[264px]">
         {frame ? (
           isGuest ? (
-            <GuestSidebar onCollapse={closeSidebar} onNavigate={hideMenu} />
+            <GuestSidebar onCollapse={closeSidebar} onNavigate={fromMenu} />
           ) : (
-            <SidebarTree onNavigate={hideMenu}>
+            <SidebarTree onNavigate={fromMenu}>
               <Sidebar
-                pages={<SidebarPages onNavigate={hideMenu} />}
+                pages={<SidebarPages onNavigate={fromMenu} />}
                 onCollapse={closeSidebar}
-                onNavigate={hideMenu}
+                onNavigate={fromMenu}
               />
             </SidebarTree>
           )
@@ -366,6 +391,9 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             actionsSlotRef={setActionsSlot}
             unsynced={frame ? unsynced : 0}
             onOpenUnsynced={() => openSettings("account")}
+            name={name}
+            onBack={pushed ? () => router.back() : undefined}
+            tools={frame && !isGuest ? <PhoneTools /> : null}
           />
           <main ref={main} data-page-scroll="" className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
             {frame ? (
@@ -380,7 +408,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
               </div>
             ) : null}
           </main>
-          {frame && !isGuest ? <Foot away={footAway} onPlace={goPlace} /> : null}
+          {frame && !isGuest ? <Foot away={footAway} pushed={pushed} onPlace={goPlace} /> : null}
           {/* KL-3: on Home the box is on the page. */}
           {frame && !isGuest && placeOf(pathname, slug, false) !== "home" ? <FloatingBox key={pathname} away={footAway} /> : null}
         </div>

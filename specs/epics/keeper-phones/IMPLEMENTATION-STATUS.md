@@ -9,6 +9,7 @@ the code departed from `design.md`.
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
 | KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16), settings (KZ-17), notes without a connection (KZ-18), a recording kept until it is sent (KZ-19); real phones next | #289 to #299 |
+| KZ5 — the website as the apps look | KZ-20 built | |
 
 ## KZ-2 as built
 
@@ -301,3 +302,25 @@ the code departed from `design.md`.
   a rule forbids, is gone from the phone at once.
 - Signing out waits for a recording, and takes the sound with it.
 - **Not tested:** against a real server, or with a phone's own microphone.
+
+## KZ-20 as built
+
+- `styles/phone.css` is the phone's look, and holds only under 768px: the
+  design's colours, letters (the phone's own; titles in Keeper's), sizes and
+  corners. An Android phone gets the design's other corners and a title at the
+  left: `lib/phone/platform.ts` puts `data-android` on the page before the
+  first paint.
+- The header is round buttons over the page. The title comes into it once it
+  has gone up under it (`components/app/app-frame.tsx`).
+- A screen that a link opened has a way back in place of the menu's button, and
+  no Home, Meetings and Ask at its foot, as in the apps
+  (`lib/phone/stack.ts`). After a reload it has the menu's button.
+- What the design leaves out of sight: a row's menu in the side menu comes with
+  a finger kept on it, or by the keyboard; comments, history, favorites and a
+  cover are in the page's menu; the order, a section and choosing several are
+  behind the button at the top of All pages; "Tomorrow" is under a to-do that is
+  slid aside.
+- Kept though the design has none: the field to add a to-do, Teamspaces and
+  Trash in the side menu.
+- **Not as in the apps:** a browser on an iPhone has no haptics, and swiping
+  back from the edge is the browser's own.

@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useQuery, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, AudioLines, FileText, FolderInput, PanelRight, Plus, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, Check, FileText, FolderInput, ListChecks, PanelRight, Plus, Star, Trash2 } from "lucide-react";
 import type { LibrarySort, PublicLibraryPage } from "@saas/contracts/pages";
 import type { LibraryPageResult } from "@saas/sdk";
 import { useBeside } from "@/components/app/beside";
@@ -12,8 +12,10 @@ import { useFrame } from "@/components/app/frame-context";
 import { MovePagesDialog } from "@/components/pages/move-pages-dialog";
 import { TrashPopover } from "@/components/pages/trash-popover";
 import { useFavorites, usePageActions } from "@/components/pages/use-pages";
+import { MoreGlyph } from "@/components/phone/more-glyph";
 import { usePhone } from "@/components/phone/use-phone";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
@@ -178,12 +180,30 @@ export function LibraryScreen() {
   return (
     <>
     {topbar.actions && !phone ? createPortal(<TrashPopover inBar />, topbar.actions) : null}
+    {/* KZ-20: on a phone what narrows and orders the list is behind one button. */}
+    {topbar.actions && phone
+      ? createPortal(
+          <PhoneListMenu
+            sort={sort}
+            onSort={(to) => setOrder(to === "title" ? { column: "title", dir: "up" } : { column: "edited", dir: "down" })}
+            sections={sections}
+            section={section}
+            onSection={setSection}
+            selecting={selecting}
+            onSelecting={() => {
+              setSelected(new Set());
+              setSelecting((on) => !on);
+            }}
+          />,
+          topbar.actions,
+        )
+      : null}
     <MovePagesDialog pages={chosen} open={moving} onOpenChange={setMoving} onMove={(into) => void moveSelected(into)} />
-    <div className="mx-auto w-full max-w-[1100px] px-6 pb-24 pt-8 md:px-12 md:pt-11">
+    <div className="phone-page mx-auto w-full max-w-[1100px] px-6 pb-24 pt-8 md:px-12 md:pt-11">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <p className="text-base text-muted-foreground">Everything you can open in {workspace.name}</p>
-          <h1 className="text-[38px] font-bold leading-[1.04] tracking-[-0.025em] sm:text-[50px]">All pages</h1>
+          <p className="text-base text-muted-foreground max-md:hidden">Everything you can open in {workspace.name}</p>
+          <h1 className="phone-title text-[38px] font-bold leading-[1.04] tracking-[-0.025em] sm:text-[50px]">All pages</h1>
         </div>
         <div className="flex items-center gap-1 max-md:hidden">
           <Button className="h-11 rounded-full px-5 text-[15px] font-bold" onClick={() => void actions.create(null)}>
@@ -195,15 +215,15 @@ export function LibraryScreen() {
         </div>
       </div>
 
-      <div className="mt-6 flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
+      <div className="mt-6 flex flex-wrap items-center gap-x-3.5 gap-y-2.5 max-md:mt-4">
         <input
           aria-label="Filter by title"
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Filter by title"
-          className="h-11 w-full max-w-[320px] flex-[1_1_220px] rounded-xl border-[1.5px] border-input bg-transparent px-3.5 text-[15px] text-foreground outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/35"
+          className="h-11 w-full max-w-[320px] flex-[1_1_220px] rounded-xl max-md:hidden border-[1.5px] border-input bg-transparent px-3.5 text-[15px] text-foreground outline-none placeholder:text-faint focus:border-primary focus:ring-2 focus:ring-ring/35"
         />
-        <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-0.5 rounded-xl bg-selected p-1">
+        <div role="radiogroup" aria-label="Show" className="phone-chips flex flex-wrap gap-0.5 rounded-xl bg-selected p-1">
           {LIBRARY_FILTERS.map((f) => (
             <button
               key={f.id}
@@ -218,11 +238,11 @@ export function LibraryScreen() {
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {f.label}
+              {phone && f.id === "mine" ? "Mine" : f.label}
             </button>
           ))}
         </div>
-        <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
+        <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground max-md:hidden">
           Section
           <select
             value={section}
@@ -269,28 +289,26 @@ export function LibraryScreen() {
         </div>
       ) : null}
 
-      {phone ? (
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            Sort
-            <select value={sort} onChange={(e) => setOrder(e.target.value === "title" ? { column: "title", dir: "up" } : { column: "edited", dir: "down" })} className="h-11 rounded-xl border-[1.5px] border-input bg-background px-2.5 text-[15px] text-foreground">
-              <option value="edited">Last edited</option>
-              <option value="title">Title</option>
-            </select>
-          </label>
-          {shown.length > 0 ? (
-            <button
-              type="button"
-              aria-pressed={selecting}
-              className="h-11 px-1 text-[15px] font-semibold text-foreground"
-              onClick={() => {
-                setSelected(new Set());
-                setSelecting((on) => !on);
-              }}
-            >
-              {selecting ? "Done" : "Select"}
-            </button>
-          ) : null}
+      {phone && selecting ? (
+        <div className="mt-2 flex items-center justify-between gap-3 text-[15px]">
+          <span className="text-muted-foreground">{section === "all" ? "Choose pages" : `In ${sections.find(([id]) => id === section)?.[1] || "Untitled"}`}</span>
+          <button
+            type="button"
+            className="h-11 px-1 font-semibold text-[var(--ink-violet)]"
+            onClick={() => {
+              setSelected(new Set());
+              setSelecting(false);
+            }}
+          >
+            Done
+          </button>
+        </div>
+      ) : phone && section !== "all" ? (
+        <div className="mt-2 flex items-center justify-between gap-3 text-[15px]">
+          <span className="truncate text-muted-foreground">In {sections.find(([id]) => id === section)?.[1] || "Untitled"}</span>
+          <button type="button" className="h-11 shrink-0 px-1 font-semibold text-[var(--ink-violet)]" onClick={() => setSection("all")}>
+            All sections
+          </button>
         </div>
       ) : null}
       {phone && q.isLoading ? (
@@ -392,6 +410,55 @@ export function LibraryScreen() {
       ) : null}
     </div>
     </>
+  );
+}
+
+/** "…" at the top of a phone: the order, one section of the list, and choosing several. */
+function PhoneListMenu({
+  sort,
+  onSort,
+  sections,
+  section,
+  onSection,
+  selecting,
+  onSelecting,
+}: {
+  sort: LibrarySort;
+  onSort: (sort: LibrarySort) => void;
+  sections: ReadonlyArray<[string, string]>;
+  section: string;
+  onSection: (id: string) => void;
+  selecting: boolean;
+  onSelecting: () => void;
+}) {
+  const choice = (label: string, on: boolean, pick: () => void, key = label) => (
+    <DropdownMenuItem key={key} role="menuitemradio" aria-checked={on} onSelect={pick}>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {on ? <Check className="!text-foreground" aria-hidden /> : null}
+    </DropdownMenuItem>
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger aria-label="Sort and more" className="head-button">
+        <MoreGlyph />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {choice("Last edited first", sort === "edited", () => onSort("edited"))}
+        {choice("By title", sort === "title", () => onSort("title"))}
+        {sections.length > 1 || section !== "all" ? (
+          <>
+            <DropdownMenuSeparator />
+            {choice("All sections", section === "all", () => onSection("all"))}
+            {sections.map(([id, title]) => choice(title || "Untitled", section === id, () => onSection(id), id))}
+          </>
+        ) : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onSelecting}>
+          <ListChecks aria-hidden />
+          {selecting ? "Stop choosing" : "Select pages"}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

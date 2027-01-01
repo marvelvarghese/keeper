@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { FileText } from "lucide-react";
 import { useFrame } from "@/components/app/frame-context";
-import { useChildren, useRecents } from "@/components/pages/use-pages";
+import { useChildren, useFavorites, usePageActions, useRecents } from "@/components/pages/use-pages";
+import { PageLine } from "@/components/phone/page-line";
+import { useToast } from "@/components/ui/toast";
 import { useTeamspaces } from "@/components/teamspaces/use-teamspaces";
 import { Skeleton } from "@/components/ui/skeleton";
 import { pageTitle } from "@/lib/page-tree";
@@ -35,16 +36,19 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
   const { workspace } = useFrame();
   const now = useMinute();
   const { recents, loading, empty } = state;
+  const { toast } = useToast();
+  const actions = usePageActions(workspace.id, workspace.slug);
+  const favorites = useFavorites(workspace.id).data;
   const list = (recents.data ?? []).slice(0, RECENT_SHOWN);
 
   return (
-    <section className="mt-11" aria-labelledby="recent-heading">
+    <section className="home-part mt-11" aria-labelledby="recent-heading">
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <h2 id="recent-heading" className={HOME_HEADING}>
           Recent pages
         </h2>
         {empty ? null : (
-          <Link href={workspacePagesPath(workspace.slug)} className="text-sm font-semibold text-muted-foreground underline-offset-[3px] hover:text-foreground hover:underline">
+          <Link href={workspacePagesPath(workspace.slug)} className="home-more text-sm font-semibold text-muted-foreground underline-offset-[3px] hover:text-foreground hover:underline">
             All pages
           </Link>
         )}
@@ -62,27 +66,24 @@ export function HomePages({ state }: { state: ReturnType<typeof useHomePages> })
       ) : (
         <>
         <HomeSheets recents={list.slice(0, SHEETS)} now={now} />
-        <ul className="-mx-3 space-y-0.5 md:hidden">
-          {list.map(({ page, visitedAt }) => (
-            <li key={page.id}>
-              <Link
-                href={pagePath(workspace.slug, page.id)}
-                className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-base hover:bg-hover"
-              >
-                {page.icon ? (
-                  <span className="w-[18px] shrink-0 text-center leading-none" aria-hidden>
-                    {page.icon}
-                  </span>
-                ) : (
-                  <FileText className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden />
-                )}
-                <span className={page.title.trim() ? "min-w-0 flex-1 truncate font-semibold" : "min-w-0 flex-1 truncate text-faint"}>
-                  {pageTitle(page)}
-                </span>
-                <span className="shrink-0 text-sm text-muted-foreground">{formatAgo(visitedAt, now)}</span>
-              </Link>
-            </li>
-          ))}
+        <ul className="lines md:hidden">
+          {list.map(({ page, visitedAt }) => {
+            const favorite = favorites?.some((f) => f.page.id === page.id) ?? false;
+            return (
+              <li key={page.id}>
+                <PageLine
+                  href={pagePath(workspace.slug, page.id)}
+                  icon={page.icon}
+                  title={pageTitle(page)}
+                  untitled={!page.title.trim()}
+                  sub={`Opened ${formatAgo(visitedAt, now)}`}
+                  favorite={favorite}
+                  onFavorite={() => void actions.setFavorite(page, !favorite).then(() => toast(favorite ? "Removed from favorites" : "Added to favorites"))}
+                  onTrash={() => void actions.trash(page)}
+                />
+              </li>
+            );
+          })}
         </ul>
         </>
       )}

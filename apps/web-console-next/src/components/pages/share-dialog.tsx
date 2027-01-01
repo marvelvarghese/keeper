@@ -11,7 +11,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, KeyRound, Link2, UsersRound } from "lucide-react";
+import { Check, ChevronDown, Copy, KeyRound, Link2, Share, UsersRound } from "lucide-react";
 import type { PublicPage } from "@saas/contracts/pages";
 import { useFrame } from "@/components/app/frame-context";
 import { WorkspaceSquare } from "@/components/app/workspace-square";
@@ -74,7 +74,8 @@ export function ShareButton({ page }: { page: PublicPage }) {
           type="button"
           className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected data-[state=open]:bg-hover md:h-7 touch:h-10"
         >
-          Share
+          <Share className="md:hidden" aria-hidden />
+          <span className="max-md:sr-only">Share</span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(400px,calc(100vw-16px))]" aria-label="Share">

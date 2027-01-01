@@ -2,9 +2,11 @@ import type { Metadata, Viewport } from "next";
 import "../styles/globals.css";
 import "@fontsource-variable/familjen-grotesk";
 import "../styles/ink.css";
+import "../styles/phone.css";
 import { Providers } from "./providers";
 import { headers } from "next/headers";
 import { appName, rememberRequestHost, resolveAppConfig, type AppConfig } from "@/lib/app-config";
+import { platformBootScript } from "@/lib/phone/platform";
 import { sidebarBootScript } from "@/lib/sidebar-state";
 import { APPLE_TOUCH_ICON, THEME_COLOR_DARK, THEME_COLOR_LIGHT } from "@/lib/web-manifest";
 
@@ -83,11 +85,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           throws `ReferenceError: __name is not defined` and crashes before
           hydration. Define a no-op (returning the target) ahead of that script.
           The second statement puts the remembered sidebar state on <html>
-          before first paint (src/lib/sidebar-state.ts).
+          before first paint (src/lib/sidebar-state.ts); the one before it says
+          which phone this is (src/lib/phone/platform.ts).
         */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `globalThis.__name=globalThis.__name||function(t){return t};${sidebarBootScript(config.storagePrefix)}`,
+            __html: `globalThis.__name=globalThis.__name||function(t){return t};${platformBootScript}${sidebarBootScript(config.storagePrefix)}`,
           }}
         />
         <Providers config={config}>{children}</Providers>

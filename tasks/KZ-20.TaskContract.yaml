@@ -1,0 +1,32 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-20
+spec:
+  goal: "The website in a phone's browser looks like the two phone apps: letters, colours, header, side menu, foot, Home, All pages and a page."
+  affects:
+    - "apps/web-console-next/src/app/layout.tsx"
+    - "apps/web-console-next/src/components/app/**"
+    - "apps/web-console-next/src/components/editor/page-editor.tsx"
+    - "apps/web-console-next/src/components/home/**"
+    - "apps/web-console-next/src/components/library/**"
+    - "apps/web-console-next/src/components/meetings/sidebar-meetings.tsx"
+    - "apps/web-console-next/src/components/pages/**"
+    - "apps/web-console-next/src/components/phone/**"
+    - "apps/web-console-next/src/lib/day.ts"
+    - "apps/web-console-next/src/lib/nav.ts"
+    - "apps/web-console-next/src/lib/phone/**"
+    - "apps/web-console-next/src/styles/**"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-20.TaskContract.yaml"
+    - "tests/web-console-next/src/**"
+  doneWhen:
+    - "under 768px the words are in the phone's own letters and titles in Keeper's, in the design's colours, light and dark"
+    - "the header is round buttons over the page; the page's title comes into it once it has scrolled away"
+    - "Home, All pages, the side menu and a page have the design's sizes, corners and places, measured in Chromium and WebKit"
+    - "a screen opened from another has a way back at its top"
+    - "what the design leaves out of sight is still reached: a row's menu by holding it, a page's comments and history in its menu"
+    - "from 768px up nothing changes"
+  gates: []

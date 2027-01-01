@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import type { CalendarEvent } from "@saas/contracts/calendar";
 import type { DayBriefPart, DayResponse } from "@saas/contracts/meetings";
 import { useFrame } from "@/components/app/frame-context";
@@ -11,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { MeetingBrief, useMeetingBrief } from "@/components/meetings/meeting-brief";
 import { meetingCalendarEvent, problemMessage } from "@/lib/calendar";
 import { cn } from "@/lib/cn";
-import { changesLabel, clockOf, newSentences, statusLine } from "@/lib/day";
+import { changesLabel, clockOf, newSentences, othersLine, statusLine } from "@/lib/day";
 import { pagePath } from "@/lib/routes";
 import { HOME_HEADING } from "./home-view";
 import { useDay } from "./use-day";
@@ -72,8 +73,8 @@ export function HomeDay({ now }: { now: Date }) {
   const last = before.data?.brief?.lastTime ? null : data?.next?.lastTime;
 
   return (
-    <section className="mt-11" aria-labelledby="day-heading" aria-live="polite">
-      <h2 id="day-heading" className={cn(HOME_HEADING, "mb-3.5")}>
+    <section className="home-day mt-11" aria-labelledby="day-heading" aria-live="polite">
+      <h2 id="day-heading" className={cn(HOME_HEADING, "mb-3.5 max-md:sr-only")}>
         Today
       </h2>
       {briefOff ? null : !data ? (
@@ -82,7 +83,7 @@ export function HomeDay({ now }: { now: Date }) {
           <Skeleton className="h-5 w-[70%]" />
         </div>
       ) : (
-        <p className="text-[17px] leading-[1.5] [text-wrap:pretty] md:text-[19px] md:leading-[1.55]">
+        <p className="home-lede text-[17px] leading-[1.5] [text-wrap:pretty] md:text-[19px] md:leading-[1.55]">
           {data.brief?.sentences.map((parts, i) => (
             <React.Fragment key={i}>
               <span
@@ -119,17 +120,17 @@ export function HomeDay({ now }: { now: Date }) {
       {!briefOff && data?.brief ? (
         // KP-17: the canvas's line under the brief: what the highlighter means,
         // when the brief was written, and what it read.
-        <p className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+        <p className="home-day-line mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
           {marked.size > 0 ? (
             <>
               <span
-                className="h-[11px] w-5 shrink-0 rounded-[3px] bg-[var(--ink-mark)] shadow-[inset_0_0_0_1px_var(--ink-mark-edge)]"
+                className="h-[11px] w-5 shrink-0 rounded-[3px] max-md:hidden bg-[var(--ink-mark)] shadow-[inset_0_0_0_1px_var(--ink-mark-edge)]"
                 aria-hidden
               />
-              <span>Highlighted is new since you last looked.</span>
+              <span className="max-md:hidden">Highlighted is new since you last looked.</span>
             </>
           ) : null}
-          {statusLine(data.brief.writtenAt, now) ? <span>{statusLine(data.brief.writtenAt, now)}.</span> : null}
+          {statusLine(data.brief.writtenAt, now) ? <span className="max-md:hidden">{statusLine(data.brief.writtenAt, now)}.</span> : null}
           {data.changes.length > 0 ? (
             <button
               type="button"
@@ -153,8 +154,12 @@ export function HomeDay({ now }: { now: Date }) {
         </ol>
       ) : null}
 
+      {/* KZ-20: a phone has the next meeting as one card, which opens its notepad. */}
       {data?.next ? (
-        <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2.5", briefOff ? "" : "mt-5 border-t pt-4")}>
+        <NextCard at={clockOf(data.next.startsAt)} title={data.next.title} sub={othersLine(nextEvent)} onOpen={nextEvent ? () => void takeNotes(nextEvent as CalendarEvent) : null} />
+      ) : null}
+      {data?.next ? (
+        <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2.5 max-md:hidden", briefOff ? "" : "mt-5 border-t pt-4")}>
           <span className="text-[17px] font-bold tabular-nums">{clockOf(data.next.startsAt)}</span>
           <span className="min-w-0 flex-1 basis-56">
             <span className="block truncate text-[17px] font-semibold">{data.next.title}</span>
@@ -177,5 +182,25 @@ export function HomeDay({ now }: { now: Date }) {
       ) : null}
       {invite ? <MeetingBrief key={nextEvent!.key} event={invite} className="mt-3.5" /> : null}
     </section>
+  );
+}
+
+function NextCard({ at, title, sub, onOpen }: { at: string; title: string; sub: string | null; onOpen: (() => void) | null }) {
+  const inside = (
+    <>
+      <b className="tabular-nums">{at}</b>
+      <span>
+        {title}
+        {sub ? <small>{sub}</small> : null}
+      </span>
+      {onOpen ? <ChevronRight className="h-5 w-5 shrink-0 text-faint" aria-hidden /> : null}
+    </>
+  );
+  return onOpen ? (
+    <button type="button" className="home-next md:hidden" onClick={onOpen}>
+      {inside}
+    </button>
+  ) : (
+    <div className="home-next md:hidden">{inside}</div>
   );
 }

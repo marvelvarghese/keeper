@@ -71,7 +71,7 @@ export function HomeKnowledge() {
 
 function Offer({ question, yes, busy, onYes, onNo }: { question: string; yes: string; busy: boolean; onYes: () => Promise<void>; onNo: () => void }) {
   return (
-    <section className="mt-11 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[18px] border-[1.5px] border-input py-4 pl-[22px] pr-3" aria-labelledby="knowledge-heading">
+    <section className="home-offer mt-11 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[18px] border-[1.5px] border-input py-4 pl-[22px] pr-3" aria-labelledby="knowledge-heading">
       <h2 id="knowledge-heading" className="min-w-0 flex-1 basis-64 text-[17px] font-semibold [text-wrap:pretty]">
         {question}
       </h2>

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronsUpDown, Download, LogOut, Plus, Settings, UserPlus } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown, Download, LogOut, Plus, Settings, UserPlus } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,12 +41,13 @@ export function WorkspaceSwitcher({ onNavigate }: { onNavigate: (() => void) | u
     <>
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left transition-colors touch:h-11 hover:bg-hover active:bg-selected data-[state=open]:bg-hover"
+        className="menu-space flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left transition-colors touch:h-11 hover:bg-hover active:bg-selected data-[state=open]:bg-hover"
         aria-label={`${workspace.name}, switch workspace`}
       >
         <WorkspaceSquare name={workspace.name} />
         <span className="min-w-0 truncate text-sm font-medium">{workspace.name}</span>
-        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
+        <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-faint max-md:hidden" aria-hidden />
+        <ChevronDown className="h-[18px] w-[18px] shrink-0 md:hidden" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-[264px]">
         {user ? <DropdownMenuLabel>{user.email}</DropdownMenuLabel> : null}

@@ -92,6 +92,8 @@ import { EDIT_FLOWCHART_EVENT, type EditFlowchartDetail } from "./mermaid-previe
 export interface PageEditorHandle {
   /** Put the caret at the start of the first block. */
   focusStart: () => void;
+  /** Put the caret at the end of the last block: "Write on this page" at a phone's foot. */
+  focusEnd: () => void;
   /**
    * Pull the server's copy of the document now (KG-5: after Enhance wrote
    * to the page), so the new blocks show without a reload.
@@ -601,6 +603,11 @@ function LoadedEditor({
         const first = editor.document[0];
         editor.focus();
         if (first) editor.setTextCursorPosition(first, "start");
+      },
+      focusEnd: () => {
+        const last = editor.document[editor.document.length - 1];
+        editor.focus();
+        if (last) editor.setTextCursorPosition(last, "end");
       },
       refresh: sync.refresh,
     }),

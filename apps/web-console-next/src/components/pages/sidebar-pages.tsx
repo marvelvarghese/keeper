@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, ChevronRight, FileText, FolderInput, Layers, Library, Link2, LogOut, MoreHorizontal, PanelRight, Pencil, Plus, Settings as SettingsIcon, Star, StarOff, Table2, Trash2, Users } from "lucide-react";
+import { CalendarDays, ChevronRight, FileText, FolderInput, Layers, Link2, LogOut, MoreHorizontal, PanelRight, Pencil, Plus, Settings as SettingsIcon, Star, StarOff, Table2, Trash2, Users } from "lucide-react";
 import type { PublicPage, PublicTeamspace } from "@saas/contracts/pages";
 import { useBeside } from "@/components/app/beside";
 import { useFrame } from "@/components/app/frame-context";
@@ -25,6 +25,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useHold } from "@/components/phone/use-hold";
+import { usePhone } from "@/components/phone/use-phone";
 import { useToast } from "@/components/ui/toast";
 import { useSession } from "@/lib/session";
 import { qk } from "@/lib/query-keys";
@@ -32,7 +34,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { dropZoneAt, pageTitle, resolveDrop, type DropZone } from "@/lib/page-tree";
 import { WORKSPACE_SECTION, canAddPages, showWorkspaceSection, sidebarTeamspaces } from "@/lib/teamspaces";
-import { pageIdFromPath, pagePath, workspacePagesPath } from "@/lib/routes";
+import { pageIdFromPath, pagePath } from "@/lib/routes";
 import { useHeldOffline } from "@/components/app/use-offline-set";
 import { CopyDesktopLinkItem } from "./copy-desktop-link";
 import { TrashPopover } from "./trash-popover";
@@ -105,7 +107,7 @@ export function SidebarTree({ onNavigate, children }: { onNavigate?: () => void;
 /**
  * The sidebar's pages: "Favorites" and "Shared" (when there are any; KS-8), a page
  * tree for each teamspace they are in (KT-3), the workspace's own pages, and
- * All pages, Teamspaces and Trash. Mounted in the sidebar's `pages` slot, docked and in
+ * Teamspaces and Trash. Mounted in the sidebar's `pages` slot, docked and in
  * the phone's drawer.
  */
 export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
@@ -158,11 +160,10 @@ export function SidebarPages({ onNavigate }: { onNavigate?: () => void }) {
       ) : null}
       <MeetingsMovedLine />
       <div className="mt-2 space-y-px">
-        <AllPagesRow slug={workspace.slug} onNavigate={onNavigate} />
         <button
           type="button"
           onClick={() => setDirectoryOpen(true)}
-          className="flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px] md:text-[15px]"
+          className="menu-row flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px] md:text-[15px]"
         >
           <Layers className="h-[18px] w-[18px] shrink-0" aria-hidden />
           <span className="truncate">Teamspaces</span>
@@ -321,7 +322,7 @@ function TeamspaceSection({ teamspace: t, onSettings, onMembers }: { teamspace: 
 
 function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="group/label flex h-[30px] items-center justify-between px-2.5 text-xs font-semibold text-muted-foreground touch:h-9 md:text-[13px]">
+    <div className="menu-label group/label flex h-[30px] items-center justify-between px-2.5 text-xs font-semibold text-muted-foreground touch:h-9 md:text-[13px]">
       <span className="flex min-w-0 items-center gap-1.5">{children}</span>
       {action}
     </div>
@@ -452,6 +453,9 @@ export function PageRow({
   const pathname = usePathname() ?? "";
   const { expanded, toggle } = useExpanded(tree.orgId);
   const [menuOpen, setMenuOpen] = React.useState(false);
+  // KZ-20: on a phone a row's menu comes with a finger kept on it; the row has no buttons to see.
+  const phone = usePhone();
+  const hold = useHold(phone ? () => setMenuOpen(true) : null);
   const isOpen = !favorite && expanded.has(page.id);
   const current = pageIdFromPath(pathname) === page.id;
   const renaming = tree.renaming === renameKey && !favorite;
@@ -500,7 +504,7 @@ export function PageRow({
   const dnd = favorite
     ? {}
     : {
-        draggable: !renaming,
+        draggable: !renaming && !phone,
         onDragStart: (e: React.DragEvent) => {
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("application/x-keeper-page", page.id);
@@ -552,8 +556,9 @@ export function PageRow({
     >
       <div
         {...dnd}
+        {...(phone ? hold : {})}
         className={cn(
-          "group/row relative flex h-[34px] items-center rounded-[10px] pr-1 text-sm md:text-[15px] touch:h-11 touch:text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+          "menu-row menu-page group/row relative flex h-[34px] items-center rounded-[10px] pr-1 text-sm md:text-[15px] touch:h-11 touch:text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
           current && "bg-selected text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-selected",
           (menuOpen || renaming) && "bg-hover",
           over === "inside" && "bg-primary/15 hover:bg-primary/15",
@@ -563,7 +568,7 @@ export function PageRow({
       >
         {/* The icon slot: the page's icon, or the chevron when it has
             children (on hover, and always while expanded). */}
-        <span className="relative mr-1.5 flex h-[22px] w-[22px] shrink-0 touch:mr-2 touch:h-8 touch:w-8 items-center justify-center">
+        <span className="menu-row-icon relative mr-1.5 flex h-[22px] w-[22px] shrink-0 touch:mr-2 touch:h-8 touch:w-8 items-center justify-center">
           <span
             className={cn(
               "flex",
@@ -612,7 +617,7 @@ export function PageRow({
         <div
           className={cn(
             // No hover on a touch screen: the actions stay in view there.
-            "relative ml-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 [@media(pointer:coarse)]:opacity-100",
+            "menu-row-actions relative ml-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 [@media(pointer:coarse)]:opacity-100",
             menuOpen && "opacity-100",
             renaming && "hidden",
           )}
@@ -807,6 +812,15 @@ function RowMenu({
             New database inside
           </DropdownMenuItem>
         )}
+        {favoriteRow ? null : (
+          <DropdownMenuItem
+            className="md:hidden"
+            onSelect={() => void tree.actions.create(page.id).then((child) => (child ? tree.onNavigate?.() : undefined))}
+          >
+            <Plus aria-hidden />
+            Add a page inside
+          </DropdownMenuItem>
+        )}
         {canMove ? (
           <DropdownMenuItem onSelect={() => setMoveOpen(true)}>
             <FolderInput aria-hidden />
@@ -827,26 +841,5 @@ function RowMenu({
       </DropdownMenuContent>
     </DropdownMenu>
     </>
-  );
-}
-
-/** KG-23: under the trees, the way to every page at once. On a wide screen it is above them (KL-3). */
-function AllPagesRow({ slug, onNavigate }: { slug: string; onNavigate?: (() => void) | undefined }) {
-  const pathname = usePathname() ?? "";
-  const href = workspacePagesPath(slug);
-  const current = pathname.replace(/\/+$/, "") === href;
-  return (
-    <Link
-      href={href}
-      onClick={() => onNavigate?.()}
-      aria-current={current ? "page" : undefined}
-      className={cn(
-        "flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground active:bg-selected touch:h-11 touch:gap-3 touch:text-[15px] md:hidden",
-        current && "bg-selected text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-selected",
-      )}
-    >
-      <Library className="h-[18px] w-[18px] shrink-0" aria-hidden />
-      <span className="truncate">All pages</span>
-    </Link>
   );
 }

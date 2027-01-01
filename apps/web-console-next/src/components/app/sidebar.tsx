@@ -3,12 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, ChevronsLeft, Home, Inbox, Library, MessageCircle, Plus, Search, Settings, UserPlus, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronsLeft, Files, Home, Inbox, Library, MessageCircle, Plus, Search, type LucideIcon } from "lucide-react";
 import { useWaitingForNotesCount } from "@/components/meetings/use-meetings-week";
 import { usePageActions } from "@/components/pages/use-pages";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
-import { canManageMembers } from "@/lib/roles";
 import { initials, presenceColour } from "@/lib/room-sync";
 import { useShortcutHint } from "@/lib/use-shortcut-hint";
 import { buildSidebarNav, isNavActive, type NavIcon, type NavItem } from "@/lib/nav";
@@ -25,8 +24,6 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   inbox: Inbox,
   meetings: CalendarDays,
   pages: Library,
-  settings: Settings,
-  invite: UserPlus,
 };
 
 // A sidebar row, as the design canvas draws its rail (KP-12): 34px tall,
@@ -35,7 +32,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
 // faint edge, in ink. On a touch screen (KG-18) the row is 44px and the label
 // 15px.
 const ROW =
-  "group/row flex h-[34px] w-full touch:h-11 touch:gap-3 touch:text-[15px] items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm md:text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground active:bg-[var(--sidebar-hover)]";
+  "menu-row group/row flex h-[34px] w-full touch:h-11 touch:gap-3 touch:text-[15px] items-center gap-2.5 rounded-[10px] px-2.5 text-left text-sm md:text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground active:bg-[var(--sidebar-hover)]";
 const ROW_CURRENT =
   "bg-[var(--sidebar-current)] text-foreground shadow-[0_0_0_1px_var(--sidebar-edge)] hover:bg-[var(--sidebar-current)]";
 
@@ -52,7 +49,8 @@ function Row({
   const Icon = ICONS[item.icon];
   const content = (
     <>
-      <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden />
+      <Icon className={cn("h-[18px] w-[18px] shrink-0", item.icon === "pages" && "max-md:hidden")} aria-hidden />
+      {item.icon === "pages" ? <Files className="shrink-0 md:hidden" aria-hidden /> : null}
       <span className="flex-1 truncate">{item.label}</span>
       {item.id === "search" ? <SearchHint /> : null}
       {item.id === "inbox" ? <InboxBadge /> : null}
@@ -125,8 +123,8 @@ function Places({ items, onAction, onNavigate }: { items: readonly NavItem[]; on
 
 /**
  * The sidebar's contents, the same docked and in a phone's side menu, where
- * Home, Meetings and Ask are at the foot of the screen instead (KZ-2) and the
- * person and New page are rows.
+ * Home, Meetings and Ask are at the foot of the screen instead (KZ-2) and
+ * Search is a button beside the workspace (KZ-20).
  *
  *   workspace switcher
  *   Search · Home, Meetings, Ask · Inbox, All pages
@@ -149,12 +147,7 @@ export function Sidebar({
 }) {
   const { workspace, user, openSearch, openChat, openSettings } = useFrame();
   const { shown, close } = useBeside();
-  // The person's role comes with the workspace; nothing is asked to learn it.
-  const canInvite = canManageMembers(workspace.role);
-  const nav = React.useMemo(
-    () => buildSidebarNav(workspace.slug, { canInvite }),
-    [workspace.slug, canInvite],
-  );
+  const nav = React.useMemo(() => buildSidebarNav(workspace.slug), [workspace.slug]);
   const sidebarHint = useShortcutHint("\\");
   const actions = usePageActions(workspace.id, workspace.slug);
   const [inboxOpen, setInboxOpen] = React.useState(false);
@@ -164,8 +157,6 @@ export function Sidebar({
     if (id === "search") openSearch();
     else if (id === "ask") (shown?.kind === "ask" ? close : openChat)();
     else if (id === "inbox") setInboxOpen((open) => !open);
-    else if (id === "settings") openSettings("account");
-    else if (id === "invite") openSettings("members", { focusInvite: true });
   };
   const [search, ...rest] = nav.top;
   const name = user?.displayName?.trim() || user?.email || "You";
@@ -175,8 +166,11 @@ export function Sidebar({
       {inboxOpen ? <InboxPanel onClose={() => setInboxOpen(false)} /> : null}
       {/* KL-6: under the macOS app's three buttons, to move the window by. */}
       <div className="window-strip h-9 shrink-0" data-tauri-drag-region aria-hidden />
-      <div className="flex h-12 shrink-0 items-center gap-0.5 px-2.5 touch:h-14">
+      <div className="menu-top flex h-12 shrink-0 items-center gap-0.5 px-2.5 touch:h-14">
         <WorkspaceSwitcher onNavigate={onNavigate} />
+        <button type="button" aria-label="Search" onClick={() => onAction("search")} className="menu-search md:hidden">
+          <Search className="h-[22px] w-[22px]" aria-hidden />
+        </button>
         {onCollapse ? (
           <Tooltip label="Close sidebar" shortcut={sidebarHint}>
             <button
@@ -192,34 +186,33 @@ export function Sidebar({
       </div>
       <nav
         aria-label="Workspace"
-        className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[calc(env(safe-area-inset-bottom)+8px)] pt-1"
+        className="menu-scroll scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-[calc(env(safe-area-inset-bottom)+8px)] pt-1"
       >
-        {search ? <Row item={search} onAction={onAction} onNavigate={onNavigate} /> : null}
+        {search ? (
+          <div className="max-md:hidden">
+            <Row item={search} onAction={onAction} onNavigate={onNavigate} />
+          </div>
+        ) : null}
         <Places items={nav.places} onAction={onAction} onNavigate={onNavigate} />
         <ul className="space-y-0.5">
           {rest.map((item) => (
-            // A phone has All pages under its page trees.
-            <li key={item.id} className={item.id === "pages" ? "max-md:hidden" : undefined}>
-              <Row item={item} onAction={onAction} onNavigate={onNavigate} />
-            </li>
-          ))}
-        </ul>
-        {pages}
-        <ul className="mt-5 space-y-0.5 md:hidden">
-          {nav.bottom.map((item) => (
             <li key={item.id}>
               <Row item={item} onAction={onAction} onNavigate={onNavigate} />
             </li>
           ))}
         </ul>
+        {pages}
       </nav>
-      <div className="flex shrink-0 items-center gap-1 px-2.5 pb-2.5 pt-1.5 max-md:hidden">
+      <div className="menu-foot flex shrink-0 items-center gap-1 px-2.5 pb-2.5 pt-1.5">
         <button
           type="button"
-          onClick={() => onAction("settings")}
+          onClick={() => {
+            onNavigate?.();
+            openSettings("account");
+          }}
           aria-label={`Settings, ${name}`}
           title="Settings"
-          className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[10px] px-1.5 text-left text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground"
+          className="menu-me flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[10px] px-1.5 text-left text-[15px] font-semibold text-muted-foreground transition-colors hover:bg-[var(--sidebar-hover)] hover:text-foreground"
         >
           <span
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold leading-none text-white"
@@ -236,7 +229,7 @@ export function Sidebar({
             onNavigate?.();
             void actions.create(null);
           }}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary pl-3 pr-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80"
+          className="menu-new inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary pl-3 pr-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80"
         >
           <Plus className="h-4 w-4" strokeWidth={2.4} aria-hidden />
           New page
@@ -278,7 +271,7 @@ function InboxBadge() {
   const count = useInbox(workspace.id, "unread").data?.unreadCount ?? 0;
   if (!count) return null;
   return (
-    <span className="ml-auto text-xs font-medium text-faint" aria-label={`${count} unread`}>
+    <span className="menu-count ml-auto text-xs font-medium text-faint" aria-label={`${count} unread`}>
       {count > 99 ? "99+" : count}
     </span>
   );

@@ -200,7 +200,7 @@ function MovedLine({ orgId, userId, close }: { orgId: string; userId: string; cl
   }, [none]);
   if (!query.data || meetings.length === 0) return null;
   return (
-    <p role="note" className="mt-2 flex items-start gap-1 rounded-[10px] bg-hover py-1 pl-2.5 pr-1 text-[13px] text-muted-foreground">
+    <p role="note" className="mt-2 flex max-md:hidden items-start gap-1 rounded-[10px] bg-hover py-1 pl-2.5 pr-1 text-[13px] text-muted-foreground">
       <span className="py-1">Meetings are now under Latest meetings, above.</span>
       <button
         type="button"

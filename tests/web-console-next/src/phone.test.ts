@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { buildSidebarNav } from "@web-console-next/lib/nav";
 import { headingRead, headingsShown, lineAt, lineHeight } from "@web-console-next/lib/phone/headings";
 import { byEdited, rowAt, rowStaysOpen, ROW_ACTIONS } from "@web-console-next/lib/phone/row";
+import { platformBootScript } from "@web-console-next/lib/phone/platform";
+import { stackAfter, type Way } from "@web-console-next/lib/phone/stack";
 import { PLACES, awayAfter, footOf, placeOf, placePath, placeUnder, slideFrom } from "@web-console-next/lib/phone/places";
 import { axisOf, menuWidth, opensAt, pulledTo, speedOf } from "@web-console-next/lib/phone/pull";
 import { MENU_SPRING, atRest, stepSpring, type Motion } from "@web-console-next/lib/phone/spring";
@@ -114,12 +116,12 @@ describe("Home, Meetings and Ask at the foot", () => {
   });
 
   it("has the places the menu of a wide screen has in its row", () => {
-    expect(PLACES.map((p) => p.id)).toEqual(buildSidebarNav("acme", { canInvite: true }).places.map((i) => i.id));
+    expect(PLACES.map((p) => p.id)).toEqual(buildSidebarNav("acme").places.map((i) => i.id));
   });
 });
 
-describe("the colours in globals.css", () => {
-  const css = readFileSync(new URL("../../../apps/web-console-next/src/styles/globals.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+describe("the colours in globals.css and phone.css", () => {
+  const css = ["globals", "phone"].map((name) => readFileSync(new URL(`../../../apps/web-console-next/src/styles/${name}.css`, import.meta.url), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
   // `--background: 255 255 255` goes inside rgb(); `--foreground: #1c1b2e` does not.
   const parts = new Set<string>();
   const whole = new Set<string>();
@@ -194,5 +196,38 @@ describe("a row slid aside (KZ-4)", () => {
     const groups = byEdited([row(31, 8), row(31, 0), row(30, 23), row(27, 5), row(25, 0), row(24, 23), row(3, 1)], now);
     expect(groups.map((g) => [g.label, g.rows.length])).toEqual([["Today", 2], ["Yesterday", 1], ["The last 7 days", 2], ["Earlier", 2]]);
     expect(byEdited([], now)).toEqual([]);
+  });
+});
+
+describe("the way back (KZ-20)", () => {
+  const go = (...steps: Array<[string, Way]>) => steps.reduce<readonly string[]>((stack, [path, way]) => stackAfter(stack, path, way), ["/home"]);
+
+  it("is there on what a link opened, and gone on what the menu or a place did", () => {
+    expect(go(["/p/1", "link"])).toEqual(["/home", "/p/1"]);
+    expect(go(["/p/1", "link"], ["/p/2", "link"])).toHaveLength(3);
+    expect(go(["/p/1", "link"], ["/meetings", "root"])).toEqual(["/meetings"]);
+    // The one on screen, chosen again in the menu.
+    expect(go(["/p/1", "link"], ["/p/1", "root"])).toEqual(["/p/1"]);
+  });
+
+  it("goes with the browser's own back", () => {
+    expect(go(["/p/1", "link"], ["/home", "history"])).toEqual(["/home"]);
+    // Back past the first, or forward: no one knows what is under it.
+    expect(go(["/p/1", "root"], ["/home", "history"])).toEqual(["/home"]);
+    expect(go(["/home", "link"])).toEqual(["/home"]);
+  });
+});
+
+describe("which phone it is (KZ-20)", () => {
+  const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/128.0 Mobile Safari/537.36";
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
+  it("is on the page before the first paint", () => {
+    const run = (userAgent: string) => {
+      const set: string[] = [];
+      new Function("navigator", "document", platformBootScript)({ userAgent }, { documentElement: { setAttribute: (name: string) => set.push(name) } });
+      return set;
+    };
+    expect(run(ANDROID)).toEqual(["data-android"]);
+    expect(run(IPHONE)).toEqual([]);
   });
 });

@@ -57,6 +57,17 @@ export function newSentences(before: readonly string[] | null, after: readonly s
   return new Set(after.map((s, i) => (seen.has(s) ? -1 : i)).filter((i) => i >= 0));
 }
 
+/** Who else is at a meeting, by first name: "Asha, Tomás and 2 more"; null with nobody to name. */
+export function othersLine(event: { attendees: ReadonlyArray<{ self?: boolean; name?: string | null; email?: string | null }> } | undefined): string | null {
+  const names = (event?.attendees ?? [])
+    .filter((a) => !a.self)
+    .map((a) => a.name?.trim().split(/\s+/)[0] || a.email?.split("@")[0] || "")
+    .filter(Boolean);
+  if (names.length === 0) return null;
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
+  return shown.length === 1 ? shown[0]! : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}
+
 /** "10:30", the member's clock. */
 export function clockOf(iso: string): string {
   const d = new Date(iso);
