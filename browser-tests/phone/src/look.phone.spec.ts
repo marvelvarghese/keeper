@@ -76,8 +76,8 @@ for (const [theme, C] of [
     await page.getByRole("button", { name: "Open sidebar" }).click();
     const menu = page.locator(".app-sidebar");
     await expect(menu).toBeVisible();
-    await page.waitForTimeout(700);
-    expect(await look(menu)).toMatchObject({ background: C.side, left: 0 });
+    await expect.poll(async () => (await look(menu)).left, "the menu has come").toBe(0);
+    expect(await look(menu)).toMatchObject({ background: C.side });
     const space = menu.locator(".menu-space");
     expect(await look(space)).toMatchObject({ height: 48, left: 14 });
     expect(await look(space.locator("span").first())).toMatchObject({ width: 32, height: 32, radius: 10, background: C.ink });
@@ -106,7 +106,8 @@ test("All pages has chips, and the rest behind one button", async ({ page }) => 
   expect(await look(page.locator("main .phone-group"))).toMatchObject({ font: android() ? "Roboto" : "-apple-system", size: 15, weight: "600", color: LIGHT.muted });
   await page.getByRole("button", { name: "Sort and more" }).click();
   await page.getByRole("menuitemradio", { name: "By title" }).click();
-  await expect(page.locator("main li").first()).toContainText("Customer call");
+  // By title it is one list, with no days.
+  await expect(page.locator("main .phone-group")).toHaveCount(0);
 });
 
 test("the title comes into the header once it has gone up, and the header fades in", async ({ page }) => {

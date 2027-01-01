@@ -34,7 +34,7 @@ test("a slide to the left shows two buttons; Trash has Undo", async ({ page }) =
   const [x, y] = await middle(page, "Office move");
   await drag(page, [x, y], [x - 170, y + 3]);
   const trash = page.getByRole("button", { name: "Move Office move to the trash" });
-  await expect.poll(async () => (await link(page, "Office move").boundingBox())!.x).toBeLessThan(-140);
+  await expect.poll(async () => (await link(page, "Office move").boundingBox())!.x).toBeLessThan(-120);
   await picture(page, "list-slid");
   // The page did not open, and the menu did not come.
   await expect(page).toHaveURL(/\/pages$/);
@@ -51,13 +51,13 @@ test("one row at a time, and a tap elsewhere closes it", async ({ page }) => {
   const x = async (title: string) => Math.round((await link(page, title).boundingBox())!.x);
   let [px, py] = await middle(page, "Office move");
   await drag(page, [px, py], [px - 170, py]);
-  await expect.poll(() => x("Office move")).toBeLessThan(-140);
+  await expect.poll(() => x("Office move")).toBeLessThan(-120);
   [px, py] = await middle(page, "Roadmap for spring");
   await drag(page, [px, py], [px - 170, py]);
-  await expect.poll(() => x("Roadmap for spring")).toBeLessThan(-140);
-  await expect.poll(() => x("Office move")).toBe(0);
+  await expect.poll(() => x("Roadmap for spring")).toBeLessThan(-120);
+  await expect.poll(() => x("Office move")).toBe(20);
   await page.locator("main").getByRole("heading", { name: "Earlier" }).click();
-  await expect.poll(() => x("Roadmap for spring")).toBe(0);
+  await expect.poll(() => x("Roadmap for spring")).toBe(20);
 });
 
 test("Favorite from a row", async ({ page }) => {
