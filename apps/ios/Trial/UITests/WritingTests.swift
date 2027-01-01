@@ -89,6 +89,8 @@ final class WritingTests: XCTestCase {
     }
 
     func testBoldAndTheKindOfABlock() {
+        // The caret first: while the keyboard comes, a slow simulator can take a double tap for two taps.
+        caret(in: "title")
         field("title").doubleTap()
         let bold = app.buttons["Bold"]
         XCTAssertTrue(bold.waitForExistence(timeout: 10))
