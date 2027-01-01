@@ -833,6 +833,23 @@ describe("the optimistic cache", () => {
     expect(cachedChildren(qc, ORG, null)?.map((p) => p.id)).toContain(b.id);
   });
 
+  test("All pages is asked again once the server has a page in the trash, back or moved, and not before", () => {
+    const { qc, a, b } = setup();
+    const library = qk.library(ORG, "edited", false, "all");
+    const ops: OutboxOp[] = [
+      { kind: "page.trash", id: b.id },
+      { kind: "page.restore", id: b.id },
+      { kind: "page.move", id: b.id, parentId: a.id },
+    ];
+    for (const op of ops) {
+      qc.setQueryData(library, { pages: [], pageParams: [] });
+      applyOptimistic(qc, ORG, op);
+      expect(qc.getQueryState(library)?.isInvalidated).toBe(false);
+      settleApplied(qc, ORG, op, { page: serverPage(b.id, op.kind === "page.move" ? a.id : null, "Beta", "a2") });
+      expect(qc.getQueryState(library)?.isInvalidated).toBe(true);
+    }
+  });
+
   describe("sections (KT-3)", () => {
     const T1 = "prj_1";
     const T2 = "prj_2";
