@@ -296,7 +296,14 @@ final class KeeperApi: Source {
 
     func meeting(_ id: String) async throws -> MeetingRow { try await call(OneMeeting.self, "GET", "\(org)/meetings/\(id)").meeting.row }
     func startMeeting() async throws -> MeetingRow { try await call(OneMeeting.self, "POST", "\(org)/meetings", [:]).meeting.row }
-    func microphone() -> Microphone { PhoneMicrophone() }
+    func microphone() -> Microphone {
+        #if DEBUG
+        // A simulator's own microphone hears whatever its Mac does.
+        if Pretend.isOn { return SampleMicrophone() }
+        #endif
+        return PhoneMicrophone()
+    }
+
     func recordingRule(_ meeting: String) async throws -> Verdict? { try await call(Checked.self, "GET", "\(org)/meetings/\(meeting)/recording-check").rule }
 
     func confirmRule(_ meeting: String, _ rule: Verdict) async throws -> Verdict? {

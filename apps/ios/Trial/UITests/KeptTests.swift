@@ -21,9 +21,9 @@ final class KeptOnThePhoneTests: XCTestCase {
         app.launch()
     }
 
-    func testANoteWrittenWithoutAConnectionIsKeptAndSentLater() {
-        start("-anew")
-        let email = app.textFields["Email on the test copy"]
+    private var email: XCUIElement { app.textFields["Email on the test copy"] }
+
+    private func signIn() {
         see(email, "the sign-in")
         email.tap()
         email.typeText("ada@example.com")
@@ -34,6 +34,11 @@ final class KeptOnThePhoneTests: XCTestCase {
         code.typeText("123456")
         app.buttons["Sign in"].tap()
         see(app.staticTexts["Recent pages"], "Home")
+    }
+
+    func testANoteWrittenWithoutAConnectionIsKeptAndSentLater() {
+        start("-anew")
+        signIn()
 
         // Another start, without a connection: still signed in.
         start("-offline")
@@ -72,5 +77,26 @@ final class KeptOnThePhoneTests: XCTestCase {
         see(email, "the sign-in")
         start("-offline")
         see(email, "the sign-in, after a restart")
+    }
+
+    func testARecordingThatTheAppWasClosedInIsSentLater() {
+        start("-anew", "-deaf")
+        signIn()
+        app.buttons["places"].tap()
+        app.buttons["place-Meetings"].tap()
+        see(app.buttons["Record now"], "the way to record")
+        app.buttons["Record now"].tap()
+        let recording = app.staticTexts["recording"]
+        see(recording, "that it is recording")
+        // Its first part is whole after half a minute, and does not get through.
+        let whole = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label MATCHES '.*0:(3[2-9]|4[0-9])'"), object: recording)
+        XCTAssertEqual(XCTWaiter.wait(for: [whole], timeout: 90), .completed)
+
+        // The app is closed without Stop, and opened again: the part goes, and then the end.
+        start()
+        see(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'A recording from before'")).firstMatch, "what became of it")
+        app.buttons["places"].tap()
+        app.buttons["place-Meetings"].tap()
+        see(row("Heard 1 and the end"), "the meeting, as the server has it")
     }
 }
