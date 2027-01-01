@@ -164,6 +164,8 @@ export function Sidebar({
   return (
     <div className="sidebar-scope group/sidebar flex h-full min-h-0 w-full flex-col">
       {inboxOpen ? <InboxPanel onClose={() => setInboxOpen(false)} /> : null}
+      {/* KL-6: under the macOS app's three buttons, to move the window by. */}
+      <div className="window-strip h-9 shrink-0" data-tauri-drag-region aria-hidden />
       <div className="menu-top flex h-12 shrink-0 items-center gap-0.5 px-2.5 touch:h-14">
         <WorkspaceSwitcher onNavigate={onNavigate} />
         <button type="button" aria-label="Search" onClick={() => onAction("search")} className="menu-search md:hidden">
