@@ -155,6 +155,15 @@ final class KeeperApi: Source {
         try await sendWaiting(mine: op.key)
     }
 
+    /// A page that was just made goes into the list that is here: without a connection it would be missing until the list comes again.
+    private func list(_ said: Data) {
+        func data(_ bytes: Data?) -> [String: Any]? { bytes.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }?["data"] as? [String: Any] }
+        guard let made = data(said)?["page"] as? [String: Any], let id = made["id"] as? String,
+              var all = data(kept.answer(to: allPages)), let pages = all["pages"] as? [[String: Any]], !pages.contains(where: { $0["id"] as? String == id }) else { return }
+        all["pages"] = [made] + pages
+        if let bytes = try? JSONSerialization.data(withJSONObject: ["data": all]) { kept.keep(bytes, to: allPages) }
+    }
+
     /// Sends what waits, in its order; answers what the server did not take, but throws its no to `mine`.
     @discardableResult
     private func sendWaiting(mine: String? = nil) async throws -> [String] {
@@ -171,7 +180,8 @@ final class KeeperApi: Source {
         var news: [String] = []
         while let op = kept.ops.first {
             do {
-                _ = try await ask(op.method, op.path, op.body.map { Data($0.utf8) }, "application/json", ["idempotency-key": op.key])
+                let said = try await ask(op.method, op.path, op.body.map { Data($0.utf8) }, "application/json", ["idempotency-key": op.key])
+                if op.act == .create { list(said) }
                 kept.remove([op])
             } catch {
                 guard isRefused(error), let status = (error as? ApiError)?.status else { break }

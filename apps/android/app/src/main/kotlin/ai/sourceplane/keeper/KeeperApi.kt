@@ -153,6 +153,13 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         send(op.key)
     }
 
+    /** A page that was just made goes into the list that is here: without a connection it would be missing until the list comes again. */
+    private fun list(made: JSONObject) {
+        val all = kept.answer(library)?.let(::JSONObject) ?: return
+        val pages = all.getJSONArray("pages").rows { it }
+        if (pages.none { it.getString("id") == made.getString("id") }) kept.keep(library, all.put("pages", JSONArray(listOf(made) + pages)).toString())
+    }
+
     /** Sends what waits, in its order; answers what the server did not take, but throws its no to `mine`. */
     private suspend fun send(mine: String? = null): List<String> = sending.withLock {
         val news = mutableListOf<String>()
@@ -160,7 +167,8 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
             while (true) {
                 val op = kept.ops.firstOrNull() ?: break
                 try {
-                    send(op.method, op.path, op.body?.toByteArray(), "application/json", mapOf("idempotency-key" to op.key))
+                    val said = send(op.method, op.path, op.body?.toByteArray(), "application/json", mapOf("idempotency-key" to op.key))
+                    if (op.act == Act.Create) said.optJSONObject("page")?.let(::list)
                     kept.remove(listOf(op))
                 } catch (_: IOException) {
                     break
