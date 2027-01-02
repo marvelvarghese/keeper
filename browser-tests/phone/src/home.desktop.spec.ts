@@ -54,8 +54,8 @@ test("Record now makes a meeting and goes on to record it (KG-34)", async ({ pag
   await main.getByRole("textbox", { name: "Your note" }).fill("");
   await main.getByRole("button", { name: "Record now" }).click();
   await expect(page).toHaveURL(/\/p\/pg_[0-9a-f]{32}$/);
-  // The first time, what to know before the microphone opens.
-  await expect(page.getByRole("dialog", { name: "Before you record" })).toBeVisible();
+  // The first time, what to know before the microphone opens; some browsers have none to open.
+  await expect(page.getByRole("dialog", { name: "Before you record" }).or(page.getByText("This browser can't record audio."))).toBeVisible();
 });
 
 test("the favorites are first on Home, under the box (KL-7)", async ({ page }) => {

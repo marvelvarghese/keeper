@@ -263,6 +263,9 @@ export async function withFakeApi(browserPage: Page, { before = false, calendar 
   const favorites = new Set([LONG.id]);
   const trashed = new Set<string>();
   const edited = new Map<string, Partial<PublicPage>>();
+  /** What was made here (KG-34): a page with an id of the app's own, and the meeting on it. */
+  const made: PublicPage[] = [];
+  const meetings: PublicMeeting[] = [];
   const meeting: PublicMeeting = call ? { ...MEETING, calendarEvent: CALL_EVENT, ...call } : MEETING;
   const live = () => PAGES.filter((p) => !trashed.has(p.id)).map((p) => (tree && p.id === LONG.id ? { ...p, hasChildren: true } : p));
 
@@ -278,6 +281,16 @@ export async function withFakeApi(browserPage: Page, { before = false, calendar 
     if (!path.startsWith(inOrg)) return undefined;
     const rest = path.slice(inOrg.length);
     const one = /^\/pages\/(pg_[0-9a-f]{32})(\/[a-z-]+)?$/.exec(rest);
+    if (rest === "/pages" && method === "POST") {
+      const { id, title, parentId } = body as { id: string; title?: string; parentId?: string | null };
+      made.push({ ...SHORT, id, title: title ?? "", parentId: parentId ?? null });
+      return { page: made.at(-1) };
+    }
+    if (rest === "/meetings" && method === "POST") {
+      const { id, pageId } = body as { id: string; pageId: string };
+      meetings.push({ ...MEETING, id, pageId, title: made.find((p) => p.id === pageId)?.title ?? "", state: "idle", startedAt: null, endedAt: null, recordedBy: null });
+      return { meeting: meetings.at(-1) };
+    }
     if (rest === "/pages" && method === "GET") {
       if (q.get("all")) return { pages: live().map((p): PublicLibraryPage => ({ ...p, root: { id: p.id, title: p.title } })) };
       if (tree && q.get("parent") === LONG.id) return { pages: [INNER] };
@@ -285,7 +298,7 @@ export async function withFakeApi(browserPage: Page, { before = false, calendar 
       return { pages: q.get("parent") === "root" || !q.get("parent") ? live() : [] };
     }
     if (one) {
-      const found = [...PAGES, BOOKS, ...BOOK_ROWS].find((p) => p.id === one[1]);
+      const found = [...PAGES, BOOKS, ...BOOK_ROWS, ...made].find((p) => p.id === one[1]);
       if (!found) return undefined;
       const now = { ...found, ...edited.get(found.id), trashedAt: trashed.has(found.id) ? at(0) : null };
       if (!one[2]) {
@@ -354,7 +367,7 @@ export async function withFakeApi(browserPage: Page, { before = false, calendar 
       return { meetings: [{ ...MEETING, startedAt: e.startsAt, endedAt: e.endsAt, calendarEvent: { provider: e.provider, eventId: e.id, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, attendees: [] } }], nextCursor: null };
     }
     if (rest === "/meetings" && method === "GET") {
-      if (q.get("pageId")) return { meetings: q.get("pageId") === CALL.id ? [meeting] : [], nextCursor: null };
+      if (q.get("pageId")) return { meetings: [meeting, ...meetings].filter((m) => m.pageId === q.get("pageId")), nextCursor: null };
       return { meetings: [meeting], nextCursor: null };
     }
     if (rest === `/meetings/${MEETING.id}`) return { meeting };
