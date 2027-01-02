@@ -44,6 +44,22 @@ test("the box on Home says where a note goes, and asks with the same words", asy
   await expect(main.getByRole("textbox", { name: "Your note" })).toHaveValue("");
 });
 
+test("the favorites are first on Home, under the box (KL-7)", async ({ page }) => {
+  await withFakeApi(page);
+  await page.goto(`/w/${SLUG}/home`);
+  const favorites = page.locator("main").getByRole("region", { name: "Favorites" });
+  const first = favorites.getByRole("link", { name: LONG.title });
+  await expect(first).toBeVisible();
+  const box = (await page.locator("main").getByRole("textbox", { name: "Your note" }).boundingBox())!;
+  const today = (await page.locator("main").getByRole("heading", { name: "Today", exact: true }).boundingBox())!;
+  const own = (await first.boundingBox())!;
+  expect(own.y).toBeGreaterThan(box.y + box.height);
+  expect(own.y + own.height).toBeLessThan(today.y);
+  await page.screenshot({ path: "pictures/desktop-home-favorites.png" });
+  await first.click();
+  await expect(page).toHaveURL(new RegExp(`/p/${LONG.id}$`));
+});
+
 test("recent pages are sheets with their first words", async ({ page }) => {
   const { seen } = await withFakeApi(page);
   await page.goto(`/w/${SLUG}/home`);

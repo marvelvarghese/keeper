@@ -681,3 +681,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2027-01-02, Claude Code. Opened keeper-apps (KQ): pages that work like apps,
   on the website first. KQ-1: a number property has a currency of its own, or a
   unit. Next: the blocks, when their design is done.
+- 2027-01-02, Claude Code. keeper-desktop KL-7: the favorites are first on
+  Home, in a browser at any size. Next: keeper-apps.
