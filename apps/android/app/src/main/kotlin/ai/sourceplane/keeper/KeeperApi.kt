@@ -107,7 +107,8 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
         count()
     }
 
-    private fun count() {
+    /** One at a time: a count that began before something was written here must not have the last word. */
+    @Synchronized private fun count() {
         waiting = kept.ops.size + kept.unsent().size + kept.meetings().count { it != recorded }
     }
 
@@ -244,9 +245,13 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     }
 
     /** The words of a page that cannot be sent stay, in Settings, until the person puts them away. */
-    private fun putAside(id: String) {
+    @Synchronized private fun putAside(id: String) {
         val mine = kept.page(id) ?: return
-        if (mine.unsent) kept.refuse("$id ${System.currentTimeMillis()}", mine.title, PageDoc.open(mine.state, mine.version.toUInt()).blocks().joinToString("\n") { it.words })
+        if (mine.unsent) {
+            val words = PageDoc.open(mine.state, mine.version.toUInt()).blocks().joinToString("\n") { it.words }
+            // An open page and what sends in the background can both hear no to the same words.
+            if (kept.refused().none { it.title == mine.title && it.words == words }) kept.refuse("$id ${System.currentTimeMillis()}", mine.title, words)
+        }
         kept.drop(id)
     }
 

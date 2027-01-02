@@ -362,5 +362,7 @@ the code departed from `design.md`.
   left open. The phones ask the phone's own calendar for nothing.
 - The meeting's page has all of it above its own words until it is recorded.
 - Connecting a calendar stays on the website.
+- Android: words the server refused could be in Settings twice, when a page was
+  opened while it was being sent. They are there once.
 - **Not tested:** with a real calendar, or on a real phone. The tests on the
   emulator and the simulator use the sample pages.
