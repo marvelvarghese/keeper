@@ -100,10 +100,42 @@ export function formatDate(value: string): string {
   return m[4] ? `${day} ${m[4]}:${m[5]}` : day;
 }
 
-function formatNumber(n: number, format: PublicProperty["config"]["numberFormat"]): string {
-  if (format === "percent") return `${Number((n * 100).toFixed(2))}%`;
-  if (format === "currency") return n.toLocaleString("en-US", { style: "currency", currency: "USD" });
-  return String(n);
+/** The currencies the column menu offers (KQ-1); a property may hold any other code. */
+export const CURRENCIES: ReadonlyArray<readonly [code: string, name: string]> = [
+  ["USD", "US dollar"],
+  ["EUR", "Euro"],
+  ["GBP", "Pound"],
+  ["INR", "Indian rupee"],
+  ["AED", "UAE dirham"],
+  ["AUD", "Australian dollar"],
+  ["CAD", "Canadian dollar"],
+  ["JPY", "Yen"],
+  ["SGD", "Singapore dollar"],
+];
+
+/** The menu's choices, with the property's own code when it is none of them. */
+export function currencyChoices(current: string | undefined): Array<[string, string]> {
+  const all = CURRENCIES.map(([code, name]): [string, string] => [code, `${code} · ${name}`]);
+  return current && !CURRENCIES.some(([code]) => code === current) ? [[current, current], ...all] : all;
+}
+
+const CURRENCY_OF_REGION: Record<string, string> = { IN: "INR", GB: "GBP", AE: "AED", AU: "AUD", CA: "CAD", JP: "JPY", SG: "SGD", AT: "EUR", BE: "EUR", DE: "EUR", ES: "EUR", FI: "EUR", FR: "EUR", GR: "EUR", IE: "EUR", IT: "EUR", NL: "EUR", PT: "EUR" };
+
+/** The money of the place the browser's language names, for a number first shown as money. */
+export function currencyOf(language: string | undefined): string {
+  const region = /[-_]([A-Za-z]{2})(?:$|[-_])/.exec(language ?? "")?.[1]?.toUpperCase();
+  return (region && CURRENCY_OF_REGION[region]) || "USD";
+}
+
+/** Money as it is written where it is used: ₹12,34,567.00, $1,234,567.00. */
+export function formatMoney(n: number, currency = "USD"): string {
+  return n.toLocaleString(currency === "INR" ? "en-IN" : "en-US", { style: "currency", currency });
+}
+
+export function formatNumber(n: number, config: PublicProperty["config"]): string {
+  if (config.numberFormat === "percent") return `${Number((n * 100).toFixed(2))}%`;
+  if (config.numberFormat === "currency") return formatMoney(n, config.currency);
+  return config.unit ? `${n} ${config.unit}` : String(n);
 }
 
 /**
@@ -118,7 +150,7 @@ export function formatValue(
   if (value === undefined || value === null) return "";
   switch (property.type) {
     case "number":
-      return typeof value === "number" ? formatNumber(value, property.config.numberFormat) : "";
+      return typeof value === "number" ? formatNumber(value, property.config) : "";
     case "checkbox":
       return value === true ? "Yes" : "";
     case "select":
@@ -164,7 +196,11 @@ export function parseInput(property: PublicProperty, text: string): ParsedInput 
   if (t === "") return { ok: true, value: null };
   switch (property.type) {
     case "number": {
-      const cleaned = t.replace(/[,\s$]/g, "").replace(/%$/, "");
+      // Typed with its money or its unit, as the cell shows it.
+      const { currency, unit } = property.config;
+      const worded = [currency, unit].reduce((s: string, w) => (w && s.toLowerCase().endsWith(w.toLowerCase()) ? s.slice(0, -w.length) : w && s.toLowerCase().startsWith(w.toLowerCase()) ? s.slice(w.length) : s), t);
+      const cleaned = worded.replace(/[,\s\p{Sc}]/gu, "").replace(/%$/, "");
+      if (cleaned === "") return { ok: false, message: "Must be a number" };
       const n = Number(cleaned);
       if (!Number.isFinite(n)) return { ok: false, message: "Must be a number" };
       return { ok: true, value: property.config.numberFormat === "percent" && t.endsWith("%") ? n / 100 : n };
