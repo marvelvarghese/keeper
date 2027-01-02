@@ -152,6 +152,7 @@ keeper-sharing (KS) for effective access. KG10 needs KG7 (the calendar) and KG1 
 **Tasks**, landed in this order (design.md §17)
 - KG-32: every meeting on the Meetings screen
 - KG-33: meetings in the sidebar, out of the page list, and movable
+- KG-34: record in one press, and word when the notes are ready
 
 KG-32 is first, so that no meeting leaves the page list before there is a
 place that lists it. Both change files that keeper-consent KW-4 and

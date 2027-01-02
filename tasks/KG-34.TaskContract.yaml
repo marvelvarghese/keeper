@@ -1,0 +1,25 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KG-34
+spec:
+  goal: "Recording starts with one press on the website, and the app says when the notes are ready."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/pages-worker"
+    - "default/keeper/web-console-next"
+    - "browser-tests/phone/src/**"
+    - "packages/contracts/src/pages.ts"
+    - "packages/db/src/meetings/**"
+    - "packages/db/src/pages/inbox.ts"
+    - "tests/meetings-worker/src/**"
+    - "tests/web-console-next/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-meetings/**"
+    - "tasks/KG-34.TaskContract.yaml"
+  doneWhen:
+    - "Record now on Home, and at the foot of Home and Meetings on a phone, makes a meeting that is recording as it opens"
+    - "the first time in a workspace the consent notice still comes before the microphone"
+    - "when a meeting's notes write themselves, whoever recorded it has one inbox item, and a line with Open while the app is open elsewhere"
+    - "notes asked for by hand add nothing to the inbox"
+  gates: []

@@ -7,7 +7,7 @@ import type { PagesResult } from "./types.js";
 
 type Row = Record<string, unknown>;
 
-export type InboxKind = "mention" | "comment" | "reply" | "reminder" | "automation";
+export type InboxKind = "mention" | "comment" | "reply" | "reminder" | "automation" | "notes";
 export type InboxFilter = "unread" | "all" | "archived";
 
 export interface InboxItem {
@@ -76,7 +76,7 @@ function snippetOf(value: unknown): string {
 }
 
 function mapItem(row: Row): InboxItem {
-  const kind: InboxKind = row.kind === "comment" || row.kind === "reply" || row.kind === "reminder" || row.kind === "automation" ? row.kind : "mention";
+  const kind: InboxKind = row.kind === "comment" || row.kind === "reply" || row.kind === "reminder" || row.kind === "automation" || row.kind === "notes" ? row.kind : "mention";
   return {
     id: String(row.id),
     kind,

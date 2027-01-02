@@ -348,6 +348,7 @@ export async function enhanceMeeting(ctx: RouteContext, meetingId: Uuid, options
       pageId,
       lastLineMs,
       slides: slides.placed,
+      automatic: options.automatic !== undefined,
       todoDay,
       firstNames: memberFirstNames(names, actor.email),
       prompt: buildEnhancePrompt(
@@ -433,6 +434,8 @@ interface WriteNotesInput {
   /** KG-27: the member's day, and the first names their action items are found by. */
   todoDay: string;
   firstNames: string[];
+  /** KG-34: nobody asked for these, so the member who recorded is told when they are there. */
+  automatic: boolean;
 }
 
 /** Call the model and write the notes; the run ends `succeeded` or `failed`. */
@@ -534,6 +537,7 @@ async function writeNotes(ctx: RouteContext, input: WriteNotesInput): Promise<"s
       },
     },
     by: eventBy(ctx),
+    ...(input.automatic ? { inboxItemId: crypto.randomUUID() as Uuid } : {}),
   });
   if (!succeeded.ok || !succeeded.value.finished) return fail("provider_error", usage);
   // KX-6: a wake that is lost is made again by the sweeper.

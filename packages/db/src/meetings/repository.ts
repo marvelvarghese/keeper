@@ -1305,6 +1305,17 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
           ],
         },
       ];
+      if (input.inboxItemId) {
+        // KG-34: pages-worker's table, written for a run this batch finished: the member who recorded finds the notes in their inbox.
+        statements.push({
+          text: `INSERT INTO kp_inbox_items (id, org_id, user_id, kind, page_id, block_id, comment_id, actor, actor_type, created_at)
+                 SELECT $3, m.org_id, m.recorded_by, 'notes', m.page_id, '', NULL, m.recorded_by, 'user', $5
+                   FROM kg_meetings m
+                  WHERE m.org_id = $1 AND m.id = $4 AND m.recorded_by LIKE 'usr_%'
+                    AND EXISTS (SELECT 1 FROM kg_enhance_runs WHERE org_id = $1 AND id = $2 AND state = 'succeeded' AND updated_at = $5)`,
+          params: [input.orgId, input.runId, input.inboxItemId, input.meetingId, now],
+        });
+      }
       try {
         const results = await executeBatch(executor, statements);
         return { ok: true, value: { finished: (results[2]?.rowCount ?? 0) > 0, posts: (results[0]?.rowCount ?? 0) > 0 } };

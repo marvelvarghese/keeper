@@ -404,6 +404,8 @@ export interface SucceedEnhanceRunInput {
   usage: ChunkUsage;
   /** KX-1: for `meeting.notes_ready`, appended in the same batch under the same condition. */
   by: MeetingEventBy;
+  /** KG-34: notes nobody waited for. The member who recorded gets an inbox item with this id, in the same batch. */
+  inboxItemId?: Uuid;
 }
 
 export interface FailEnhanceRunInput {

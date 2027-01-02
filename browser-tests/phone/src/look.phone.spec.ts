@@ -35,7 +35,7 @@ for (const [theme, C] of [
     const foot = page.locator(".app-foot");
     const tall = android() ? 56 : 54;
     expect(await look(foot.getByRole("button", { name: "Write anything" }))).toMatchObject({ height: tall, radius: android() ? 20 : 27, size: 17, color: C.muted, background: android() ? C.side : C.background });
-    expect(await look(foot.getByRole("button", { name: "New meeting" }))).toMatchObject({ width: tall, height: tall, background: C.ink });
+    expect(await look(foot.getByRole("button", { name: "Record now" }))).toMatchObject({ width: tall, height: tall, background: C.ink });
     expect(await look(foot.locator(".place-nav"))).toMatchObject({ height: tall, left: 14, radius: android() ? 20 : 27 });
     // A row: a tile, a title and a line.
     const row = page.locator("main .line-in");

@@ -57,7 +57,7 @@ test("Home has the foot and no tab bar", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /Ada$/ })).toBeVisible();
   await expect(opener(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Write anything" })).toHaveCount(1);
-  await expect(page.locator(".app-foot").getByRole("button", { name: "New meeting" })).toBeVisible();
+  await expect(page.locator(".app-foot").getByRole("button", { name: "Record now" })).toBeVisible();
   await expect(page.locator(".app-tabbar")).toHaveCount(0);
   await expect(page.getByText("Send Tomás the export")).toBeVisible();
   await picture(page, "home");

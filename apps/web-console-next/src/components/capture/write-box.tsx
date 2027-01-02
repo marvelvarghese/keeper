@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Check, ChevronDown, FileText, Sparkles } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, FileText, Mic, Sparkles } from "lucide-react";
 import { useFrame } from "@/components/app/frame-context";
+import { useCreateMeeting } from "@/components/meetings/use-meetings";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { pageTitle } from "@/lib/page-tree";
@@ -15,7 +16,8 @@ import { useComposer } from "./use-composer";
  * words over. Enter starts a new line in a note and sends a question.
  */
 export function WriteBox({ autoFocus = false, onDone, className }: { autoFocus?: boolean; onDone?: () => void; className?: string }) {
-  const { openComposer } = useFrame();
+  const { workspace, openComposer } = useFrame();
+  const createMeeting = useCreateMeeting(workspace.id, workspace.slug);
   const field = React.useRef<HTMLTextAreaElement>(null);
   const done = React.useRef<() => void>(() => undefined);
   // The list of pages is asked for once there are words to match.
@@ -82,6 +84,17 @@ export function WriteBox({ autoFocus = false, onDone, className }: { autoFocus?:
           </div>
         ) : null}
         <span className="flex-1" />
+        {/* KG-34: one press, and the meeting it makes is recording. Out of the way once there are words. */}
+        {c.empty && !c.ask ? (
+          <button
+            type="button"
+            onClick={() => void createMeeting({ record: true })}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-muted-foreground hover:bg-hover hover:text-foreground touch:h-11"
+          >
+            <Mic className="h-[18px] w-[18px]" aria-hidden />
+            Record now
+          </button>
+        ) : null}
         {!c.ask && !c.empty ? (
           <DropdownMenu>
             <DropdownMenuTrigger

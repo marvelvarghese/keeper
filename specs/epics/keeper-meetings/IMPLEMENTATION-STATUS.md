@@ -1066,3 +1066,21 @@ the code departed from `design.md`.
   published on the web, trash and restore, prod signed in.
 - **Seen there**: taken out of a page while it is open, a meeting's breadcrumb
   still names that page until the server answers, some two seconds.
+
+## KG-34 as built (record in one press, and word when the notes are ready)
+
+- **Record now** is in Home's box while it is empty (from 768px up), and is the
+  round button at the foot of Home and the wide one on Meetings on a phone. It
+  is *New meeting* with KG-15's "record as it opens", so the consent notice and
+  the workspace's rules still come first. *New meeting* elsewhere records
+  nothing by itself, as before.
+- There is no address that starts a recording, and so no shortcut of the
+  installed app: a link from anywhere could then open the microphone.
+- **Notes ready**: a new inbox kind, `notes`, written by meetings-worker in the
+  batch that finishes an automatic run, for whoever recorded. Notes asked for
+  by hand add none. While the app is open elsewhere it says so at the foot of
+  the screen within a minute, with Open; on the meeting's page the item is read
+  without a word. No migration: `kind` is text.
+- **Not done:** a notification outside the app, and the widget on a phone's
+  home screen, which wait for the phone apps. Both native apps, not released,
+  show the new kind as they show a reply until then.

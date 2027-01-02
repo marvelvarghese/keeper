@@ -43,6 +43,7 @@ import { useSecondCard } from "./use-second-card";
 import { useUnsynced } from "./use-unsynced";
 import { CalendarPrompt } from "@/components/meetings/calendar-prompt";
 import { DesktopCallListener } from "@/components/meetings/desktop-calls";
+import { NotesReady } from "@/components/meetings/notes-ready";
 import { Foot } from "@/components/phone/foot";
 import { PhoneTools } from "@/components/phone/tools";
 import { useStack } from "@/components/phone/use-stack";
@@ -452,6 +453,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
           <CaptureDialog open={captureOpen} draft={draft} onOpenChange={setCaptureOpen} />
           <LaunchAction />
+          <NotesReady />
           <CalendarPrompt />
           <DesktopCallListener />
           <SettingsDialog

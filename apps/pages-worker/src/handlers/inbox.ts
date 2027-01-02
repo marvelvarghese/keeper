@@ -9,6 +9,8 @@
 //            merge's batch, at most once per person, block and day)
 //   comment  a member mentioned in a comment
 //   reply    an earlier participant of a thread that gets a reply
+//   notes    whoever recorded a meeting whose notes wrote themselves (KG-34;
+//            meetings-worker writes it in the batch that finishes them)
 // Never the actor, and never someone who cannot read the page at that moment
 // (asked of the policy engine as that person). An agent has no inbox.
 
@@ -129,7 +131,7 @@ export async function writeCommentInbox(
     emailInboxItems(
       ctx,
       // Comment items are mentions or replies; a reminder or an automation's message is never written here.
-      kept.map((i) => ({ id: i.id, userId: i.userId, kind: i.kind === "reminder" || i.kind === "automation" ? "mention" : i.kind, blockId: i.blockId, snippet: comment.body })),
+      kept.map((i) => ({ id: i.id, userId: i.userId, kind: i.kind === "reminder" || i.kind === "automation" || i.kind === "notes" ? "mention" : i.kind, blockId: i.blockId, snippet: comment.body })),
       { pageId, pageTitle },
     );
   }
