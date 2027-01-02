@@ -1,0 +1,16 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-23
+spec:
+  goal: "The arrows of the side menu's pages are hidden with the menu, and no longer lie over the page on a phone."
+  affects:
+    - "apps/web-console-next/src/components/pages/sidebar-pages.tsx"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-23.TaskContract.yaml"
+  doneWhen:
+    - "with the side menu closed no Expand or Collapse arrow is in view, open pages or not, in Chromium and WebKit at a phone's size"
+    - "in the open menu the arrows are where they were"
+  gates: []
