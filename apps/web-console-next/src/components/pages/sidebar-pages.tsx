@@ -585,7 +585,9 @@ export function PageRow({
               onClick={() => toggle(page.id)}
               className={cn(
                 "absolute inset-0 z-10 flex items-center justify-center rounded-sm text-faint hover:bg-selected hover:text-foreground",
-                isOpen ? "visible" : "invisible group-hover/row:visible [@media(pointer:coarse)]:visible",
+                // KZ-23: inherited, never `visible`: that would show through a hidden
+                // menu, and its z-10 puts it on top of the page.
+                !isOpen && "invisible group-hover/row:[visibility:inherit] [@media(pointer:coarse)]:[visibility:inherit]",
               )}
             >
               <ChevronRight className={cn("h-4 w-4 transition-transform", isOpen && "rotate-90")} aria-hidden />

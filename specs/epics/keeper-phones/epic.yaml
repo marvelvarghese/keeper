@@ -30,4 +30,4 @@ spec:
     - name: "KZ5 — the website as the apps look"
       exitCriteria:
         - "under 768px every screen of the website has the letters, colours, sizes and corners of the design the apps were built to, measured in a browser"
-      tasks: [KZ-20, KZ-21]
+      tasks: [KZ-20, KZ-21, KZ-23]

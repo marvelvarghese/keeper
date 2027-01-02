@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CALL, LONG, SLUG, unknown, withFakeApi } from "./fake-api";
+import { CALL, INNER, LONG, SLUG, unknown, withFakeApi } from "./fake-api";
 import { drag } from "./finger";
 
 const HOME = `/w/${SLUG}/home`;
@@ -100,6 +100,27 @@ test("a page chosen in the side menu opens, and the menu goes", async ({ page })
   await expect(page).toHaveURL(/\/p\/pg_0+2$/);
   await expect(menu(page)).toBeHidden();
   await expect(page.locator("main").getByText("Three plans")).toBeVisible();
+});
+
+test("the arrows of the side menu's pages go with the menu", async ({ page }) => {
+  await withFakeApi(page, { tree: true });
+  await open(page, HOME);
+  // A hidden menu has no arrow in view: these are not under the page but over it.
+  const arrows = page.locator(".app-sidebar button").and(page.getByLabel(/^(Expand|Collapse)$/));
+  await expect(arrows.first()).toBeAttached();
+  await expect(arrows.filter({ visible: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open sidebar" }).click();
+  const rows = menu(page).getByRole("treeitem");
+  await rows.filter({ hasText: LONG.title }).getByRole("button", { name: "Expand" }).first().click();
+  await rows.filter({ hasText: INNER.title }).getByRole("button", { name: "Expand" }).last().click();
+  await expect(menu(page).getByRole("link", { name: "Second day" })).toBeVisible();
+  await expect(menu(page).getByRole("button", { name: "Collapse" })).toHaveCount(2);
+  await menu(page).getByRole("link", { name: LONG.title }).last().click();
+  await expect(menu(page)).toBeHidden();
+  await expect(page.locator(".page-title")).toHaveValue(LONG.title);
+  await expect(arrows).toHaveCount(2);
+  await expect(arrows.filter({ visible: true })).toHaveCount(0);
+  await picture(page, "arrows");
 });
 
 test("Escape closes the side menu", async ({ page }) => {

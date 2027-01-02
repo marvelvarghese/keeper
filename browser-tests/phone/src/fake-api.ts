@@ -94,6 +94,9 @@ const SHELF_DATABASE: PublicDatabase = {
   })),
 };
 const AUTHORS = ["Ursula K. Le Guin", "Susanna Clarke", "J. L. Carr"];
+/** With `tree`: a page in the long one, with a page in it. */
+export const INNER = page(30, "First week", null, { parentId: LONG.id, hasChildren: true });
+const INNERMOST = page(31, "Second day", null, { parentId: INNER.id });
 export const PAGES = [LONG, SHORT, CALL, ...OTHERS];
 
 const LINH = `usr_${hex(2)}`;
@@ -255,13 +258,13 @@ const BEFORE: NonNullable<MeetingBriefResponse["brief"]> = (() => {
  * what was said. `chats`: one from before. `shelf`: the database with more to
  * show, in four views. `inbox`: two items in it, one not read.
  */
-export async function withFakeApi(browserPage: Page, { before = false, calendar = before, call, chats = false, shelf = false, inbox = false }: { before?: boolean; calendar?: boolean; call?: Partial<PublicMeeting>; chats?: boolean; shelf?: boolean; inbox?: boolean } = {}): Promise<{ seen: Seen[] }> {
+export async function withFakeApi(browserPage: Page, { before = false, calendar = before, call, chats = false, shelf = false, inbox = false, tree = false }: { before?: boolean; calendar?: boolean; call?: Partial<PublicMeeting>; chats?: boolean; shelf?: boolean; inbox?: boolean; tree?: boolean } = {}): Promise<{ seen: Seen[] }> {
   const seen: Seen[] = [];
   const favorites = new Set([LONG.id]);
   const trashed = new Set<string>();
   const edited = new Map<string, Partial<PublicPage>>();
   const meeting: PublicMeeting = call ? { ...MEETING, calendarEvent: CALL_EVENT, ...call } : MEETING;
-  const live = () => PAGES.filter((p) => !trashed.has(p.id));
+  const live = () => PAGES.filter((p) => !trashed.has(p.id)).map((p) => (tree && p.id === LONG.id ? { ...p, hasChildren: true } : p));
 
   const answer = (method: string, url: URL, body: unknown): unknown => {
     const path = url.pathname.replace(/^\/v1/, "");
@@ -277,6 +280,8 @@ export async function withFakeApi(browserPage: Page, { before = false, calendar 
     const one = /^\/pages\/(pg_[0-9a-f]{32})(\/[a-z-]+)?$/.exec(rest);
     if (rest === "/pages" && method === "GET") {
       if (q.get("all")) return { pages: live().map((p): PublicLibraryPage => ({ ...p, root: { id: p.id, title: p.title } })) };
+      if (tree && q.get("parent") === LONG.id) return { pages: [INNER] };
+      if (tree && q.get("parent") === INNER.id) return { pages: [INNERMOST] };
       return { pages: q.get("parent") === "root" || !q.get("parent") ? live() : [] };
     }
     if (one) {

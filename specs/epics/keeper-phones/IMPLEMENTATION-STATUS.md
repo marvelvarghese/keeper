@@ -369,3 +369,10 @@ the code departed from `design.md`.
   was missing there if the connection went before the list came again.
 - **Not tested:** with a real calendar, or on a real phone. The tests on the
   emulator and the simulator use the sample pages.
+
+## KZ-23 as built
+
+- On a phone the arrows beside the side menu's pages lay over the page while the
+  menu was closed: each was set to `visibility: visible`, which shows inside a
+  hidden parent, and its `z-index` put it on top. They now take the menu's.
+- **Not tested:** on a real phone.

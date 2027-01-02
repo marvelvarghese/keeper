@@ -676,3 +676,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   in both native apps.
 - 2027-01-02, Claude Code. keeper-phones KZ-22: the same on Home and on a
   meeting's page in both native apps. Next: real phones.
+- 2027-01-02, Claude Code. keeper-phones KZ-23: the side menu's arrows no longer
+  show over the page on a phone. Next: real phones.
