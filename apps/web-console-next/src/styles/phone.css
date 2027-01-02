@@ -591,13 +591,13 @@ html[data-android] .only-android {
     line-height: 1.45;
   }
   .home-favorites {
-    margin: 14px -22px 0;
+    margin: 14px -20px 0;
   }
   .home-favorites > ul {
     display: flex;
     gap: 8px;
     overflow-x: auto;
-    padding: 0 22px;
+    padding: 0 20px;
     scrollbar-width: none;
   }
   .home-favorites > ul > li {
