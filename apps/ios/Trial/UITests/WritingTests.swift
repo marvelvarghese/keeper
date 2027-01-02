@@ -7,6 +7,8 @@ final class WritingTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app.launch()
+        // A simulator that has just started can be slow to say what is on its first screen: that is waited for too.
+        XCTAssertTrue(app.buttons["Try it with sample pages"].waitForExistence(timeout: 90))
         app.buttons["Try it with sample pages"].tap()
         let every = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Every kind of block")).firstMatch
         XCTAssertTrue(every.waitForExistence(timeout: 90))
