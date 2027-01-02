@@ -21,6 +21,7 @@ contract in `tasks/`.
 
 **Tasks**
 - KL-3: The menu's order, the typography and Home.
+- KL-7: The favorites first on Home.
 
 ## KL3 — finding and meetings
 

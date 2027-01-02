@@ -61,12 +61,21 @@ export interface SelectOption {
   group?: StatusGroup;
 }
 
+/** A currency's code, as `config.currency` holds it. */
+export const CURRENCY_RE = /^[A-Z]{3}$/;
+/** The longest `config.unit`. */
+export const UNIT_MAX = 12;
+
 /** A property's `config`, by type; every field optional. */
 export interface PropertyConfig {
   /** select, multi_select, status. */
   options?: SelectOption[];
   /** number: how to show it. */
   numberFormat?: "number" | "percent" | "currency";
+  /** number, as currency: an ISO 4217 code such as `INR`; US dollars when absent (KQ-1). */
+  currency?: string;
+  /** number, as a plain number: what is counted, shown after it, such as `km` (KQ-1). */
+  unit?: string;
   /** date: how to show it. */
   dateFormat?: "relative" | "short" | "long" | "iso";
   /** relation: the database linked to, `pg_…`. */

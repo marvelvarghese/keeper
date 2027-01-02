@@ -129,6 +129,21 @@ describe("properties", () => {
     void row;
   });
 
+  test("a number says which money it is, or what it counts (KQ-1)", async () => {
+    const db = await createDatabase();
+    const config = async (id: string, body: Record<string, unknown>) => world.call("PATCH", `/databases/${db.id}/properties/${id}`, { body: { config: body } });
+    const price = (await addProperty(db, { name: "Price", type: "number", config: { numberFormat: "currency", currency: "INR" } })).body.data.property as Db["properties"][number];
+    expect(price.config).toEqual({ numberFormat: "currency", currency: "INR" });
+    // What is not named stays.
+    expect((await config(price.id, { numberFormat: "currency" })).body.data.property.config).toEqual({ numberFormat: "currency", currency: "INR" });
+    expect((await config(price.id, { currency: "rupees" })).status).toBe(422);
+
+    const far = (await addProperty(db, { name: "Far", type: "number", config: { unit: " km " } })).body.data.property as Db["properties"][number];
+    expect(far.config).toEqual({ unit: "km" });
+    expect((await config(far.id, { unit: "thirteen long" })).status).toBe(422);
+    expect((await config(far.id, { unit: "" })).body.data.property.config).toEqual({});
+  });
+
   test("renaming an option rewrites the typed copies; removing one clears it from rows", async () => {
     const db = await createDatabase();
     const tags = (await addProperty(db, { name: "Tags", type: "multi_select", config: { options: [{ name: "Red" }, { name: "Blue" }] } })).body.data

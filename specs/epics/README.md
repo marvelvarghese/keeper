@@ -32,6 +32,7 @@ it. How a task lands is in [`docs/keeper/STATE.md`](../../docs/keeper/STATE.md) 
 | 19 | [keeper-capture](keeper-capture/) | KY | Slides shown in a call land beside the transcript and in the notes, and you can speak instead of type. | Draft | KG, KF; KV-5 for KY-2; KN-7 for KY-5 | 53 |
 | 20 | [keeper-phones](keeper-phones/) | KZ | On a phone the side menu follows the finger, Home, Meetings and Ask are one button, and long pages are easy to cross; on the web first, then two native apps. | In progress | KP, KG, KH, KN; KB (KB-1's guard) for KZ3 | none new: the rows of KP and KG, on a phone |
 | 21 | [keeper-desktop](keeper-desktop/) | KL | On a wide screen one page and one card beside it, where another page, a row, Ask, comments, history or a transcript opens; then the menu, Home, search and meetings to match, and the desktop app's window without a title bar. | In progress | KP, KH, KC, KD, KG, KN (KN-6), KZ | none new: the rows of those epics, on a wide screen |
+| 22 | [keeper-apps](keeper-apps/) | KQ | A page that works like an app, made of Keeper's own blocks over ordinary databases and arranged by AI or by hand; then Diary and CRM, turned on in Settings. No outside code runs in a page. | In progress | KD, KA, KB, KH | none yet |
 
 Rows 44 (built-in AI) and 45 (calendar, mail, custom-domain sites) were not
 planned; keeper-meetings takes the meeting half of 44 and the calendar half of
@@ -40,7 +41,7 @@ AI: not planned" (KH-A). A mail client and custom-domain sites stay not planned;
 keeper-followup only sends a draft the member approves. Rows 38 and 39 are labelled "later: keeper-databases" in the ledger;
 they belong to keeper-databases-plus (KA), the later half of that work.
 
-Keys are reserved per epic (KP, KF, KM, KC, KD, KS, KR, KA, KB, KN, KT, KU, KG, KV, KH, KE, KX, KW, KY, KZ, KL);
+Keys are reserved per epic (KP, KF, KM, KC, KD, KS, KR, KA, KB, KN, KT, KU, KG, KV, KH, KE, KX, KW, KY, KZ, KL, KQ);
 no other epic or console mint may use them. Migrations take the next free
 number in tens when their task lands; no epic reserves a band.
 
@@ -102,6 +103,10 @@ graph LR
   KP --> KZ[KZ phones]
   KG --> KZ
   KN -.-> KZ
+  KD --> KQ[KQ apps]
+  KA --> KQ
+  KB --> KQ
+  KH -.-> KQ
   KP --> KL[KL desktop]
   KG --> KL
   KH --> KL

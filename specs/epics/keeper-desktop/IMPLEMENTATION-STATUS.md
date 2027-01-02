@@ -6,7 +6,7 @@ the code departed from `design.md`.
 | Milestone | State | PR |
 |---|---|---|
 | KL1 — two cards | KL-1 and KL-2 | #300, #301 |
-| KL2 — the menu and Home | KL-3 | #302 |
+| KL2 — the menu and Home | KL-3, KL-7 | #302, #312 |
 | KL3 — finding and meetings | KL-4 and KL-5 | #303, #304 |
 | KL4 — the desktop window | KL-6, in the code; in the app with its next release | #305 |
 
@@ -100,3 +100,12 @@ the code departed from `design.md`.
   page that did not load would leave a window nobody can close or move.
 - **Not in anybody's app yet.** It comes with the next desktop release, which is
   the owner's to make. Not seen on a Mac.
+
+## KL-7 as built
+
+- The owner asked for pinned pages at the top of Home (2027-01-02). A pinned
+  page is a favorite: one list, the one the side menu has, and no second mark
+  to keep. KP-10 had taken them off Home; they are back as one line of names.
+- Twelve at most, under the box to write in. At a phone's size the line is
+  pushed sideways. Nothing is there while there are no favorites.
+- The two native apps are not changed.

@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
+  UNIT_MAX,
   CONFIGURED_PROPERTY_TYPES,
   PROPERTY_TYPES,
   type PropertyType,
@@ -57,11 +58,13 @@ import { usePhone } from "@/components/phone/use-phone";
 import { cn } from "@/lib/cn";
 import { pagePath } from "@/lib/routes";
 import {
-  PROPERTY_TYPE_LABELS,
-  ROW_HEIGHT,
+  currencyChoices,
+  currencyOf,
   freshPropertyName,
   hasOptions,
   nearEnd,
+  PROPERTY_TYPE_LABELS,
+  ROW_HEIGHT,
   visibleProperties,
   visibleRange,
 } from "@/lib/database-values";
@@ -394,10 +397,26 @@ function ColumnHeader({ property, width, editable, view, actions, database, orgI
                 ["currency", "Currency"],
               ]}
               onPick={(numberFormat) =>
-                actions.updateProperty.mutate({ propertyId: property.id, config: { ...property.config, numberFormat: numberFormat as "number" } })
+                actions.updateProperty.mutate({
+                  propertyId: property.id,
+                  config: {
+                    ...property.config,
+                    numberFormat: numberFormat as "number",
+                    ...(numberFormat === "currency" && !property.config.currency && property.config.numberFormat !== "currency" ? { currency: currencyOf(navigator.language) } : {}),
+                  },
+                })
               }
             />
           ) : null}
+          {property.type === "number" && property.config.numberFormat === "currency" ? (
+            <FormatItems
+              label="Currency"
+              current={property.config.currency ?? "USD"}
+              choices={currencyChoices(property.config.currency)}
+              onPick={(currency) => actions.updateProperty.mutate({ propertyId: property.id, config: { ...property.config, currency } })}
+            />
+          ) : null}
+          {property.type === "number" && (property.config.numberFormat ?? "number") === "number" ? <UnitField property={property} actions={actions} /> : null}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={hide}>
             <EyeOff aria-hidden />
@@ -456,6 +475,31 @@ function FormatItems({
         </DropdownMenuItem>
       ))}
     </>
+  );
+}
+
+/** KQ-1: what a plain number counts, shown after it: "km", "min". Kept on Enter or when left. */
+function UnitField({ property, actions }: { property: PublicProperty; actions: TableViewProps["actions"] }) {
+  const [unit, setUnit] = React.useState(property.config.unit ?? "");
+  const save = () => {
+    const next = unit.trim();
+    if (next !== (property.config.unit ?? "")) actions.updateProperty.mutate({ propertyId: property.id, config: { ...property.config, unit: next } });
+  };
+  return (
+    <div className="px-1" onKeyDown={(e) => e.stopPropagation()}>
+      <input
+        value={unit}
+        maxLength={UNIT_MAX}
+        onChange={(e) => setUnit(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        placeholder="Unit, such as km"
+        aria-label="Unit"
+        className="my-1 h-8 w-full rounded-sm bg-hover px-2 text-sm outline-none placeholder:text-faint"
+      />
+    </div>
   );
 }
 
