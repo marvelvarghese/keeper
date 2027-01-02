@@ -3,6 +3,8 @@
 
 import type { PublicProperty } from "@saas/contracts/databases";
 import {
+  currencyChoices,
+  currencyOf,
   editText,
   formatDate,
   formatValue,
@@ -44,6 +46,19 @@ describe("formatValue", () => {
     expect(formatValue(prop("created_time"), "2026-12-22T09:30:00.000Z")).toBe("Dec 22, 2026 09:30");
   });
 
+  it("shows money in the property's currency, and a plain number with its unit (KQ-1)", () => {
+    expect(formatValue(prop("number", { numberFormat: "currency", currency: "INR" }), 1234567)).toBe("₹12,34,567.00");
+    expect(formatValue(prop("number", { numberFormat: "currency", currency: "JPY" }), 1200)).toBe("¥1,200");
+    expect(formatValue(prop("number", { unit: "km" }), 4.6)).toBe("4.6 km");
+    expect(formatValue(prop("number", { numberFormat: "percent", unit: "km" }), 0.5)).toBe("50%");
+    expect(currencyOf("en-IN")).toBe("INR");
+    expect(currencyOf("ml-Mlym-IN")).toBe("INR");
+    expect(currencyOf("en")).toBe("USD");
+    expect(currencyOf(undefined)).toBe("USD");
+    expect(currencyChoices("CHF")[0]).toEqual(["CHF", "CHF"]);
+    expect(currencyChoices("INR")).toHaveLength(currencyChoices(undefined).length);
+  });
+
   it("names people, and someone it does not know", () => {
     const people = new Map([["usr_ada", "Ada"]]);
     expect(formatValue(prop("person"), ["usr_ada", "usr_x"], people)).toBe("Ada, Someone");
@@ -70,6 +85,10 @@ describe("parseInput", () => {
     expect(parseInput(prop("number"), "1,234.5")).toEqual({ ok: true, value: 1234.5 });
     expect(parseInput(prop("number", { numberFormat: "percent" }), "25%")).toEqual({ ok: true, value: 0.25 });
     expect(parseInput(prop("number"), "abc").ok).toBe(false);
+    expect(parseInput(prop("number"), "$").ok).toBe(false);
+    expect(parseInput(prop("number", { numberFormat: "currency", currency: "INR" }), "₹1,23,456.50")).toEqual({ ok: true, value: 123456.5 });
+    expect(parseInput(prop("number", { numberFormat: "currency", currency: "INR" }), "INR 500")).toEqual({ ok: true, value: 500 });
+    expect(parseInput(prop("number", { unit: "km" }), "4.6 km")).toEqual({ ok: true, value: 4.6 });
   });
   it("checks emails, web addresses and phones", () => {
     expect(parseInput(prop("email"), "a@b.co")).toEqual({ ok: true, value: "a@b.co" });
