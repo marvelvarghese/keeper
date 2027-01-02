@@ -1,0 +1,14 @@
+apiVersion: orun.io/v1
+kind: Epic
+metadata:
+  name: keeper-apps
+  key: KQ
+spec:
+  title: "Keeper apps: pages that work like apps, made of Keeper's own blocks"
+  summary: "A page made of live numbers, charts, cards and quick fields over ordinary databases, arranged by AI or by hand; then Diary and CRM, turned on in Settings. No outside code runs in a page."
+  state: in_progress
+  milestones:
+    - name: "KQ1 — the data says what it is"
+      exitCriteria:
+        - "a number column shows rupees, or kilometres, wherever its values are shown on the website"
+      tasks: [KQ-1]

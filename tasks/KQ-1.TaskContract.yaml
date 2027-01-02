@@ -1,0 +1,20 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KQ-1
+spec:
+  goal: "A number property says which money it is, or what it counts."
+  affects:
+    - "default/keeper/pages-worker"
+    - "default/keeper/web-console-next"
+    - "packages/contracts/src/databases.ts"
+    - "tests/pages-worker/src/databases.test.ts"
+    - "tests/web-console-next/src/database-values.test.ts"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/**"
+    - "tasks/KQ-1.TaskContract.yaml"
+  doneWhen:
+    - "a number shown as currency is in the currency chosen for the column; one chosen before this stays in US dollars"
+    - "a plain number shows its unit after it, and a cell takes a number typed with its money or its unit"
+    - "a code that is no currency's, or a unit over 12 characters, is refused"
+  gates: []

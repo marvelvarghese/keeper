@@ -21,10 +21,12 @@ import {
   AGGREGATE_FUNCTIONS,
   CONFIGURED_PROPERTY_TYPES,
   COMPUTED_PROPERTY_TYPES,
+  CURRENCY_RE,
   DATABASE_ERROR_CODES,
   OPTION_COLORS,
   PROPERTY_TYPES,
   STATUS_GROUPS,
+  UNIT_MAX,
   VIEW_TYPES,
   type PropertyConfig,
   type PropertyType,
@@ -198,6 +200,17 @@ export function normalizeConfig(type: PropertyType, raw: unknown, previous: Prop
     if (f !== undefined) {
       if (f !== "number" && f !== "percent" && f !== "currency") return null;
       out.numberFormat = f;
+    }
+    // KQ-1: which money, and what is counted. An empty unit takes it away.
+    const currency = c.currency ?? previous.currency;
+    if (currency !== undefined) {
+      if (typeof currency !== "string" || !CURRENCY_RE.test(currency)) return null;
+      out.currency = currency;
+    }
+    const unit = c.unit ?? previous.unit;
+    if (unit !== undefined) {
+      if (typeof unit !== "string" || unit.trim().length > UNIT_MAX || /[\u0000-\u001f]/.test(unit)) return null;
+      if (unit.trim()) out.unit = unit.trim();
     }
   }
   if (type === "date") {
