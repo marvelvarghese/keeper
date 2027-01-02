@@ -97,7 +97,7 @@ private data class Writing(val block: String, val from: Int, val until: Int)
 
 /** `before`: what was left open for the meeting this page is of. */
 @Composable
-fun PageScreen(model: EditorModel, title: String, comments: Comments, before: List<BriefGroup>, onBefore: (BriefRow) -> Unit, onShare: () -> Unit, onMenu: () -> Unit) {
+fun PageScreen(model: EditorModel, title: String, comments: Comments, onShare: () -> Unit, before: List<BriefGroup> = emptyList(), onBefore: (BriefRow) -> Unit = {}, onMenu: () -> Unit) {
     var writing by remember { mutableStateOf<Writing?>(null) }
     LaunchedEffect(writing != null) { model.caretIn = writing != null }
     DisposableEffect(Unit) { onDispose { model.caretIn = false } }
