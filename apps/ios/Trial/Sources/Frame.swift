@@ -94,7 +94,7 @@ struct Whole: View {
     private func over(_ width: Double) -> some View {
         ZStack(alignment: .bottom) {
             if let page = app.page {
-                PageScreen(model: page.model, title: page.row.title, comments: app.comments, onBack: app.base == nil ? nil : { app.back() }, onShare: { app.sharing.show(page.row) }, onMenu: { move(to: menuWidth(width)) }) { now in
+                PageScreen(model: page.model, title: page.row.title, comments: app.comments, before: app.reminder, onBefore: { app.open($0) }, onBack: app.base == nil ? nil : { app.back() }, onShare: { app.sharing.show(page.row) }, onMenu: { move(to: menuWidth(width)) }) { now in
                     let next = awayAfter(away, from: down, to: now)
                     if abs(now - down) > 5 { down = now }
                     if next != away { away = next }

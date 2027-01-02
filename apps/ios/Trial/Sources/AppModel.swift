@@ -62,6 +62,11 @@ final class AppModel {
     let favorites: Shelf<PageRow>
     let meetings: Shelf<MeetingRow>
     let inbox: Shelf<InboxRow>
+    /// The next meeting, for Home: none or one.
+    let ahead: Shelf<Ahead>
+    @ObservationIgnored private var lookedAhead = Date.distantPast
+    private var before: Reminder?
+    @ObservationIgnored private var reminding: Task<Void, Never>?
     let asking: Asking
     /// The sheet to write a question in.
     var wondering = false
@@ -87,6 +92,7 @@ final class AppModel {
         favorites = Shelf { try await source.favorites() }
         meetings = Shelf { try await source.meetings() }
         inbox = Shelf { try await source.inbox() }
+        ahead = Shelf { try await source.ahead().map { [$0] } ?? [] }
         members = Shelf { try await source.members() }
         habits = Shelf { [try await source.habits()] }
         trashed = Shelf { try await source.trashed() }
@@ -143,6 +149,11 @@ final class AppModel {
         Task { await meetings.load() }
         Task { await inbox.load() }
         Task { await asking.earlier.load() }
+        // The calendar is somebody else's: not asked each time Home is opened.
+        if screen == .home, Date().timeIntervalSince(lookedAhead) > 60 {
+            lookedAhead = Date()
+            Task { await ahead.load() }
+        }
         guard screen == .settings else { return }
         Task { await members.load() }
         Task { await habits.load() }
@@ -176,8 +187,43 @@ final class AppModel {
         }
     }
 
+    func open(_ row: BriefRow) { if let page = row.page { open(id: page, title: row.title) } }
+
     func open(id: String, title: String) {
         open(library.rows?.first { $0.id == id } ?? PageRow(id: id, title: title, icon: nil, updatedAt: Date()))
+    }
+
+    /// The page to write in at the next meeting.
+    func open(_ next: Ahead) {
+        attempt {
+            let row = try await self.source.notepad(next.meeting)
+            await self.meetings.load()
+            self.page = try await self.opened(row)
+            await self.library.load()
+        }
+    }
+
+    /// What the open page has above its own words: what was left open for its meeting, until that is recorded.
+    var reminder: [BriefGroup] {
+        guard let page, let before, before.page == page.id, meetings.rows?.contains(where: { $0.pageId == page.id && $0.coming }) == true else { return [] }
+        return before.brief.whole(now: Date())
+    }
+
+    /// It may take the server a moment to read the notes: what is there is shown, and asked for again.
+    private func remind(_ page: String) {
+        reminding?.cancel()
+        before = nil
+        reminding = Task { [weak self] in
+            if self?.meetings.rows == nil { await self?.meetings.load() }
+            guard let of = self?.meetings.rows?.first(where: { $0.pageId == page && $0.coming }) else { return }
+            for _ in 0 ..< 10 {
+                guard let brief = try? await self?.source.brief(of), !Task.isCancelled else { return }
+                self?.before = Reminder(page: page, brief: brief)
+                guard brief.writing == true else { return }
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { return }
+            }
+        }
     }
 
     /// From a row's page back to its database.
@@ -289,6 +335,7 @@ final class AppModel {
 
     private func opened(_ row: PageRow) async throws -> OpenPage {
         let model = try await source.open(row)
+        remind(row.id)
         return OpenPage(row: row, model: model)
     }
 

@@ -33,6 +33,21 @@ class KeptTest {
         assertEquals("k12", Kept(home).ops.last().key)
     }
 
+    @Test fun whoeverFindsANewPageFindsThatItIsToBeMade() {
+        val kept = Kept(home)
+        val state = PageDoc.open(seed(page)!!, 9u).state()
+        val early = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val done = java.util.concurrent.atomic.AtomicBoolean()
+        val sending = kotlin.concurrent.thread {
+            while (!done.get()) for (id in kept.unsent()) if (kept.ops.none { it.page == id }) early += id
+        }
+        for (number in 1..200) kept.make(KeptPage("p$number", "P", state, state, 9, "", 1, true), op("k$number", Act.Create, "p$number"))
+        done.set(true)
+        sending.join()
+        assertEquals(emptyList(), early.toList())
+        assertEquals(200, Kept(home).run { ops.size.also { assertEquals(it, unsent().size) } })
+    }
+
     @Test fun theLastAnswerIsKept() {
         val kept = Kept(home)
         assertNull(kept.answer("/pages?all=1"))

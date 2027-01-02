@@ -3,12 +3,15 @@ package ai.sourceplane.keeper
 import android.content.Context
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
 import keeper.document.Chunk
 import keeper.document.PageDoc
 import keeper.editor.Refused
+import keeper.frame.Brief
+import keeper.frame.Coming
 import keeper.frame.Found
 import keeper.frame.Going
 import keeper.frame.Live
@@ -38,7 +41,7 @@ data class Account(val workspace: String, val displayName: String?, val email: S
 
 data class PageRow(val id: String, val title: String, val icon: String?, val updatedAt: Instant, val under: String? = null, val kind: String = "page")
 
-data class MeetingRow(val id: String, val pageId: String, val title: String, val state: String, val at: Instant, val notes: Boolean)
+data class MeetingRow(val id: String, val pageId: String, val title: String, val state: String, val at: Instant, val notes: Boolean, /** Not recorded, and it may still be to come. */ val coming: Boolean = false)
 
 data class InboxRow(val id: String, val pageId: String, val pageTitle: String, val kind: String, val snippet: String, val at: Instant, val unread: Boolean, /** It is said in a comment. */ val comment: Boolean = false)
 
@@ -98,6 +101,12 @@ interface Source {
     suspend fun sendChunk(meeting: String, chunk: Chunk)
     suspend fun stopMeeting(meeting: String)
     suspend fun meeting(id: String): MeetingRow
+    /** The next meeting in the person's calendar; null without one. */
+    suspend fun ahead(): Ahead?
+    /** The page to write in at that meeting, made when it is not there yet. */
+    suspend fun notepad(of: Coming): PageRow
+    /** What was left open for a meeting that is still to come. */
+    suspend fun brief(of: MeetingRow): Brief?
     /** Has the notes written into the meeting's page. */
     suspend fun writeNotes(meeting: String)
     suspend fun comments(page: String): List<Discussion>
@@ -176,6 +185,30 @@ class Sample(context: Context) : Source {
 
     override suspend fun meetings() = met
     override suspend fun meeting(id: String) = met.first { it.id == id }
+
+    private val next = LocalDate.now().plusDays(1).atTime(10, 30).atZone(ZoneId.systemDefault()).toInstant().let { Coming("sample:1", "Catch-up with Grace", it, it.plus(30, ChronoUnit.MINUTES), listOf("Grace Example")) }
+    private val reminder: Brief get() {
+        val at = now.minus(4, ChronoUnit.DAYS).toString()
+        fun said(words: String) = Brief.Said(words, "onboarding", "Onboarding plan", at)
+        return Brief(
+            people = listOf(Brief.Invited(grace.name, grace.email.orEmpty(), null, null)),
+            promised = listOf(said("Send Grace the second draft"), said("Book a room for the first day")),
+            questions = listOf(said("Who writes the welcome letter?")),
+            unfinished = listOf(Brief.Draft("reading", "Reading list", "2 boxes to tick")),
+            lastTime = Brief.Last("onboarding", "Onboarding plan", at, listOf("The first week has no meetings")),
+        )
+    }
+
+    override suspend fun ahead() = Ahead(next, reminder)
+    override suspend fun brief(of: MeetingRow) = reminder
+
+    override suspend fun notepad(of: Coming): PageRow {
+        met.firstOrNull { it.id == of.key }?.let { there -> pages.firstOrNull { it.id == there.pageId } }?.let { return it }
+        val made = create(of.title, "")
+        met = listOf(MeetingRow(of.key, made.id, made.title, "idle", of.from, false, coming = true)) + met
+        return made
+    }
+
     override fun microphone(context: Context) = SampleMicrophone()
     override suspend fun recordingRule(meeting: String): Verdict? = null
     override suspend fun confirmRule(meeting: String, rule: Verdict): Verdict? = null

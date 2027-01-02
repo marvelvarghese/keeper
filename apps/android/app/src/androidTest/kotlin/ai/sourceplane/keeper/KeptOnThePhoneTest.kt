@@ -158,6 +158,8 @@ class KeptOnThePhoneTest {
     @After
     fun close() {
         server.stop()
+        // As signing out does: what this app is still writing is written before the phone is wiped, and nothing after it, into the next test.
+        if (::app.isInitialized) app.source.end()
         phone.wipe()
     }
 

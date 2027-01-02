@@ -674,3 +674,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2027-01-02, Claude Code. keeper-knowledge KE-9: what was left open with
   someone comes back before the next meeting with them. Next: KZ-22, the same
   in both native apps.
+- 2027-01-02, Claude Code. keeper-phones KZ-22: the same on Home and on a
+  meeting's page in both native apps. Next: real phones.

@@ -146,6 +146,27 @@ class FrameTest {
     }
 
     @Test
+    fun theNextMeetingBringsBackWhatWasLeftOpen() {
+        shown("Catch-up with Grace")
+        shown("Yours to do, 1 of 2")
+        rule.onNodeWithText("Who writes the welcome letter?").assertIsDisplayed()
+        rule.onNodeWithText("Catch-up with Grace").performClick()
+        rule.waitUntil(5_000) { app.page?.row?.title == "Catch-up with Grace" }
+        // Its page has all of it, above an empty line to write in.
+        shown("Book a room for the first day")
+        rule.onNodeWithText("The first week has no meetings").assertIsDisplayed()
+        rule.onNodeWithText("Book a room for the first day").performClick()
+        rule.waitUntil(5_000) { app.page?.row?.title == "Onboarding plan" }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Book a room for the first day").fetchSemanticsNodes().isEmpty() }
+        // The same page again, not another.
+        rule.runOnUiThread { app.go(Screen.Home) }
+        shown("Yours to do, 1 of 2")
+        rule.runOnUiThread { app.open(app.ahead.rows!!.single()) }
+        rule.waitUntil(5_000) { app.page?.row?.title == "Catch-up with Grace" }
+        assertEquals(1, app.meetings.rows!!.count { it.coming })
+    }
+
+    @Test
     fun searchFindsAPage() {
         rule.onNodeWithContentDescription("Menu").performClick()
         rule.waitUntil(5_000) { menuIsOpen }
