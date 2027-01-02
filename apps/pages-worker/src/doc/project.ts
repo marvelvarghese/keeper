@@ -1,5 +1,6 @@
 import type { BlockRow } from "@saas/db/pages";
 import { dateMentionText, parseReminder, reminderDueAt } from "@saas/blocks/reminders";
+import { parsePiece } from "@saas/contracts/pieces";
 
 // The projection: a BlockNote document (a tree of blocks) flattened into the
 // rows of `kp_blocks`. Depth-first, so `position` is reading order across the
@@ -167,6 +168,12 @@ export function extractReminders(content: unknown): Array<{ id: string; userId: 
 }
 
 /** How many `type` inline nodes a block's content holds, table cells included. */
+/** KQ-2: the name somebody gave a piece, or nothing. */
+function pieceLabel(props: Loose): string {
+  const parsed = parsePiece(props.kind, props.spec);
+  return parsed.ok ? (parsed.piece.label ?? "") : "";
+}
+
 function countInline(content: unknown, type: string): number {
   if (Array.isArray(content)) return content.reduce((n: number, item) => n + countInline(item, type), 0);
   if (!isRecord(content)) return 0;
@@ -251,7 +258,10 @@ export function projectBlocks(document: unknown): BlockRow[] {
               : // KB-6: a button reads as its label.
                 block.type === "button" && typeof baseProps.label === "string"
                 ? baseProps.label
-                : inlineText(block.content),
+                : // KQ-2: a piece reads as its name.
+                  block.type === "piece"
+                  ? pieceLabel(baseProps)
+                  : inlineText(block.content),
       });
       visit(block.children, id, depth + 1);
     }

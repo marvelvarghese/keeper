@@ -33,16 +33,16 @@ const FRAGMENT: &str = "document";
 /// The version of `packages/blocks/src/schema.ts` this was written against. A
 /// save carries it, and the server refuses one from an app that is older than
 /// the document (409 `schema_too_new`).
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 
 /// Blocks whose text is edited here.
 const TEXT_KINDS: [&str; 9] = [
     "bulletListItem", "callout", "checkListItem", "codeBlock", "heading", "numberedListItem", "paragraph", "quote", "toggleListItem",
 ];
 /// The other blocks of `KEEPER_BLOCK_TYPES`: drawn, or named, but not typed in.
-const OTHER_KINDS: [&str; 15] = [
-    "audio", "bookmark", "button", "column", "columnList", "database", "divider", "embed", "equation", "file", "image", "syncedBlock",
-    "table", "tableOfContents", "video",
+const OTHER_KINDS: [&str; 16] = [
+    "audio", "bookmark", "button", "column", "columnList", "database", "divider", "embed", "equation", "file", "image", "piece",
+    "syncedBlock", "table", "tableOfContents", "video",
 ];
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]

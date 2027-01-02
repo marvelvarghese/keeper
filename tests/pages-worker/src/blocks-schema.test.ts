@@ -179,6 +179,7 @@ describe("one editor schema (KB-1)", () => {
       { type: "tableOfContents" },
       { type: "syncedBlock", props: { syncedId: "syn_55555555555555555555555555555555" } },
       { type: "button", props: { label: "Add task", actions: '[{"type":"open_url","url":"https://example.com/"}]' } },
+      { type: "piece", props: { kind: "header", spec: '{"look":"band","tone":"orange"}' } },
       { type: "embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", provider: "youtube", embedUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", height: 405, title: "A talk" } },
       { type: "equation", props: { latex: "\\int_0^1 x\\,dx" } },
       {

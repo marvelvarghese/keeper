@@ -472,6 +472,22 @@ describe("@saas/blocks/markdown", () => {
     });
   });
 
+  describe("pieces (KQ-2)", () => {
+    const db = `pg_${"1".padStart(32, "0")}`;
+    it("writes a piece as a comment that reads back as the same piece", () => {
+      const props = { kind: "goal", spec: JSON.stringify({ look: "ring", label: "a -- b > c", of: { db, fn: "count" }, goal: 24 }) };
+      const md = blocksToMarkdown([{ type: "piece", props }, { type: "paragraph", content: [{ type: "text", text: "After", styles: {} }] }], { includeBlockIds: false });
+      expect(md.split("\n")[0]).toMatch(/^<!-- piece goal \{.*\\u003e c.*\} -->$/);
+      expect(stripIds(markdownToBlocks(md))[0]).toEqual({ type: "piece", props, children: [] });
+      expect(markdownToBlocks(md)).toHaveLength(2);
+    });
+    it("drops one whose settings are not a piece's, both ways", () => {
+      expect(blocksToMarkdown([{ type: "piece", props: { kind: "goal", spec: "{}" } }], { includeBlockIds: false })).toBe("<!-- keeper:block type=piece -->");
+      expect(markdownToBlocks('<!-- piece goal {"goal":1,"onclick":"x"} -->')).toEqual([]);
+      expect(markdownToBlocks("<!-- piece goal {nope} -->")).toEqual([]);
+    });
+  });
+
   describe("embeds (KB-5)", () => {
     it("writes an embed as its link after a marker, and reads it back; a bare link stays a bookmark", () => {
       const embed: MarkdownBlock = {

@@ -24,13 +24,14 @@
  * stands for (`tests/pages-worker/src/fixtures/schema-shape-v<N>.json`, from
  * `schemaShape`), so a shape change without a bump fails it.
  */
-export const BLOCKS_SCHEMA_VERSION = 9;
+export const BLOCKS_SCHEMA_VERSION = 10;
 
 // Version history: 1 — KB-1's schema. 2 — the `mention` inline type (KC-8).
 // 3 — the `database` block (KD-10). 4 — `columnList`, `column` (xl-multi-column)
 // and `tableOfContents` (KB-2). 5 — the `equation` block and the
 // `inlineEquation` inline type (KB-3). 6 — the `syncedBlock` block (KB-4). 7 — the `embed` block (KB-5).
 // 8 — the `button` block (KB-6). 9 — the `dateMention` inline type (KB-7).
+// 10 — the `piece` block (KQ-2).
 
 /** The language a new code block starts in, in both editors (BlockNote's default is "text"). */
 export const CODE_BLOCK_DEFAULT_LANGUAGE = "javascript";
@@ -159,6 +160,22 @@ export const BUTTON_BLOCK_CONFIG = {
 } as const;
 
 /**
+ * A piece of a page that works like an app (KQ-2): its kind, and its settings
+ * as JSON text (`@saas/contracts/pieces`, at most 4 KB, checked by
+ * `parsePiece` before it is drawn and on every server write). `kind` names no
+ * allowed values here on purpose: a new kind changes no schema shape, so it
+ * needs no bump, and an older app keeps the block though it can't draw it.
+ */
+export const PIECE_BLOCK_CONFIG = {
+  type: "piece",
+  propSchema: {
+    kind: { default: "" },
+    spec: { default: "" },
+  },
+  content: "none",
+} as const;
+
+/**
  * A date in a line of text (KB-7): `date` is `YYYY-MM-DD`, or an ISO
  * date-time with `includeTime`; `endDate` likewise or "". `reminder` is ""
  * or JSON `{ "id": "rem_<32 hex>", "offset": "at" | "5m" | "1h" | "1d" |
@@ -230,6 +247,7 @@ export const KEEPER_CUSTOM_BLOCK_CONFIGS = {
   database: DATABASE_BLOCK_CONFIG,
   embed: EMBED_BLOCK_CONFIG,
   equation: EQUATION_BLOCK_CONFIG,
+  piece: PIECE_BLOCK_CONFIG,
   syncedBlock: SYNCED_BLOCK_CONFIG,
   tableOfContents: TABLE_OF_CONTENTS_BLOCK_CONFIG,
 } as const;
@@ -270,6 +288,7 @@ export const KEEPER_BLOCK_TYPES = [
   "image",
   "numberedListItem",
   "paragraph",
+  "piece",
   "quote",
   "syncedBlock",
   "table",

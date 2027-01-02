@@ -1,0 +1,24 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KQ-2
+spec:
+  goal: "A page can hold a piece of an app: one block type whose settings are checked before they are drawn or stored."
+  affects:
+    - "default/keeper/pages-worker"
+    - "default/keeper/web-console-next"
+    - "default/keeper/mcp-worker"
+    - "default/keeper/meetings-worker"
+    - "packages/contracts/src/pieces.ts"
+    - "packages/blocks/src/**"
+    - "native/keeper-doc/**"
+    - "tests/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/**"
+    - "tasks/KQ-2.TaskContract.yaml"
+  doneWhen:
+    - "both editors and the phones' document crate know the block, and schema version 10 is pinned"
+    - "settings with a link, markup, an unknown setting or an id of the wrong shape are refused, by the app and by the server"
+    - "a page with a piece goes through Markdown and back with its settings, and search finds the piece by its name"
+    - "nothing in the app adds one yet"
+  gates: []

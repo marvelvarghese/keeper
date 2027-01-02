@@ -33,6 +33,7 @@ import { toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { mathFromMarkdown, mathToMarkdown, type InlineMath, type Math as MathBlock } from "mdast-util-math";
 import { math } from "micromark-extension-math";
+import { parsePiece, pieceProps, type Piece } from "@saas/contracts/pieces";
 import { canonicalLink, embedFor } from "./embeds.js";
 import { dateMentionText } from "./reminders.js";
 
@@ -133,6 +134,13 @@ const COLUMN_RE = /^<!--\s*column(?:\s+width=([0-9]*\.?[0-9]+))?\s*-->$/;
 const TOC_MARKER = "[toc]";
 // KB-6: a button is `[button: label]`; an agent cannot click one.
 const BUTTON_RE = /^\[button:\s*([^\]\n]{0,80})\]$/;
+
+// KQ-2: a piece is a comment with its settings; `<` and `>` are escaped, so nothing in them ends it.
+const PIECE_RE = /^<!--\s*piece\s+([a-z]{1,20})\s+(\{.*\})\s*-->$/;
+function pieceComment(piece: Piece): string {
+  const { kind, spec } = pieceProps(piece);
+  return `<!-- piece ${kind} ${spec.replace(/[<>]/g, (c) => (c === "<" ? "\\u003c" : "\\u003e"))} -->`;
+}
 // KB-5: an embed is its link, after a marker that tells it from a bookmark.
 const EMBED_MARKER_RE = /^<!--\s*embed\s*-->$/;
 // KB-4: a synced block's content between markers naming its id.
@@ -567,6 +575,13 @@ function renderSingleBlock(
     case "button": {
       const label = typeof props.label === "string" ? props.label.replace(/[\]\r\n]/g, " ").trim().slice(0, 80) : "";
       parts.push(`[button: ${label || "Button"}]`);
+      break;
+    }
+
+    case "piece": {
+      // KQ-2: its kind and settings in a comment, which reads back as the same piece.
+      const parsed = parsePiece(props.kind, props.spec);
+      parts.push(parsed.ok ? pieceComment(parsed.piece) : `<!-- keeper:block type=piece -->`);
       break;
     }
 
@@ -1066,6 +1081,14 @@ function mdastNodesToBlocks(
                 : { id: genId(), type: "bookmark", props: { url, title: "", description: "", siteName: "" }, children: [] },
             );
           }
+          break;
+        }
+
+        // KQ-2: <!-- piece goal {…} -->, when what it says is a piece's.
+        const piece = PIECE_RE.exec(trimmed);
+        if (piece) {
+          const parsed = parsePiece(piece[1], piece[2]);
+          if (parsed.ok) blocks.push({ id: genId(), type: "piece", props: pieceProps(parsed.piece), children: [] });
           break;
         }
 

@@ -20,6 +20,7 @@ import {
   TABLE_OF_CONTENTS_BLOCK_CONFIG,
   MENTION_INLINE_CONFIG,
   PAGE_LINK_INLINE_CONFIG,
+  PIECE_BLOCK_CONFIG,
   assertKeeperSchema,
   type KeeperCustomBlockType,
   type KeeperCustomInlineType,
@@ -42,6 +43,10 @@ const buttonServerSpec = createBlockSpec(BUTTON_BLOCK_CONFIG, {
 });
 
 const databaseServerSpec = createBlockSpec(DATABASE_BLOCK_CONFIG, {
+  render: stubRender,
+});
+
+const pieceServerSpec = createBlockSpec(PIECE_BLOCK_CONFIG, {
   render: stubRender,
 });
 
@@ -96,6 +101,7 @@ const customBlockSpecs = {
   database: databaseServerSpec(),
   embed: embedServerSpec(),
   equation: equationServerSpec(),
+  piece: pieceServerSpec(),
   syncedBlock: syncedBlockServerSpec(),
   tableOfContents: tableOfContentsServerSpec(),
 } satisfies Record<KeeperCustomBlockType, unknown>;

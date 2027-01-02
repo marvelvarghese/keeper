@@ -35,6 +35,7 @@ import { ButtonBlock } from "./button";
 import { DateMentionInline } from "./date-mention";
 import { EmbedBlock } from "./embed";
 import { EquationBlock, InlineEquation } from "./equation";
+import { PieceBlock } from "./piece";
 import { SyncedBlock } from "./synced-block";
 import { withMermaidPreview } from "./mermaid-preview";
 
@@ -312,6 +313,7 @@ const customBlockSpecs = {
   database: DatabaseBlock(),
   embed: EmbedBlock(),
   equation: EquationBlock(),
+  piece: PieceBlock(),
   syncedBlock: SyncedBlock(),
   tableOfContents: TableOfContentsBlock(),
 } satisfies Record<KeeperCustomBlockType | "codeBlock", unknown>;
