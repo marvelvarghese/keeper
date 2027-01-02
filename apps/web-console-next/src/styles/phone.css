@@ -590,6 +590,23 @@ html[data-android] .only-android {
     font-size: 16px;
     line-height: 1.45;
   }
+  .home-favorites {
+    margin: 14px -22px 0;
+  }
+  .home-favorites > ul {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 0 22px;
+    scrollbar-width: none;
+  }
+  .home-favorites > ul > li {
+    flex: none;
+  }
+  .home-favorite {
+    height: 44px;
+    border-radius: 14px;
+    font-size: 16px;
+  }
   .home-day {
     margin-top: 12px;
   }

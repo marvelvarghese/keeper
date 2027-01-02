@@ -678,3 +678,5 @@ One task, one branch, one pull request. Everything below is done with `git`,
   meeting's page in both native apps. Next: real phones.
 - 2027-01-02, Claude Code. keeper-phones KZ-23: the side menu's arrows no longer
   show over the page on a phone. Next: real phones.
+- 2027-01-02, Claude Code. keeper-desktop KL-7: the favorites are first on
+  Home, in a browser at any size. Next: keeper-apps.

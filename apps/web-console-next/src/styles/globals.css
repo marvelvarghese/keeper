@@ -771,6 +771,27 @@
       grid-column: 1 / -1;
     }
   }
+  /* KL-7: the favorites, in one line that is pushed sideways on a phone and goes on below on a wide screen. */
+  .home-favorites > ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .home-favorite {
+    display: flex;
+    max-width: 240px;
+    height: 36px;
+    align-items: center;
+    gap: 8px;
+    border-radius: 12px;
+    padding: 0 13px 0 11px;
+    background: rgb(var(--sidebar));
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .home-favorite:hover {
+    background: var(--hover);
+  }
   .home-sheets {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
