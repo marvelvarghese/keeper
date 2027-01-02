@@ -26,7 +26,7 @@ spec:
     - name: "KZ4 — the native apps"
       exitCriteria:
         - "both apps do what the website does on a phone"
-      tasks: []
+      tasks: [KZ-22]
     - name: "KZ5 — the website as the apps look"
       exitCriteria:
         - "under 768px every screen of the website has the letters, colours, sizes and corners of the design the apps were built to, measured in a browser"

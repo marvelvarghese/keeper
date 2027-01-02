@@ -25,6 +25,8 @@ struct MeetingRow: Identifiable {
     var state: String
     let at: Date
     var notes: Bool
+    /// Not recorded, and it may still be to come.
+    var coming = false
     var waits: Bool { state == "ready" && !notes }
 }
 
@@ -109,6 +111,12 @@ protocol Source: AnyObject {
     func sendChunk(_ meeting: String, _ chunk: Chunk) async throws
     func stopMeeting(_ meeting: String) async throws
     func meeting(_ id: String) async throws -> MeetingRow
+    /// The next meeting in the person's calendar; nil without one.
+    func ahead() async throws -> Ahead?
+    /// The page to write in at that meeting, made when it is not there yet.
+    func notepad(_ of: Coming) async throws -> PageRow
+    /// What was left open for a meeting that is still to come.
+    func brief(_ of: MeetingRow) async throws -> Brief?
     /// Has the notes written into the meeting's page.
     func writeNotes(_ meeting: String) async throws
     func comments(_ page: String) async throws -> [Discussion]
@@ -207,6 +215,32 @@ final class Sample: Source {
 
     func meetings() async throws -> [MeetingRow] { met }
     func meeting(_ id: String) async throws -> MeetingRow { met.first { $0.id == id }! }
+
+    private let next = Coming(key: "sample:1", title: "Catch-up with Grace", from: Calendar.current.startOfDay(for: Date()).addingTimeInterval(34.5 * 3600), until: Calendar.current.startOfDay(for: Date()).addingTimeInterval(35 * 3600), others: ["Grace Example"])
+
+    /// The names are the server's.
+    private var reminder: Brief? {
+        let at = ISO8601DateFormatter().string(from: Self.back(24 * 4))
+        func said(_ text: String) -> [String: Any] { ["text": text, "pageId": "onboarding", "title": "Onboarding plan", "at": at] }
+        let all: [String: Any] = [
+            "people": [["name": grace.name, "email": grace.email ?? ""]],
+            "promised": [said("Send Grace the second draft"), said("Book a room for the first day")],
+            "questions": [said("Who writes the welcome letter?")],
+            "unfinished": [["pageId": "reading", "title": "Reading list", "why": "2 boxes to tick"]],
+            "lastTime": ["pageId": "onboarding", "title": "Onboarding plan", "at": at, "decisions": ["The first week has no meetings"]] as [String: Any],
+        ]
+        return try? JSONDecoder().decode(Brief.self, from: JSONSerialization.data(withJSONObject: all))
+    }
+
+    func ahead() async throws -> Ahead? { Ahead(meeting: next, brief: reminder) }
+    func brief(_: MeetingRow) async throws -> Brief? { reminder }
+
+    func notepad(_ of: Coming) async throws -> PageRow {
+        if let there = met.first(where: { $0.id == of.key }), let page = pages.first(where: { $0.id == there.pageId }) { return page }
+        let made = try await create(title: of.title, words: "")
+        met.insert(MeetingRow(id: of.key, pageId: made.id, title: made.title, state: "idle", at: of.from, notes: false, coming: true), at: 0)
+        return made
+    }
     func microphone() -> Microphone { SampleMicrophone() }
     func recordingRule(_: String) async throws -> Verdict? { nil }
     func confirmRule(_: String, _: Verdict) async throws -> Verdict? { nil }

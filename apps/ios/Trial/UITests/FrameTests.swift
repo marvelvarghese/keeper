@@ -82,6 +82,20 @@ final class FrameTests: XCTestCase {
         see(places, "the foot")
     }
 
+    func testTheNextMeetingBringsBackWhatWasLeftOpen() {
+        func line(_ words: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        see(row("Catch-up with Grace"), "the next meeting")
+        see(line("Yours to do, 1 of 2"), "what was promised")
+        XCTAssertTrue(line("Who writes the welcome letter?").exists)
+        row("Catch-up with Grace").tap()
+        // Its page has all of it, above an empty line to write in.
+        see(line("Book a room for the first day"), "the rest of it")
+        see(app.textViews["first"], "the page")
+        line("Book a room for the first day").tap()
+        gone(line("Book a room for the first day"), "the meeting's page")
+        see(app.staticTexts["Onboarding plan"], "the page it was on")
+    }
+
     func testSearchFindsAPage() {
         app.buttons["Menu"].tap()
         see(shade, "the menu")

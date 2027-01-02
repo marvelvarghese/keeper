@@ -1,5 +1,6 @@
 import KeeperDocument
 import KeeperEditor
+import KeeperFrame
 import SwiftUI
 
 private let kinds: [(name: String, kind: String, level: Int)] = [
@@ -12,6 +13,9 @@ struct PageScreen: View {
     let model: EditorModel
     let title: String
     let comments: Comments
+    /// What was left open for the meeting this page is of.
+    var before: [BriefGroup] = []
+    var onBefore: (BriefRow) -> Void = { _ in }
     /// From a row, back to its database.
     var onBack: (() -> Void)?
     let onShare: () -> Void
@@ -23,6 +27,10 @@ struct PageScreen: View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if !before.isEmpty {
+                        BriefGroups(groups: before, act: onBefore).padding(.horizontal, 20)
+                        Divider().padding(.horizontal, 20).padding(.vertical, 12)
+                    }
                     ForEach(model.rows) { row in
                         BlockRow(model: model, id: row.id, block: row.block, number: number(of: row.block))
                     }

@@ -205,7 +205,7 @@ private fun Screens(app: AppModel) {
     BackHandler(page != null || base != null) { app.back() }
     Frame(app, pull = page?.model?.caretIn != true, onSearch = { searching = true }) { menu ->
         Box(Modifier.fillMaxSize().nestedScroll(scrolls)) {
-            if (base != null) BaseScreen(base) { menu.move(true) } else if (page == null) Place(app) { menu.move(true) } else key(page) { PageScreen(page.model, page.row.title, app.comments, onShare = { app.sharing.show(page.row) }, onMenu = { menu.move(true) }) }
+            if (base != null) BaseScreen(base) { menu.move(true) } else if (page == null) Place(app) { menu.move(true) } else key(page) { PageScreen(page.model, page.row.title, app.comments, app.reminder, onBefore = { app.open(it) }, onShare = { app.sharing.show(page.row) }, onMenu = { menu.move(true) }) }
             if (page?.model?.caretIn != true) {
                 val waiting = app.meetings.rows.orEmpty().any { it.state == "ready" && !it.notes }
                 Foot(if (page == null && base == null) app.screen.place else null, waiting, away && page != null, { place -> app.go(Screen.entries.first { it.place == place }) }) {

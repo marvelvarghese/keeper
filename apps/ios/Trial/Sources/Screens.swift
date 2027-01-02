@@ -40,6 +40,11 @@ struct PlaceScreen: View {
     @ViewBuilder private var home: some View {
         let who = app.source.account
         title(greeting(hour: Calendar.current.component(.hour, from: Date()), displayName: who.displayName, email: who.email), above: Date().formatted(.dateTime.weekday(.wide).month(.wide).day().locale(Locale(identifier: "en_US"))))
+        if let next = app.ahead.rows?.first, next.shows {
+            section("Next meeting")
+            Line(icon: nil, symbol: "calendar", title: next.meeting.title, more: "\(comingWhen(next.meeting.from, now: Date())) · \(othersWords(next.meeting.others))", at: nil, marked: false) { app.open(next) }.plain()
+            if !next.open.isEmpty { BriefGroups(groups: next.open) { app.open($0) }.padding(.leading, 60).padding(.trailing, 24).plain() }
+        }
         let waiting = (app.meetings.rows ?? []).filter(\.waits)
         if !waiting.isEmpty {
             section("Waiting for notes")
@@ -139,7 +144,7 @@ struct Line: View {
     let symbol: String
     let title: String
     let more: String?
-    let at: Date
+    let at: Date?
     let marked: Bool
     let act: () -> Void
 
@@ -149,7 +154,7 @@ struct Line: View {
                 Group { if let icon { Text(icon) } else { Image(systemName: symbol).foregroundStyle(Ink.quiet) } }.frame(width: 24).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.callout.weight(.semibold)).lineLimit(1)
-                    Text([more, ago(at, now: Date())].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(Ink.quiet).lineLimit(1)
+                    Text([more, at.map { ago($0, now: Date()) }].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(Ink.quiet).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if marked { Circle().fill(Ink.mark).frame(width: 9, height: 9) }

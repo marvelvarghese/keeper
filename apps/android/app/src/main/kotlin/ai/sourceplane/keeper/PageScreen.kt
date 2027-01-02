@@ -69,6 +69,8 @@ import keeper.document.Block
 import keeper.document.Span
 import keeper.editor.Editor
 import keeper.editor.words
+import keeper.frame.BriefGroup
+import keeper.frame.BriefRow
 import org.json.JSONObject
 
 /**
@@ -93,8 +95,9 @@ private val KINDS = listOf(
 /** Where the person is writing. */
 private data class Writing(val block: String, val from: Int, val until: Int)
 
+/** `before`: what was left open for the meeting this page is of. */
 @Composable
-fun PageScreen(model: EditorModel, title: String, comments: Comments, onShare: () -> Unit, onMenu: () -> Unit) {
+fun PageScreen(model: EditorModel, title: String, comments: Comments, before: List<BriefGroup>, onBefore: (BriefRow) -> Unit, onShare: () -> Unit, onMenu: () -> Unit) {
     var writing by remember { mutableStateOf<Writing?>(null) }
     LaunchedEffect(writing != null) { model.caretIn = writing != null }
     DisposableEffect(Unit) { onDispose { model.caretIn = false } }
@@ -104,7 +107,8 @@ fun PageScreen(model: EditorModel, title: String, comments: Comments, onShare: (
     LaunchedEffect(model.caret) {
         val asked = model.caret ?: return@LaunchedEffect
         val index = model.blocks.indexOfFirst { it.id == asked.block }
-        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
+        val at = index + if (before.isEmpty()) 0 else 1
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == at }) list.scrollToItem(at)
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -135,6 +139,10 @@ fun PageScreen(model: EditorModel, title: String, comments: Comments, onShare: (
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(bottom = 120.dp)) {
+            if (before.isNotEmpty()) item(key = "before the meeting") {
+                BriefGroups(before, Modifier.padding(horizontal = 20.dp), onBefore)
+                HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+            }
             items(model.blocks, key = { it.id }) { block ->
                 BlockRow(model, block, numberOf(model.blocks, block), onWriting = { writing = it }, onLeft = { if (writing?.block == block.id) writing = null })
             }

@@ -5,10 +5,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.Instant
+import java.time.ZoneId
 import keeper.document.DocException
 import keeper.editor.Refused
+import keeper.frame.BriefGroup
+import keeper.frame.BriefRow
 import keeper.frame.Place
 import keeper.frame.noteOf
+import keeper.frame.whole
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,6 +68,11 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
     val favorites = Shelf { source.favorites() }
     val meetings = Shelf { source.meetings() }
     val inbox = Shelf { source.inbox() }
+    /** The next meeting, for Home: none or one. */
+    val ahead = Shelf { listOfNotNull(source.ahead()) }
+    private var lookedAhead = 0L
+    private var before by mutableStateOf<Reminder?>(null)
+    private var reminding: Job? = null
     val asking = Asking(source, viewModelScope)
     val recording = Recording(source, viewModelScope, onStarted = { made ->
         // Its page is there to write in while it is recorded.
@@ -88,6 +99,11 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
     fun refresh() {
         refused = source.refused()
         for (shelf in listOf(meetings, inbox, asking.earlier)) viewModelScope.launch { shelf.load() }
+        // The calendar is somebody else's: not asked each time Home is opened.
+        if (screen == Screen.Home && System.currentTimeMillis() - lookedAhead > 60_000) {
+            lookedAhead = System.currentTimeMillis()
+            viewModelScope.launch { ahead.load() }
+        }
         viewModelScope.launch {
             library.load()
             favorites.load()
@@ -129,7 +145,49 @@ class AppModel(val source: Source, private val onLeft: () -> Unit = {}) : ViewMo
 
     private suspend fun opened(row: PageRow): OpenPage {
         val model = source.open(row)
+        remind(row.id)
         return OpenPage(row, model, null)
+    }
+
+    /** The page to write in at the next meeting. */
+    fun open(next: Ahead) = attempt {
+        val row = source.notepad(next.meeting)
+        meetings.load()
+        page = opened(row)
+        library.load()
+    }
+
+    fun open(row: BriefRow) {
+        row.page?.let { openById(it, row.title) }
+    }
+
+    /** What the open page has above its own words: what was left open for its meeting, until that is recorded. */
+    val reminder: List<BriefGroup> get() {
+        val id = page?.row?.id ?: return emptyList()
+        if (meetings.rows?.any { it.pageId == id && it.coming } != true) return emptyList()
+        return before?.takeIf { it.page == id }?.brief?.whole(Instant.now(), ZoneId.systemDefault()).orEmpty()
+    }
+
+    /** It may take the server a moment to read the notes: what is there is shown, and asked for again. */
+    private fun remind(id: String) {
+        reminding?.cancel()
+        before = null
+        reminding = viewModelScope.launch {
+            if (meetings.rows == null) meetings.load()
+            val of = meetings.rows?.firstOrNull { it.pageId == id && it.coming } ?: return@launch
+            repeat(10) {
+                val brief = try {
+                    source.brief(of)
+                } catch (error: Exception) {
+                    // The page is there without it.
+                    said(error)
+                    null
+                } ?: return@launch
+                before = Reminder(id, brief)
+                if (!brief.writing) return@launch
+                delay(3_000)
+            }
+        }
     }
 
     fun openById(id: String, title: String) = open(library.rows?.firstOrNull { it.id == id } ?: PageRow(id, title, null, java.time.Instant.now()))

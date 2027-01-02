@@ -34,6 +34,8 @@ final class KeeperApi: Source {
     @ObservationIgnored private var ended = false
     /// Pages that were opened, to not send for one that sends for itself.
     @ObservationIgnored private var opened: [String: EditorModel] = [:]
+    /// The invites of what is coming, by the event's key, and of the meetings made from one, by their id.
+    @ObservationIgnored private var invites: [String: [String: Any]] = [:]
     /// The meeting that is being recorded now: `Recording` sends its sound.
     @ObservationIgnored private var recorded: String?
     private var signedIn: Bool { !org.isEmpty }
@@ -280,9 +282,12 @@ final class KeeperApi: Source {
     private struct Meeting: Decodable {
         let id: String, pageId: String, state: String, createdAt: String
         let title: String?, startedAt: String?, notesAt: String?
+        let calendarEvent: Anything?
+        var invite: [String: Any]? { calendarEvent?.json as? [String: Any] }
 
         var row: MeetingRow {
-            MeetingRow(id: id, pageId: pageId, title: titled(title ?? ""), state: state, at: moment(startedAt ?? createdAt), notes: notesAt != nil)
+            let coming = state == "idle" && mayStillBe(ends: (invite?["endsAt"] as? String).map(moment), made: moment(createdAt), now: Date())
+            return MeetingRow(id: id, pageId: pageId, title: titled(title ?? ""), state: state, at: moment(startedAt ?? createdAt), notes: notesAt != nil, coming: coming)
         }
     }
 
@@ -290,8 +295,60 @@ final class KeeperApi: Source {
     private struct Checked: Decodable { let rule: Verdict? }
 
     func meetings() async throws -> [MeetingRow] {
-        struct All: Decodable { let meetings: [Meeting] }
-        return try await read(All.self, "\(org)/meetings").meetings.map(\.row)
+        let all = try await read(Meetings.self, "\(org)/meetings").meetings
+        for one in all { if let invite = one.invite { invites[one.id] = invite } }
+        return all.map(\.row)
+    }
+
+    private struct Meetings: Decodable { let meetings: [Meeting] }
+
+    // MARK: Before a meeting (keeper-knowledge KE-9)
+
+    /// An event of the calendar, as `GET …/calendar/events` has it. Its invite, as a meeting keeps it, goes into `invites`.
+    private func coming(_ event: [String: Any]) -> Coming? {
+        guard let provider = event["provider"] as? String, let id = event["id"] as? String, let key = event["key"] as? String,
+              let starts = event["startsAt"] as? String, let ends = event["endsAt"] as? String else { return nil }
+        let people = event["attendees"] as? [[String: Any]] ?? []
+        let title = (event["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        func short(_ value: Any?) -> Any { if let text = value as? String { String(text.prefix(320)) } else { NSNull() } }
+        var invite: [String: Any] = [
+            "provider": provider, "eventId": id, "title": title.isEmpty ? "Untitled event" : String(title.prefix(500)), "startsAt": starts, "endsAt": ends, "day": isoDay(moment(starts)),
+            "attendees": people.prefix(100).map { ["name": short($0["name"]), "email": short($0["email"])] },
+        ]
+        if let own = people.first(where: { $0["self"] as? Bool == true && $0["email"] is String })?["email"] { invite["ownAddress"] = own }
+        if let series = event["seriesId"] as? String { invite["seriesId"] = series }
+        invites[key] = invite
+        let others = people.filter { $0["self"] as? Bool != true }.compactMap { one in
+            [one["name"] as? String, one["email"] as? String].compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        }
+        return Coming(key: key, title: invite["title"] as! String, from: moment(starts), until: moment(ends), others: others, aside: event["allDay"] as? Bool == true || event["declined"] as? Bool == true)
+    }
+
+    private func brief(_ about: [String: Any]) async throws -> Brief? {
+        struct Answer: Decodable { let brief: Brief? }
+        return try await read(Answer.self, "\(org)/meeting-briefs", "POST", account.displayName.map { about.merging(["names": [$0]]) { first, _ in first } } ?? about).brief
+    }
+
+    func ahead() async throws -> Ahead? {
+        struct Events: Decodable { let events: [Anything] }
+        let window = comingWindow(Date()), write = ISO8601DateFormatter()
+        let all = try await read(Events.self, "\(org)/integrations/calendar/events?from=\(write.string(from: window.from))&to=\(write.string(from: window.to))").events
+        guard let next = nextMeeting(all.compactMap { event in (event.json as? [String: Any]).flatMap { coming($0) } }, now: Date()), let invite = invites[next.key] else { return nil }
+        // The meeting stands without what was left open, when that does not come.
+        return Ahead(meeting: next, brief: try? await brief(["event": invite]))
+    }
+
+    func brief(_ of: MeetingRow) async throws -> Brief? {
+        if let invite = invites[of.id] { return try await brief(["event": invite, "pageId": of.pageId]) }
+        return namedByHand(of.title) ? try await brief(["title": of.title, "pageId": of.pageId]) : nil
+    }
+
+    func notepad(_ of: Coming) async throws -> PageRow {
+        func page(_ one: Meeting) -> PageRow { PageRow(id: one.pageId, title: one.row.title, icon: nil, updatedAt: Date()) }
+        let key = of.key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? of.key
+        let there = try await call(Meetings.self, "GET", "\(org)/meetings?calendarEvent=\(key)").meetings
+        if let one = there.first(where: { one in one.invite.map { "\($0["provider"] ?? ""):\($0["eventId"] ?? "")" } == of.key }) { return page(one) }
+        return page(try await call(OneMeeting.self, "POST", "\(org)/meetings", ["title": of.title, "calendarEvent": invites[of.key] ?? [:]]).meeting)
     }
 
     func meeting(_ id: String) async throws -> MeetingRow { try await call(OneMeeting.self, "GET", "\(org)/meetings/\(id)").meeting.row }

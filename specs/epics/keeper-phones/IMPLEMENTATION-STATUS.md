@@ -8,7 +8,7 @@ the code departed from `design.md`.
 | KZ1 — the phone's frame on the web | KZ-1 and KZ-2 landed | #281, #282 |
 | KZ2 — reading and lists on the web | KZ-3 and KZ-4 landed | #283, #284 |
 | KZ3 — the editor trial | built, KZ-5 to KZ-8; real phones next | #285 to #288 |
-| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16), settings (KZ-17), notes without a connection (KZ-18), a recording kept until it is sent (KZ-19); real phones next | #289 to #299 |
+| KZ4 — the native apps | the frame (KZ-9, KZ-10), Ask (KZ-11), the recorder (KZ-12, KZ-13), comments (KZ-14), share (KZ-15), databases (KZ-16), settings (KZ-17), notes without a connection (KZ-18), a recording kept until it is sent (KZ-19), what was left open before a meeting (KZ-22); real phones next | #289 to #299 |
 | KZ5 — the website as the apps look | KZ-20 and KZ-21 built | |
 
 ## KZ-2 as built
@@ -350,3 +350,17 @@ the code departed from `design.md`.
   a wide screen: the design has none of them.
 - **Not tested:** on a phone, or signed in to the live site. The browser tests
   run Chromium and WebKit at a phone's size with made-up data.
+
+## KZ-22 as built
+
+- What KE-9 answers, in both apps. The rules without a screen are in
+  `KeeperFrame/Before.swift` and `keeper/frame/Before.kt`, tested alike: which
+  meeting is next, when and with whom, and the groups in the website's order.
+- Home reads the calendar the person connected on the website, from today until
+  the end of the third day after, at most once a minute. It shows the next
+  meeting with someone else in it, and under it the first of each kind that was
+  left open. The phones ask the phone's own calendar for nothing.
+- The meeting's page has all of it above its own words until it is recorded.
+- Connecting a calendar stays on the website.
+- **Not tested:** with a real calendar, or on a real phone. The tests on the
+  emulator and the simulator use the sample pages.

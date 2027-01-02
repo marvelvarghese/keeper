@@ -1,0 +1,19 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KZ-22
+spec:
+  goal: "Both phone apps bring back what was left open before a meeting, as the website does (KE-9)."
+  affects:
+    - "apps/android/**"
+    - "apps/ios/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-phones/**"
+    - "tasks/KZ-22.TaskContract.yaml"
+  doneWhen:
+    - "Home has the next meeting of a connected calendar: today's, or one within three days when something was left open for it"
+    - "under it is the first of each kind that was left open; a press opens the page it is on"
+    - "a press on the meeting opens its page, made once; the page has all of it until the meeting is recorded"
+    - "a meeting made by hand has it on its page, by its title"
+    - "without a calendar, or when the server has nothing, neither screen changes"
+  gates: []

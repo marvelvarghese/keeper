@@ -7,6 +7,7 @@ import android.content.Context
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,7 +29,13 @@ import keeper.editor.fallenWith
 import keeper.editor.with
 import keeper.editor.words
 import keeper.editor.worthKeeping
+import keeper.frame.Brief
+import keeper.frame.Coming
 import keeper.frame.Found
+import keeper.frame.comingWindow
+import keeper.frame.mayStillBe
+import keeper.frame.namedByHand
+import keeper.frame.nextMeeting
 import keeper.frame.Going
 import keeper.frame.Live
 import keeper.frame.Talk
@@ -260,7 +267,76 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     override suspend fun library() = read(library).getJSONArray("pages").rows(::page).with(kept.ops, listOf(Act.Create, Act.Restore), listOf(Act.Trash), { it.id }, ::rowOf)
     override suspend fun favorites() = read("$org/favorites").getJSONArray("favorites").rows { page(it.getJSONObject("page")) }.with(kept.ops, listOf(Act.Star), listOf(Act.Unstar, Act.Trash), { it.id }, ::rowOf)
 
-    override suspend fun meetings() = read("$org/meetings").getJSONArray("meetings").rows(::meetingOf)
+    override suspend fun meetings() = read("$org/meetings").getJSONArray("meetings").rows { one ->
+        one.optJSONObject("calendarEvent")?.let { invites[one.getString("id")] = it }
+        meetingOf(one)
+    }
+
+    // --- Before a meeting (keeper-knowledge KE-9) ---
+
+    /** The invites of what is coming, by the event's key, and of the meetings made from one, by their id. */
+    private val invites = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+
+    /** An event of the calendar, as `GET …/calendar/events` has it. Its invite, as a meeting keeps it, goes into `invites`. */
+    private fun comingOf(event: JSONObject): Coming {
+        val people = event.getJSONArray("attendees").rows { it }
+        val title = event.optString("title").trim().ifEmpty { "Untitled event" }.take(500)
+        val from = Instant.parse(event.getString("startsAt"))
+        val until = Instant.parse(event.getString("endsAt"))
+        val key = event.getString("key")
+        fun short(words: String?): Any = words?.take(320) ?: JSONObject.NULL
+        invites[key] = JSONObject()
+            .put("provider", event.getString("provider")).put("eventId", event.getString("id")).put("title", title)
+            .put("startsAt", event.getString("startsAt")).put("endsAt", event.getString("endsAt")).put("day", from.atZone(ZoneId.systemDefault()).toLocalDate().toString())
+            .put("attendees", JSONArray(people.take(100).map { JSONObject().put("name", short(it.text("name"))).put("email", short(it.text("email"))) }))
+            .putOpt("ownAddress", people.firstOrNull { it.optBoolean("self") && it.text("email") != null }?.text("email"))
+            .putOpt("seriesId", event.text("seriesId"))
+        val others = people.filter { !it.optBoolean("self") }.mapNotNull { it.text("name")?.ifBlank { null } ?: it.text("email")?.ifBlank { null } }
+        return Coming(key, title, from, until, others, event.optBoolean("allDay") || event.optBoolean("declined"))
+    }
+
+    private suspend fun briefOf(about: JSONObject): Brief? {
+        account.displayName?.let { about.put("names", JSONArray(listOf(it))) }
+        val from = read("$org/meeting-briefs", "POST", about).optJSONObject("brief") ?: return null
+        fun <T> all(name: String, read: (JSONObject) -> T) = from.optJSONArray(name)?.rows(read).orEmpty()
+        fun said(name: String) = all(name) { Brief.Said(it.getString("text"), it.getString("pageId"), it.optString("title"), it.getString("at")) }
+        return Brief(
+            all("people") { Brief.Invited(it.text("name"), it.getString("email"), it.text("pageId"), it.optJSONObject("company")?.text("name")) },
+            said("promised"), said("waiting"), said("questions"),
+            all("unfinished") { Brief.Draft(it.getString("pageId"), it.optString("title"), it.getString("why")) },
+            from.optJSONObject("lastTime")?.let { Brief.Last(it.getString("pageId"), it.optString("title"), it.getString("at"), it.getJSONArray("decisions").strings()) },
+            all("tasks") { Brief.Owed(it.getString("pageId"), it.optString("title"), it.text("due")) },
+            all("points") { Brief.Point(it.getString("text"), it.getString("pageId"), it.optString("title")) },
+            from.optBoolean("writing"),
+        )
+    }
+
+    override suspend fun ahead(): Ahead? {
+        val (from, until) = comingWindow(Instant.now(), ZoneId.systemDefault())
+        val next = nextMeeting(read("$org/integrations/calendar/events?from=$from&to=$until").getJSONArray("events").rows(::comingOf), Instant.now()) ?: return null
+        // The meeting stands without what was left open, when that does not come.
+        val brief = try {
+            briefOf(JSONObject().put("event", invites[next.key]))
+        } catch (error: Exception) {
+            said(error)
+            null
+        }
+        return Ahead(next, brief)
+    }
+
+    override suspend fun brief(of: MeetingRow): Brief? {
+        val invite = invites[of.id]
+        if (invite == null && !namedByHand(of.title)) return null
+        return briefOf(JSONObject().put("pageId", of.pageId).apply { if (invite != null) put("event", invite) else put("title", of.title) })
+    }
+
+    override suspend fun notepad(of: Coming): PageRow {
+        fun page(one: JSONObject) = PageRow(one.getString("pageId"), titled(one.text("title")), null, Instant.now())
+        val there = call("GET", "$org/meetings?calendarEvent=${URLEncoder.encode(of.key, "UTF-8")}").getJSONArray("meetings").rows { it }
+        there.firstOrNull { one -> one.optJSONObject("calendarEvent")?.let { "${it.optString("provider")}:${it.optString("eventId")}" } == of.key }?.let { return page(it) }
+        return page(call("POST", "$org/meetings", JSONObject().put("title", of.title).put("calendarEvent", invites[of.key])).getJSONObject("meeting"))
+    }
+
     override suspend fun meeting(id: String) = meetingOf(call("GET", "$org/meetings/$id").getJSONObject("meeting"))
     override suspend fun startMeeting() = meetingOf(call("POST", "$org/meetings", JSONObject()).getJSONObject("meeting"))
     override fun microphone(context: Context) = PhoneMicrophone(context)
@@ -491,6 +567,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
 
     private fun meetingOf(from: JSONObject) = MeetingRow(
         from.getString("id"), from.getString("pageId"), titled(from.text("title")), from.getString("state"), Instant.parse(from.text("startedAt") ?: from.getString("createdAt")), from.text("notesAt") != null,
+        from.getString("state") == "idle" && mayStillBe(from.optJSONObject("calendarEvent")?.text("endsAt")?.let(Instant::parse), Instant.parse(from.getString("createdAt")), Instant.now()),
     )
 
     private fun verdictOf(check: JSONObject) = check.optJSONObject("rule")?.let { Verdict(it.getString("ruleId"), it.getString("action"), it.text("message"), it.getString("version")) }

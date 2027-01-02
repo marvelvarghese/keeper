@@ -80,7 +80,9 @@ import java.util.Locale
 import keeper.frame.ROW_ACTIONS
 import keeper.frame.ago
 import keeper.frame.byDay
+import keeper.frame.comingWhen
 import keeper.frame.greeting
+import keeper.frame.othersWords
 import keeper.frame.rowAt
 import keeper.frame.rowStaysOpen
 import kotlin.math.roundToInt
@@ -141,6 +143,13 @@ private fun <T> LazyListScope.rowsOf(shelf: Shelf<T>, empty: String): List<T> {
 
 private fun LazyListScope.home(app: AppModel, today: LocalDate) {
     title(app.source.account.run { greeting(LocalTime.now().hour, displayName, email) }, today.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)))
+    app.ahead.rows?.firstOrNull()?.takeIf { it.shows }?.let { next ->
+        section("Next meeting")
+        item(key = "ahead") {
+            Line(null, R.drawable.ic_meetings, next.meeting.title, "${comingWhen(next.meeting.from, Instant.now(), ZoneId.systemDefault())} · ${othersWords(next.meeting.others)}", null, false) { app.open(next) }
+            BriefGroups(next.open, Modifier.padding(start = 60.dp, end = 24.dp)) { app.open(it) }
+        }
+    }
     val waiting = app.meetings.rows.orEmpty().filter { it.waits }
     if (waiting.isNotEmpty()) {
         section("Waiting for notes")
@@ -200,7 +209,7 @@ private fun MeetingLine(app: AppModel, row: MeetingRow) {
 private fun PageLine(row: PageRow, onClick: () -> Unit) = Line(row.icon, R.drawable.ic_page, row.title, row.under, row.updatedAt, false, onClick)
 
 @Composable
-fun Line(icon: String?, picture: Int, title: String, more: String?, at: Instant, marked: Boolean, onClick: () -> Unit) {
+fun Line(icon: String?, picture: Int, title: String, more: String?, at: Instant?, marked: Boolean, onClick: () -> Unit) {
     val colours = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().background(colours.background).clickable(onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 24.dp, vertical = 8.dp),
@@ -209,7 +218,7 @@ fun Line(icon: String?, picture: Int, title: String, more: String?, at: Instant,
         if (icon != null) Text(icon, Modifier.width(24.dp).clearAndSetSemantics {}, fontSize = 19.sp) else Icon(painterResource(picture), null, Modifier.size(22.dp), colours.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colours.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(more, ago(at, Instant.now(), ZoneId.systemDefault())).joinToString(" · "), fontSize = 14.sp, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(more, at?.let { ago(it, Instant.now(), ZoneId.systemDefault()) }).joinToString(" · "), fontSize = 14.sp, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (marked) Box(Modifier.size(9.dp).clip(CircleShape).background(Mark))
     }
