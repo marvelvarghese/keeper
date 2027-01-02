@@ -5,7 +5,7 @@
 
 import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
 import { SHARE_ERROR_CODES } from "@saas/contracts/knowledge";
-import type { ShareField, ValueChoice } from "@saas/contracts/knowledge";
+import type { MeetingBriefResponse, ShareField, ValueChoice } from "@saas/contracts/knowledge";
 import { KNOWLEDGE_COLUMNS, KNOWLEDGE_ROLES, type KnowledgeResponse, type MeetingPeopleResponse, type KnowledgeRole, type PublicKnowledgeRole } from "@saas/contracts/knowledge";
 import { TURNED_OFF_CODE } from "./workspace-settings";
 
@@ -73,6 +73,18 @@ export function inviteSignature(event: Pick<MeetingCalendarEvent, "title" | "sta
 export function hasOthers(event: Pick<MeetingCalendarEvent, "attendees" | "ownAddress">, selfEmail: string | null | undefined): boolean {
   const own = [selfEmail, event.ownAddress].filter(Boolean).map((e) => e!.toLowerCase());
   return event.attendees.some((a) => a.email && !own.includes(a.email.toLowerCase()));
+}
+
+/** KE-9: whether a brief has something left open in it, beyond who is coming and when they last met. */
+export function hasOpen(brief: MeetingBriefResponse["brief"] | undefined): boolean {
+  if (!brief) return false;
+  // An answer from before KE-9, in the minutes of a deploy, has none of the lists.
+  return [brief.promised, brief.waiting, brief.questions, brief.unfinished, brief.tasks, brief.points].some((list) => (list ?? []).length > 0);
+}
+
+/** KE-9: whether a meeting made by hand has a title to know it by. */
+export function namedByHand(title: string): boolean {
+  return title.trim() !== "" && !/^(untitled|new)?\s*(meeting|note|page)?$/i.test(title.trim());
 }
 
 // ── Sharing and merging (KE-7) ───────────────────────────────

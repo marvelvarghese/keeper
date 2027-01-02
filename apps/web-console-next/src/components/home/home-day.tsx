@@ -6,13 +6,14 @@ import { ChevronRight } from "lucide-react";
 import type { CalendarEvent } from "@saas/contracts/calendar";
 import type { DayBriefPart, DayResponse } from "@saas/contracts/meetings";
 import { useFrame } from "@/components/app/frame-context";
-import { hasActiveCalendar, useCalendarAccounts, useDayEvents, useTakeNotes } from "@/components/meetings/use-calendar";
+import { hasActiveCalendar, useCalendarAccounts, useComingMeeting, useDayEvents, useTakeNotes } from "@/components/meetings/use-calendar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MeetingBrief, useMeetingBrief } from "@/components/meetings/meeting-brief";
 import { meetingCalendarEvent, problemMessage } from "@/lib/calendar";
 import { cn } from "@/lib/cn";
-import { changesLabel, clockOf, newSentences, othersLine, statusLine } from "@/lib/day";
+import { changesLabel, clockOf, comingDay, newSentences, othersLine, statusLine } from "@/lib/day";
+import { hasOpen } from "@/lib/knowledge";
 import { pagePath } from "@/lib/routes";
 import { HOME_HEADING } from "./home-view";
 import { useDay } from "./use-day";
@@ -67,6 +68,10 @@ export function HomeDay({ now }: { now: Date }) {
   // KE-6: with someone from outside, the brief under the next meeting says what happened last time.
   const invite = nextEvent && !briefOff ? meetingCalendarEvent(nextEvent) : null;
   const before = useMeetingBrief(invite);
+  // KE-9: with none left today, the next one in the days after, when something was left open for it.
+  const coming = useComingMeeting(orgId, now, active && !briefOff && data !== undefined && !data.next);
+  const comingInvite = React.useMemo(() => (coming ? meetingCalendarEvent(coming) : null), [coming]);
+  const comingBrief = useMeetingBrief(comingInvite);
   if (day.isError) return null;
 
   if (briefOff && !data?.next) return null;
@@ -180,7 +185,23 @@ export function HomeDay({ now }: { now: Date }) {
           ) : null}
         </div>
       ) : null}
-      {invite ? <MeetingBrief key={nextEvent!.key} event={invite} className="mt-3.5" /> : null}
+      {invite ? <MeetingBrief key={nextEvent!.key} about={invite} className="mt-3.5" /> : null}
+
+      {coming && comingInvite && hasOpen(comingBrief.data?.brief) ? (
+        <>
+          <NextCard at={clockOf(coming.startsAt)} title={coming.title} sub={[comingDay(coming.startsAt, now), othersLine(coming)].filter(Boolean).join(", ")} onOpen={() => void takeNotes(coming)} />
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t pt-4 max-md:hidden">
+            <span className="text-[17px] font-bold tabular-nums">
+              {comingDay(coming.startsAt, now)}, {clockOf(coming.startsAt)}
+            </span>
+            <span className="min-w-0 flex-1 basis-56 truncate text-[17px] font-semibold">{coming.title}</span>
+            <Button className="h-11 rounded-full px-5 text-[15px] font-bold" onClick={() => void takeNotes(coming)}>
+              Open the notepad
+            </Button>
+          </div>
+          <MeetingBrief key={coming.key} about={comingInvite} className="mt-3.5" />
+        </>
+      ) : null}
     </section>
   );
 }

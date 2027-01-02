@@ -3,16 +3,21 @@
 // KE-6: before a meeting, what the member's own notes say: who is coming, the
 // last time, the tasks still open with them, and up to three points, each with
 // the page it is from. Nothing is shown for what is not known.
+//
+// KE-9: first what was left open: what the member said they would do, what the
+// others did, questions, and a page that is not finished. Between colleagues it
+// comes by itself when there is any of it. A meeting made by hand has no
+// invite and is known by its title.
 
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import type { MeetingCalendarEvent } from "@saas/contracts/calendar";
-import type { MeetingBriefResponse } from "@saas/contracts/knowledge";
+import type { BriefLine, MeetingBriefResponse } from "@saas/contracts/knowledge";
 import { useFrame } from "@/components/app/frame-context";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { hasOthers, inviteSignature, linkedDay } from "@/lib/knowledge";
+import { hasOthers, inviteSignature, linkedDay, namedByHand } from "@/lib/knowledge";
 import { dueLabel } from "@/lib/my-tasks";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
@@ -22,28 +27,53 @@ import { useSession } from "@/lib/session";
 const LOOKS_MAX = 10;
 const LINK = "underline decoration-input underline-offset-[3px] hover:decoration-foreground";
 
-export function useMeetingBrief(event: MeetingCalendarEvent | null, pageId?: string, ask = false) {
+/** What the brief is asked about: an invite, or the title of a meeting made by hand. */
+export type BriefAbout = MeetingCalendarEvent | { title: string };
+const isInvite = (about: BriefAbout): about is MeetingCalendarEvent => "eventId" in about;
+
+const SETTLE_MS = 800;
+
+/** The value, once it has not changed for a moment; the first one at once. */
+function useSettled(value: string): string {
+  const [settled, setSettled] = React.useState(value);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
+export function useMeetingBrief(about: BriefAbout | null, pageId?: string, ask = false) {
   const { workspace, user } = useFrame();
   const { client } = useSession();
+  const invite = about && isInvite(about) ? about : null;
+  // A title being typed is asked about once it stands.
+  const title = useSettled(about && !invite ? about.title.trim() : "");
   return useQuery<MeetingBriefResponse>({
-    queryKey: qk.meetingBrief(workspace.id, event ? `${event.provider}:${event.eventId}` : "", event ? inviteSignature(event) : "", ask),
-    queryFn: () => client.meetings.brief(workspace.id, { event: event!, ...(pageId ? { pageId } : {}), ...(ask ? { ask } : {}) }),
-    enabled: event !== null && hasOthers(event, user?.email),
+    queryKey: qk.meetingBrief(workspace.id, invite ? `${invite.provider}:${invite.eventId}` : (pageId ?? ""), invite ? inviteSignature(invite) : title, ask),
+    queryFn: () =>
+      client.meetings.brief(workspace.id, {
+        ...(invite ? { event: invite } : { title }),
+        ...(user?.displayName ? { names: [user.displayName] } : {}),
+        ...(pageId ? { pageId } : {}),
+        ...(ask ? { ask } : {}),
+      }),
+    enabled: invite ? hasOthers(invite, user?.email) : namedByHand(title),
     staleTime: 60_000,
     retry: 1,
     refetchInterval: (query) => (query.state.data?.brief?.writing && query.state.dataUpdateCount < LOOKS_MAX ? 3_000 : false),
   });
 }
 
-export function MeetingBrief({ event, pageId, className }: { event: MeetingCalendarEvent; pageId?: string; className?: string }) {
+export function MeetingBrief({ about, pageId, className }: { about: BriefAbout; pageId?: string; className?: string }) {
   const { workspace } = useFrame();
   const [ask, setAsk] = React.useState(false);
-  const q = useMeetingBrief(event, pageId, ask);
+  const q = useMeetingBrief(about, pageId, ask);
   if (!q.data) return null;
   const { brief } = q.data;
-  // Between colleagues only when asked, and on the meeting's own page.
+  // Between colleagues with nothing open, only when asked, and on the meeting's own page.
   if (!brief) {
-    return pageId ? (
+    return pageId && isInvite(about) ? (
       <div className={className}>
         <Button size="sm" variant="secondary" loading={q.isFetching} onClick={() => setAsk(true)}>
           Remind me of last time
@@ -53,8 +83,30 @@ export function MeetingBrief({ event, pageId, className }: { event: MeetingCalen
   }
   const now = new Date();
   const to = (id: string) => pagePath(workspace.slug, id);
-  const { people, lastTime, tasks, points } = brief;
-  if (people.length === 0 && !lastTime) return null;
+  // An answer from before KE-9, in the minutes of a deploy, has none of the first four.
+  const { people, promised = [], waiting = [], questions = [], unfinished = [], lastTime, tasks, points } = brief;
+  if (people.length === 0 && !lastTime && unfinished.length === 0) return null;
+  const open = (label: string, lines: readonly BriefLine[]) =>
+    lines.length > 0 ? (
+      <Line label={label}>
+        <ul className="space-y-0.5">
+          {lines.map((l) => (
+            <li key={`${l.pageId} ${l.text}`} className="[overflow-wrap:anywhere]">
+              <Link href={to(l.pageId)} className={LINK}>
+                {l.text}
+              </Link>
+              {/* Older than last time: when it was said. */}
+              {l.pageId !== lastTime?.pageId ? (
+                <time dateTime={l.at} className="text-muted-foreground">
+                  {" "}
+                  {linkedDay(l.at, now)}
+                </time>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </Line>
+    ) : null;
   return (
     <section aria-label="Before the meeting" className={cn("text-[15px]", className)}>
       <dl className="space-y-2.5">
@@ -87,6 +139,23 @@ export function MeetingBrief({ event, pageId, className }: { event: MeetingCalen
             </ul>
           </Line>
         ) : null}
+        {open("Yours to do", promised)}
+        {open("Theirs to do", waiting)}
+        {open("Left open", questions)}
+        {unfinished.length > 0 ? (
+          <Line label="Unfinished">
+            <ul className="space-y-0.5">
+              {unfinished.map((p) => (
+                <li key={p.pageId} className="[overflow-wrap:anywhere]">
+                  <Link href={to(p.pageId)} className={LINK}>
+                    {p.title || "Untitled"}
+                  </Link>{" "}
+                  <span className="text-muted-foreground">{p.why}</span>
+                </li>
+              ))}
+            </ul>
+          </Line>
+        ) : null}
         {lastTime ? (
           <Line label="Last time">
             <Link href={to(lastTime.pageId)} className={LINK}>
@@ -105,7 +174,7 @@ export function MeetingBrief({ event, pageId, className }: { event: MeetingCalen
           </Line>
         ) : null}
         {tasks.length > 0 ? (
-          <Line label="Still open">
+          <Line label="Tasks">
             <ul className="space-y-0.5">
               {tasks.map((t) => (
                 <li key={t.pageId}>

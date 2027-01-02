@@ -22,6 +22,7 @@
 
 import {
   ABOUT_ME_MAX,
+  BRIEF_EARLIER_MAX,
   KNOWLEDGE_COLUMNS,
   KNOWLEDGE_ERROR_CODES,
   KNOWLEDGE_ROLES,
@@ -63,6 +64,7 @@ import { errorResponse, successResponse, validationError } from "../http.js";
 import { newOptionId, pagePublicId, parsePagePublicId, parsePropertyPublicId, parseTeamspacePublicId, propertyPublicId, teamspacePublicId } from "../ids.js";
 import { briefSources } from "../knowledge/brief.js";
 import { fillMeeting } from "../knowledge/fill.js";
+import { remember } from "../knowledge/remember.js";
 import { fillTasks } from "../knowledge/tasks.js";
 import { MOVE_MAX, todos } from "../knowledge/todos.js";
 import { ABOUT, asMatchable, HOME, isShared, liveDatabases, presentKnowledge, readKnowledge, type Knowledge, type RoleNow } from "../knowledge/roles.js";
@@ -601,11 +603,13 @@ export async function handleTodos(ctx: RouteContext): Promise<Response> {
 const BRIEF_PAGES_MAX = 3;
 
 function readBrief(body: Record<string, unknown>): BriefSourcesRequest | null {
-  const { attendees, ownAddress, before, exceptPageId, ask, pages } = body;
+  const { attendees, ownAddress, before, exceptPageId, ask, pages, earlier, topics } = body;
   if (!Array.isArray(attendees) || attendees.length > MEETING_CALENDAR_ATTENDEES_MAX) return null;
   if (typeof before !== "string" || Number.isNaN(Date.parse(before))) return null;
   if (pages !== undefined && !(Array.isArray(pages) && pages.length <= BRIEF_PAGES_MAX && pages.every((p) => typeof p === "string"))) return null;
   const text = (v: unknown) => (typeof v === "string" ? v : null);
+  const isEarlier = (e: { pageId?: unknown; at?: unknown } | null) => typeof e?.pageId === "string" && typeof e.at === "string" && !Number.isNaN(Date.parse(e.at));
+  if (earlier !== undefined && !(Array.isArray(earlier) && earlier.length <= BRIEF_EARLIER_MAX && earlier.every(isEarlier))) return null;
   return {
     attendees: attendees.map((a: { name?: unknown; email?: unknown } | null) => ({ name: text(a?.name), email: text(a?.email) })),
     before: new Date(before).toISOString(),
@@ -613,6 +617,8 @@ function readBrief(body: Record<string, unknown>): BriefSourcesRequest | null {
     ...(typeof exceptPageId === "string" ? { exceptPageId } : {}),
     ...(ask === true ? { ask } : {}),
     ...(pages ? { pages: pages as string[] } : {}),
+    ...(earlier ? { earlier: (earlier as Array<{ pageId: string; at: string }>).map((e) => ({ pageId: e.pageId, at: new Date(e.at).toISOString() })) } : {}),
+    ...(Array.isArray(topics) ? { topics: topics.filter((t): t is string => typeof t === "string" && t.length <= 320) } : {}),
   };
 }
 
@@ -623,7 +629,10 @@ export async function handleBriefSources(ctx: RouteContext): Promise<Response> {
   if (body instanceof Response) return body;
   const brief = readBrief(body);
   if (!brief) return validationError(requestId, { body: ["Is not an invite"] });
-  return asMember(ctx, async ({ bindings, repo, executor }) => successResponse(await briefSources(ctx, bindings, repo, executor, brief), requestId));
+  return asMember(ctx, async ({ bindings, repo, executor }) => {
+    const known = await briefSources(ctx, bindings, repo, executor, brief);
+    return successResponse(brief.earlier ? await remember(ctx, bindings, repo, executor, brief, known) : known, requestId);
+  });
 }
 
 // ── About me (KE-8) ──────────────────────────────────────────

@@ -1,5 +1,5 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
-import { addTasksLabel, draftProblem, fillingLine, hasOthers, inviteSignature, linkedDay, mergeProblem, offersKnowledge, offersPast, pastQuestion, roleLine, startingFields, startLabel, thereLine, unchosen } from "@web-console-next/lib/knowledge";
+import { addTasksLabel, draftProblem, fillingLine, hasOthers, inviteSignature, linkedDay, mergeProblem, offersKnowledge, offersPast, pastQuestion, roleLine, startingFields, startLabel, thereLine, unchosen, hasOpen, namedByHand } from "@web-console-next/lib/knowledge";
 
 const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, waiting: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
@@ -74,6 +74,20 @@ describe("the brief before a meeting (KE-6)", () => {
     expect(hasOthers(event, "B@x.example")).toBe(true);
     expect(hasOthers({ ...event, ownAddress: "a@x.example" }, "b@x.example")).toBe(false);
     expect(hasOthers({ attendees: [{ name: "Room", email: null }] }, null)).toBe(false);
+  });
+});
+
+describe("what comes back before a meeting (KE-9)", () => {
+  const brief = { people: [], promised: [], waiting: [], questions: [], unfinished: [], lastTime: { pageId: "pg_1", title: "", at: "", decisions: ["x"] }, tasks: [], points: [], writing: false };
+  it("is worth showing early only when something was left open", () => {
+    expect([hasOpen(undefined), hasOpen(null), hasOpen(brief)]).toEqual([false, false, false]);
+    expect(hasOpen({ ...brief, unfinished: [{ pageId: "pg_2", title: "Plan", why: "" }] })).toBe(true);
+    // An answer from a server that does not know the lists yet.
+    expect(hasOpen({ people: [], lastTime: null, tasks: [], points: [], writing: false } as never)).toBe(false);
+  });
+  it("needs a title that says something", () => {
+    expect(["Vijay", "Weekly sync"].map(namedByHand)).toEqual([true, true]);
+    expect(["", "  ", "Meeting", "new meeting", "Untitled", "Untitled page"].map(namedByHand)).toEqual([false, false, false, false, false, false]);
   });
 });
 

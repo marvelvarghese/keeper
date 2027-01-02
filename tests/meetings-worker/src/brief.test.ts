@@ -5,7 +5,7 @@ import type { BriefSourcesRequest, BriefSourcesResponse } from "@saas/contracts/
 import { pointsPrompt, readPoints, type BriefSource } from "@meetings-worker/brief/compose";
 import { BRIEF_KEEP_MS, BRIEF_WRITES_PER_DAY } from "@meetings-worker/handlers/brief";
 import { sweep } from "@meetings-worker/sweeper";
-import { OUTSIDER, OWNER, VIEWER, createWorld, type World } from "./harness.js";
+import { OUTSIDER, OWNER, VIEWER, createWorld, uuidOf, type World } from "./harness.js";
 
 const source = (over: Partial<BriefSource> = {}): BriefSource => ({ pageId: "pg_1", title: "Kickoff", date: "2026-12-01", notes: "Grace wants 40 seats. She asked for the price in euros.", ...over });
 
@@ -34,6 +34,7 @@ const EVENT = {
   attendees: [{ name: "Grace", email: "grace@acme.example" }],
   ownAddress: "me@home.example",
 };
+const NOTHING_OPEN = { promised: [], waiting: [], questions: [], unfinished: [] };
 let world: World;
 let asked: BriefSourcesRequest[];
 let found: BriefSourcesResponse;
@@ -51,7 +52,13 @@ beforeEach(async () => {
       if (!String(input).endsWith("/knowledge/brief")) return pages.fetch(input, init);
       const body = JSON.parse(String(init?.body)) as BriefSourcesRequest;
       asked.push(body);
-      return status === 200 ? Response.json({ data: { ...found, pages: found.pages.filter((p) => body.pages?.includes(p.pageId)) } }) : Response.json({ error: { code: "x" } }, { status });
+      if (status !== 200) return Response.json({ error: { code: "x" } }, { status });
+      // KE-9: pages-worker adds the member's own meetings it was told of, and what is in the latest three.
+      const title = (id: string) => (world.database.db.prepare("SELECT title FROM kp_pages WHERE id = ?").get(uuidOf(id)) as { title: string }).title;
+      const own = (body.earlier ?? []).filter((e) => !world.pages.unreadable.has(e.pageId) && !found.meetings.some((m) => m.pageId === e.pageId)).map((e) => ({ ...e, title: title(e.pageId) }));
+      const meetings = [...found.meetings, ...own].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
+      const answer: BriefSourcesResponse = { ...found, meetings, notes: meetings.slice(0, 3).map((m) => ({ ...m, blocks: world.pages.blocks.get(m.pageId) ?? [] })), pages: found.pages.filter((p) => body.pages?.includes(p.pageId)) };
+      return Response.json({ data: answer });
     },
   } as unknown as Fetcher;
   page = (await world.call("POST", "/meetings", { body: { title: "Kickoff" } })).body.data.meeting.pageId;
@@ -88,8 +95,8 @@ const read = async (...args: Parameters<typeof brief>) => {
 
 test("who, last time with its decisions, and tasks at once; points when they are written, each with its page", async () => {
   const first = await read({ pageId: "pg_self" });
-  expect(first).toEqual({ people: found.people, lastTime: { ...found.meetings[0], decisions: ["Start in March"] }, tasks: found.tasks, points: [], writing: true });
-  expect(asked[0]).toEqual({ attendees: EVENT.attendees, ownAddress: EVENT.ownAddress, before: EVENT.startsAt, exceptPageId: "pg_self" });
+  expect(first).toEqual({ ...NOTHING_OPEN, people: found.people, lastTime: { ...found.meetings[0], decisions: ["Start in March"] }, tasks: found.tasks, points: [], writing: true });
+  expect(asked[0]).toEqual({ attendees: EVENT.attendees, ownAddress: EVENT.ownAddress, before: EVENT.startsAt, exceptPageId: "pg_self", ask: true, earlier: [], topics: ["Grace"] });
   await world.settle();
   expect(await read()).toMatchObject({ writing: false, points: [{ text: "Grace asked for the price in euros", pageId: page, title: "Kickoff, renamed" }] });
   // A page the member can no longer open takes its point along.
@@ -125,7 +132,7 @@ test("no points: the rest stands, and a failure is not tried again at once", asy
 
 test("with no history the brief is who is coming, and the model is not asked", async () => {
   found = { ...found, meetings: [], tasks: [], pages: [] };
-  expect(await read()).toEqual({ people: found.people, lastTime: null, tasks: [], points: [], writing: false });
+  expect(await read()).toEqual({ ...NOTHING_OPEN, people: found.people, lastTime: null, tasks: [], points: [], writing: false });
   await world.settle();
   expect(world.notes.inputs).toHaveLength(0);
 });
@@ -172,7 +179,7 @@ test("KW-4: with AI notes off no model is asked and none of its points are shown
   await world.settle();
   expect((await read()).points).toHaveLength(1);
   await set(false);
-  expect(await read()).toEqual({ people: found.people, lastTime: { ...found.meetings[0], decisions: ["Start in March"] }, tasks: found.tasks, points: [], writing: false });
+  expect(await read()).toEqual({ ...NOTHING_OPEN, people: found.people, lastTime: { ...found.meetings[0], decisions: ["Start in March"] }, tasks: found.tasks, points: [], writing: false });
   expect(await read({}, { eventId: "evt_2" })).toMatchObject({ points: [], writing: false });
   await world.settle();
   expect(world.notes.inputs).toHaveLength(1);

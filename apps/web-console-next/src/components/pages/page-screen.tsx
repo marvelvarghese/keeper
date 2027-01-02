@@ -495,7 +495,9 @@ function LoadedPage({
                 onTranscript={(open) => (open ? showTranscript(false) : closeTranscript())}
               />
             ) : null}
-            {meeting?.calendarEvent && meeting.state === "idle" && !guest && !preview ? <MeetingBrief event={meeting.calendarEvent} pageId={page.id} className="mb-6 border-b border-border pb-5" /> : null}
+            {meeting?.state === "idle" && !guest && !preview ? (
+              <MeetingBrief about={meeting.calendarEvent ?? { title: page.title }} pageId={page.id} className="mb-6 border-b border-border pb-5" />
+            ) : null}
             {!preview ? <SeriesFiling series={series} /> : null}
             {notesView.css ? <style>{notesView.css}</style> : null}
             {preview ? (

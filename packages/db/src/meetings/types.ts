@@ -514,6 +514,8 @@ export interface MeetingsRepository extends TranscriptRepository, FinalPassRepos
   // KE-5: one that was moved to the member's Tasks database is there, and no longer among these.
   /** The member's to-dos open and due by `day`, and those they finished on it, oldest due first. */
   listTodos(orgId: Uuid, userId: string, day: string, doneSince: Date): Promise<MeetingsResult<Todo[]>>;
+  /** KE-9: the member's to-dos that came from these pages, done or not. */
+  listTodosFrom(orgId: Uuid, userId: string, pageIds: readonly string[]): Promise<MeetingsResult<Todo[]>>;
   /**
    * Add to-dos for the member. One from a meeting whose text the member
    * already has from that meeting is left out; the answer is what was added.

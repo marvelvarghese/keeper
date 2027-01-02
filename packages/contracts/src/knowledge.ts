@@ -280,12 +280,25 @@ export function missingRequired(role: KnowledgeRole, columns: Readonly<Record<st
 
 /** `POST …/meeting-briefs`: what the member's own notes say of the people they are about to meet. */
 export interface MeetingBriefRequest {
-  /** The invite, as a meeting keeps it. */
-  event: MeetingCalendarEvent;
+  /** The invite, as a meeting keeps it. Without one, `title` says what the meeting is about. */
+  event?: MeetingCalendarEvent;
+  /** KE-9: the title of a meeting made by hand, when there is no invite. */
+  title?: string;
+  /** KE-9: what the member is called, so their own action items are told from others'. */
+  names?: string[];
   /** The meeting's page when there is one, so it is not its own last time. */
   pageId?: string;
-  /** Also when nobody from outside is invited. */
+  /** Also when nobody from outside is invited and nothing was left open. */
   ask?: boolean;
+}
+
+/** KE-9: a line of the notes of an earlier meeting, and the page it is on. */
+export interface BriefLine {
+  text: string;
+  pageId: string;
+  title: string;
+  /** When that meeting was. */
+  at: string;
 }
 
 export interface BriefPerson {
@@ -305,9 +318,17 @@ export interface BriefTask {
 }
 
 export interface MeetingBriefResponse {
-  /** Null: nobody from outside is invited, and it was not asked for. */
+  /** Null: nobody from outside is invited, nothing was left open last time, and it was not asked for. */
   brief: {
     people: BriefPerson[];
+    /** KE-9: what the member said they would do and has not; at most three, like the next two. */
+    promised: BriefLine[];
+    /** What the others said they would do. */
+    waiting: BriefLine[];
+    /** Questions without an answer, and what was put off to next time. */
+    questions: BriefLine[];
+    /** Pages about it that are not finished, and why they look it; at most two. */
+    unfinished: Array<{ pageId: string; title: string; why: string }>;
     lastTime: { pageId: string; title: string; at: string; decisions: string[] } | null;
     tasks: BriefTask[];
     /** At most three, each from the page it names. */
@@ -327,6 +348,10 @@ export interface BriefSourcesRequest {
   ask?: boolean;
   /** Pages to name, those the member can still open. */
   pages?: string[];
+  /** KE-9: the member's own meetings about the same, newest first. With it the answer has `notes`, `todos` and `near`. */
+  earlier?: Array<{ pageId: string; at: string }>;
+  /** KE-9: names, of who is coming, to find the member's pages by. */
+  topics?: string[];
 }
 
 export interface BriefSourcesResponse {
@@ -336,7 +361,16 @@ export interface BriefSourcesResponse {
   meetings: Array<{ pageId: string; title: string; at: string }>;
   tasks: BriefTask[];
   pages: Array<{ pageId: string; title: string }>;
+  /** KE-9: what the latest of `meetings` have in their pages. */
+  notes?: Array<{ pageId: string; title: string; at: string; blocks: unknown[] }>;
+  /** KE-9: the member's own tasks that came from those pages. */
+  todos?: Array<{ pageId: string; text: string; done: boolean }>;
+  /** KE-9: pages those link to, and the member's that name who is coming. */
+  near?: Array<{ pageId: string; title: string; blocks: unknown[] }>;
 }
+
+/** KE-9: the most meetings `earlier` may name. */
+export const BRIEF_EARLIER_MAX = 8;
 
 // ── Sharing with a teamspace, and merging (KE-7) ─────────────
 

@@ -1,4 +1,4 @@
-import { changesLabel, dayEventsBody, eventsSignature, newSentences, othersLine, statusLine } from "@web-console-next/lib/day";
+import { changesLabel, comingDay, comingMeeting, comingWindow, dayEventsBody, eventsSignature, newSentences, othersLine, statusLine } from "@web-console-next/lib/day";
 
 const ev = (key: string, extra: Record<string, unknown> = {}) => ({
   key,
@@ -42,5 +42,27 @@ describe("KG-28: the day on Home", () => {
     expect(othersLine({ attendees: [{ name: null, email: "tomas@example.com" }] })).toBe("tomas");
     expect(othersLine(at())).toBeNull();
     expect(othersLine(undefined)).toBeNull();
+  });
+});
+
+describe("KE-9: the next meeting after today", () => {
+  const now = new Date(2027, 0, 8, 17, 30); // a Friday
+  const event = (title: string, at: Date, over: object = {}) => ({ title, startsAt: at.toISOString(), allDay: false, declined: false, attendees: [{ self: true, name: "Me", email: "me@x.example" }, { self: false, name: "Vijay", email: "v@x.example" }], ...over }) as never;
+  it("looks from tomorrow to after the weekend", () => {
+    const { from, to } = comingWindow(now);
+    expect([from.getDate(), from.getHours(), to.getDate(), to.getHours()]).toEqual([9, 0, 12, 0]);
+  });
+  it("takes the first with someone else in it that was not declined", () => {
+    const monday = new Date(2027, 0, 11, 10);
+    const got = comingMeeting([
+      event("Later", new Date(2027, 0, 11, 15)),
+      event("Vijay", monday),
+      event("Declined", new Date(2027, 0, 9, 9), { declined: true }),
+      event("Holiday", new Date(2027, 0, 9), { allDay: true }),
+      event("Alone", new Date(2027, 0, 9, 9), { attendees: [] }),
+    ]) as { title: string } | null;
+    expect(got?.title).toBe("Vijay");
+    expect(comingMeeting([])).toBeNull();
+    expect([comingDay(monday.toISOString(), now), comingDay(new Date(2027, 0, 9, 0, 5).toISOString(), now), comingDay(now.toISOString(), now)]).toEqual(["Monday", "Tomorrow", "Today"]);
   });
 });
