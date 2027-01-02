@@ -16,7 +16,7 @@ spec:
     - name: "KL2 — the menu and Home"
       exitCriteria:
         - "Home, Meetings and Ask are one row at the top of the menu, and Settings and New page are at its foot"
-      tasks: [KL-3]
+      tasks: [KL-3, KL-7]
     - name: "KL3 — finding and meetings"
       exitCriteria:
         - "search shows the chosen page beside its results, at the words that match"

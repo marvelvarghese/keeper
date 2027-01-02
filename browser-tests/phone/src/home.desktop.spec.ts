@@ -44,6 +44,36 @@ test("the box on Home says where a note goes, and asks with the same words", asy
   await expect(main.getByRole("textbox", { name: "Your note" })).toHaveValue("");
 });
 
+test("Record now makes a meeting and goes on to record it (KG-34)", async ({ page }) => {
+  await withFakeApi(page);
+  await page.goto(`/w/${SLUG}/home`);
+  const main = page.locator("main");
+  // Out of the way once there are words.
+  await main.getByRole("textbox", { name: "Your note" }).fill("Something");
+  await expect(main.getByRole("button", { name: "Record now" })).toHaveCount(0);
+  await main.getByRole("textbox", { name: "Your note" }).fill("");
+  await main.getByRole("button", { name: "Record now" }).click();
+  await expect(page).toHaveURL(/\/p\/pg_[0-9a-f]{32}$/);
+  // The first time, what to know before the microphone opens; some browsers have none to open.
+  await expect(page.getByRole("dialog", { name: "Before you record" }).or(page.getByText("This browser can't record audio."))).toBeVisible();
+});
+
+test("the favorites are first on Home, under the box (KL-7)", async ({ page }) => {
+  await withFakeApi(page);
+  await page.goto(`/w/${SLUG}/home`);
+  const favorites = page.locator("main").getByRole("region", { name: "Favorites" });
+  const first = favorites.getByRole("link", { name: LONG.title });
+  await expect(first).toBeVisible();
+  const box = (await page.locator("main").getByRole("textbox", { name: "Your note" }).boundingBox())!;
+  const today = (await page.locator("main").getByRole("heading", { name: "Today", exact: true }).boundingBox())!;
+  const own = (await first.boundingBox())!;
+  expect(own.y).toBeGreaterThan(box.y + box.height);
+  expect(own.y + own.height).toBeLessThan(today.y);
+  await page.screenshot({ path: "pictures/desktop-home-favorites.png" });
+  await first.click();
+  await expect(page).toHaveURL(new RegExp(`/p/${LONG.id}$`));
+});
+
 test("recent pages are sheets with their first words", async ({ page }) => {
   const { seen } = await withFakeApi(page);
   await page.goto(`/w/${SLUG}/home`);

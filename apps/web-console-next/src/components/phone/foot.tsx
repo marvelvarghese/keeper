@@ -44,13 +44,13 @@ export function Foot({ away, pushed, onPlace }: { away: boolean; pushed: boolean
         {kind === "home" ? (
           <>
             <Box label="Write anything" onClick={openCapture} />
-            <Round label="New meeting" onClick={() => void createMeeting()}>
+            <Round label="Record now" onClick={() => void createMeeting({ record: true })}>
               <Mic className="h-[22px] w-[22px]" aria-hidden />
             </Round>
           </>
         ) : null}
         {kind === "meetings" ? (
-          <Wide label="Record now" onClick={() => void createMeeting()}>
+          <Wide label="Record now" onClick={() => void createMeeting({ record: true })}>
             <Mic className="h-[21px] w-[21px] text-[#ff8a8f] dark:text-[#cd2b31]" aria-hidden />
           </Wide>
         ) : null}

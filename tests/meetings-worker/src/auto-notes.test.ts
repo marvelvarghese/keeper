@@ -95,6 +95,19 @@ const runs = async (meeting: PublicMeeting) =>
 const headings = (meeting: PublicMeeting) => (world.pages.blocks.get(meeting.pageId) ?? []).filter((b) => b.type === "heading").length;
 
 describe("when a recording ends", () => {
+  it("tells whoever recorded that the notes are there, once, and not for notes they asked for (KG-34)", async () => {
+    const items = () => world.database.db.prepare("SELECT user_id, kind, page_id, block_id, read_at FROM kp_inbox_items").all();
+    const meeting = await create();
+    await record(meeting, 90);
+    await stop(meeting);
+    await settle();
+    const told = { user_id: ownerId, kind: "notes", page_id: uuidOf(meeting.pageId), block_id: "", read_at: null };
+    expect(items()).toEqual([told]);
+    // Asked for by hand, by someone looking at the page.
+    expect((await world.call("POST", `/meetings/${meeting.id}/enhance`, { body: { confirm: true } })).status).toBe(200);
+    expect(items()).toEqual([told]);
+  });
+
   it("the notes are written once, as the member who recorded, below their own", async () => {
     const meeting = await create();
     world.pages.blocks.set(meeting.pageId, [{ id: "mine", type: "paragraph", props: {}, content: [{ type: "text", text: "My note", styles: {} }] }]);

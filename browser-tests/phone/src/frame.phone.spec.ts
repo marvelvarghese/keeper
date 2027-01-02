@@ -51,13 +51,28 @@ test.afterAll(() => {
   if (unknown.size) process.stdout.write(`answered 404:\n${[...unknown].sort().join("\n")}\n`);
 });
 
+test("the favorites are a line under the greeting, pushed sideways (KL-7)", async ({ page }) => {
+  await withFakeApi(page);
+  await open(page, HOME);
+  const favorites = page.locator("main").getByRole("region", { name: "Favorites" });
+  const first = favorites.getByRole("link", { name: LONG.title });
+  await expect(first).toBeVisible();
+  const own = (await first.boundingBox())!;
+  const greeting = (await page.getByRole("heading", { name: /Ada$/ }).boundingBox())!;
+  expect(own.y).toBeGreaterThan(greeting.y + greeting.height - 1);
+  expect(own.height).toBeGreaterThanOrEqual(44);
+  // The line may be wider than the screen; the page never is.
+  expect(await page.locator("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await picture(page, "home-favorites");
+});
+
 test("Home has the foot and no tab bar", async ({ page }) => {
   await withFakeApi(page);
   await open(page, HOME);
   await expect(page.getByRole("heading", { name: /Ada$/ })).toBeVisible();
   await expect(opener(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Write anything" })).toHaveCount(1);
-  await expect(page.locator(".app-foot").getByRole("button", { name: "New meeting" })).toBeVisible();
+  await expect(page.locator(".app-foot").getByRole("button", { name: "Record now" })).toBeVisible();
   await expect(page.locator(".app-tabbar")).toHaveCount(0);
   await expect(page.getByText("Send Tomás the export")).toBeVisible();
   await picture(page, "home");

@@ -1,0 +1,17 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KL-7
+spec:
+  goal: "The member's favorites are first on Home, in a browser at any size."
+  affects:
+    - "default/keeper/web-console-next"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-desktop/**"
+    - "tasks/KL-7.TaskContract.yaml"
+  doneWhen:
+    - "Home shows up to twelve favorites under the greeting and the box, and a press opens the page"
+    - "on a phone they are one line that is pushed sideways, and the page is no wider than the screen"
+    - "without favorites nothing is there"
+  gates: []
