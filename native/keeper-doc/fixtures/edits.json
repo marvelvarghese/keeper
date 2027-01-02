@@ -185,7 +185,7 @@
         "remove": 4,
         "text": "Right"
       },
-      "update": "AQELAMQHxgQHxwQFUmlnaHQBBwHDBAQ="
+      "update": "AQELAMQHywQHzAQFUmlnaHQBBwHIBAQ="
     },
     {
       "block": "code",
@@ -384,6 +384,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -588,6 +593,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -634,7 +644,7 @@
         "styled",
         "new"
       ],
-      "update": "ASMLAMcHIwdqAw5ibG9ja0NvbnRhaW5lcigACwACaWQBdwNuZXcHAAsAAwlwYXJhZ3JhcGgoAAsCD2JhY2tncm91bmRDb2xvcgF3B2RlZmF1bHQoAAsCCXRleHRDb2xvcgF3B2RlZmF1bHQoAAsCDXRleHRBbGlnbm1lbnQBdwRsZWZ0BwALAgYGAAsGBGJvbGQCe32ECwcCbGSGCwkEYm9sZARudWxshAsKBSBhbmQghgsPBnN0cmlrZQJ7fYYLEA9iYWNrZ3JvdW5kQ29sb3IYeyJzdHJpbmdWYWx1ZSI6InllbGxvdyJ9hgsRBGJvbGQCe32GCxIJdW5kZXJsaW5lAnt9hgsTCXRleHRDb2xvchV7InN0cmluZ1ZhbHVlIjoicmVkIn2GCxQGaXRhbGljAnt9hAsVC2FsbCBhdCBvbmNlhgsgCXVuZGVybGluZQRudWxshgshD2JhY2tncm91bmRDb2xvcgRudWxshgsiBnN0cmlrZQRudWxshgsjBml0YWxpYwRudWxshgskBGJvbGQEbnVsbIYLJQl0ZXh0Q29sb3IEbnVsbIQLJgIsIIYLKARjb2RlAnt9hAspBmNvZGUoKYYLLwRjb2RlBG51bGyECzACLCCGCzIEbGluayR7ImhyZWYiOiJodHRwczovL2V4YW1wbGUuY29tL2E/Yj1jIn2GCzMEYm9sZAJ7fYQLNAZhIGxpbmuGCzoEYm9sZARudWxshgs7BGxpbmsEbnVsbIQLPAEuAQcEMAIzFkoZZAI="
+      "update": "ASMLAMcHIwdqAw5ibG9ja0NvbnRhaW5lcigACwACaWQBdwNuZXcHAAsAAwlwYXJhZ3JhcGgoAAsCD2JhY2tncm91bmRDb2xvcgF3B2RlZmF1bHQoAAsCCXRleHRDb2xvcgF3B2RlZmF1bHQoAAsCDXRleHRBbGlnbm1lbnQBdwRsZWZ0BwALAgYGAAsGBGJvbGQCe32ECwcCbGSGCwkEYm9sZARudWxshAsKBSBhbmQghgsPD2JhY2tncm91bmRDb2xvchh7InN0cmluZ1ZhbHVlIjoieWVsbG93In2GCxAGaXRhbGljAnt9hgsRBnN0cmlrZQJ7fYYLEgRib2xkAnt9hgsTCXVuZGVybGluZQJ7fYYLFAl0ZXh0Q29sb3IVeyJzdHJpbmdWYWx1ZSI6InJlZCJ9hAsVC2FsbCBhdCBvbmNlhgsgBnN0cmlrZQRudWxshgshBGJvbGQEbnVsbIYLIgl1bmRlcmxpbmUEbnVsbIYLIwl0ZXh0Q29sb3IEbnVsbIYLJAZpdGFsaWMEbnVsbIYLJQ9iYWNrZ3JvdW5kQ29sb3IEbnVsbIQLJgIsIIYLKARjb2RlAnt9hAspBmNvZGUoKYYLLwRjb2RlBG51bGyECzACLCCGCzIEbGluayR7ImhyZWYiOiJodHRwczovL2V4YW1wbGUuY29tL2E/Yj1jIn2GCzMEYm9sZAJ7fYQLNAZhIGxpbmuGCzoEbGluawRudWxshgs7BGJvbGQEbnVsbIQLPAEuAQcEMAIzFkoZZAI="
     },
     {
       "after": [
@@ -786,6 +796,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -990,6 +1005,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -1188,6 +1208,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -1392,6 +1417,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -1588,6 +1618,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -1639,7 +1674,7 @@
         "in-column",
         "new"
       ],
-      "update": "AQgLAIcHwAQDDmJsb2NrQ29udGFpbmVyKAALAAJpZAF3A25ldwcACwADCXBhcmFncmFwaCgACwIPYmFja2dyb3VuZENvbG9yAXcHZGVmYXVsdCgACwIJdGV4dENvbG9yAXcHZGVmYXVsdCgACwINdGV4dEFsaWdubWVudAF3BGxlZnQHAAsCBgQACwYFIHNpZGUBBwHHBAU="
+      "update": "AQgLAIcHxQQDDmJsb2NrQ29udGFpbmVyKAALAAJpZAF3A25ldwcACwADCXBhcmFncmFwaCgACwIPYmFja2dyb3VuZENvbG9yAXcHZGVmYXVsdCgACwIJdGV4dENvbG9yAXcHZGVmYXVsdCgACwINdGV4dEFsaWdubWVudAF3BGxlZnQHAAsCBgQACwYFIHNpZGUBBwHMBAU="
     },
     {
       "after": [
@@ -1786,6 +1821,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -1979,6 +2019,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -2167,6 +2212,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -2367,6 +2417,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -2412,7 +2467,7 @@
       "touched": [
         "styled"
       ],
-      "update": "ASQLAEcHJAMHaGVhZGluZygACwAPYmFja2dyb3VuZENvbG9yAXcHZGVmYXVsdCgACwAJdGV4dENvbG9yAXcHZGVmYXVsdCgACwAFbGV2ZWwBfQMoAAsADGlzVG9nZ2xlYWJsZQF5KAALAA10ZXh0QWxpZ25tZW50AXcEbGVmdAcACwAGBAALBgdQbGFpbiwghgsNBGJvbGQCe32ECw4EYm9sZIYLEgRib2xkBG51bGyECxMFIGFuZCCGCxgJdW5kZXJsaW5lAnt9hgsZBnN0cmlrZQJ7fYYLGgZpdGFsaWMCe32GCxsJdGV4dENvbG9yFXsic3RyaW5nVmFsdWUiOiJyZWQifYYLHA9iYWNrZ3JvdW5kQ29sb3IYeyJzdHJpbmdWYWx1ZSI6InllbGxvdyJ9hgsdBGJvbGQCe32ECx4LYWxsIGF0IG9uY2WGCykGaXRhbGljBG51bGyGCyoPYmFja2dyb3VuZENvbG9yBG51bGyGCysJdW5kZXJsaW5lBG51bGyGCywJdGV4dENvbG9yBG51bGyGCy0EYm9sZARudWxshgsuBnN0cmlrZQRudWxshAsvAiwghgsxBGNvZGUCe32ECzIGY29kZSgphgs4BGNvZGUEbnVsbIQLOQIsIIYLOwRsaW5rJHsiaHJlZiI6Imh0dHBzOi8vZXhhbXBsZS5jb20vYT9iPWMifYYLPARib2xkAnt9hAs9BmEgbGlua4YLQwRib2xkBG51bGyGC0QEbGluawRudWxshAtFAS4BBwEkRQ=="
+      "update": "ASQLAEcHJAMHaGVhZGluZygACwAPYmFja2dyb3VuZENvbG9yAXcHZGVmYXVsdCgACwAJdGV4dENvbG9yAXcHZGVmYXVsdCgACwAFbGV2ZWwBfQMoAAsADGlzVG9nZ2xlYWJsZQF5KAALAA10ZXh0QWxpZ25tZW50AXcEbGVmdAcACwAGBAALBgdQbGFpbiwghgsNBGJvbGQCe32ECw4EYm9sZIYLEgRib2xkBG51bGyECxMFIGFuZCCGCxgEYm9sZAJ7fYYLGQZpdGFsaWMCe32GCxoGc3RyaWtlAnt9hgsbCXRleHRDb2xvchV7InN0cmluZ1ZhbHVlIjoicmVkIn2GCxwJdW5kZXJsaW5lAnt9hgsdD2JhY2tncm91bmRDb2xvchh7InN0cmluZ1ZhbHVlIjoieWVsbG93In2ECx4LYWxsIGF0IG9uY2WGCykEYm9sZARudWxshgsqCXRleHRDb2xvcgRudWxshgsrBml0YWxpYwRudWxshgssD2JhY2tncm91bmRDb2xvcgRudWxshgstBnN0cmlrZQRudWxshgsuCXVuZGVybGluZQRudWxshAsvAiwghgsxBGNvZGUCe32ECzIGY29kZSgphgs4BGNvZGUEbnVsbIQLOQIsIIYLOwRib2xkAnt9hgs8BGxpbmskeyJocmVmIjoiaHR0cHM6Ly9leGFtcGxlLmNvbS9hP2I9YyJ9hAs9BmEgbGlua4YLQwRib2xkBG51bGyGC0QEbGluawRudWxshAtFAS4BBwEkRQ=="
     },
     {
       "after": [
@@ -2559,6 +2614,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -2757,6 +2817,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -2949,6 +3014,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -3152,6 +3222,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -3342,6 +3417,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -3524,6 +3604,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -3723,6 +3808,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -3915,6 +4005,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [
@@ -4113,6 +4208,11 @@
           0
         ],
         [
+          "piece",
+          "piece",
+          0
+        ],
+        [
           "table",
           "table",
           0
@@ -4158,7 +4258,7 @@
       "touched": [
         "last"
       ],
-      "update": "AQILAMYH7QQH7gQEbGluax57ImhyZWYiOiJodHRwczovL2V4YW1wbGUuY29tIn2GB/AEBGxpbmsEbnVsbAA="
+      "update": "AQILAMYH8gQH8wQEbGluax57ImhyZWYiOiJodHRwczovL2V4YW1wbGUuY29tIn2GB/UEBGxpbmsEbnVsbAA="
     },
     {
       "after": [
@@ -4305,6 +4405,11 @@
         [
           "button",
           "button",
+          0
+        ],
+        [
+          "piece",
+          "piece",
           0
         ],
         [

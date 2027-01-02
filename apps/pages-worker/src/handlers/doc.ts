@@ -33,6 +33,7 @@ import { roomBroadcast, roomSaved } from "../room-broadcast.js";
 import { remindersChanged } from "../reminder-wake.js";
 import { syncedAccess, syncedReferenceCheck } from "../synced-access.js";
 import { parseActions } from "@saas/contracts/actions";
+import { parsePiece } from "@saas/contracts/pieces";
 import { atLeast } from "../access.js";
 import { uuidFromPublicId } from "@saas/db/ids";
 import { emailMentions, mentionRecipients } from "./inbox.js";
@@ -485,6 +486,12 @@ export function validateBlockTree(
       const actions = ((node as { props?: Record<string, unknown> }).props ?? {}).actions;
       const parsed = parseActions(actions === undefined ? "" : actions);
       if (!parsed.ok) return `A button's actions are not valid: ${parsed.error}`;
+    }
+    // KQ-2: and a piece settings the app would draw.
+    if ((node as { type: string }).type === "piece") {
+      const props = (node as { props?: Record<string, unknown> }).props ?? {};
+      const parsed = parsePiece(props.kind, props.spec ?? "");
+      if (!parsed.ok) return `A piece's settings are not valid: ${parsed.error}`;
     }
     counter.count += 1;
     if (counter.count > BLOCK_WRITE_MAX_COUNT) {

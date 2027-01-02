@@ -12,3 +12,15 @@ spec:
       exitCriteria:
         - "a number column shows rupees, or kilometres, wherever its values are shown on the website"
       tasks: [KQ-1]
+    - name: "KQ2 — pages made by hand"
+      exitCriteria:
+        - "a page with live numbers, a goal, cards and quick fields is made by hand over a database, and looks right wide and on a phone's browser"
+      tasks: [KQ-2, KQ-3, KQ-4]
+    - name: "KQ3 — CRM and Diary"
+      exitCriteria:
+        - "each is turned on in Settings and makes its page in one press, without an AI key"
+      tasks: [KQ-5]
+    - name: "KQ4 — pages made by AI"
+      exitCriteria:
+        - "a sentence in Ask, or a note, becomes a page with its data, shown before it is kept"
+      tasks: [KQ-6, KQ-7]

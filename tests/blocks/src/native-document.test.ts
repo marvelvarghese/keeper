@@ -97,6 +97,7 @@ const EVERY: unknown[] = [
   { id: "synced", type: "syncedBlock" },
   { id: "embed", type: "embed" },
   { id: "button", type: "button" },
+  { id: "piece", type: "piece", props: { kind: "goal", spec: "{}" } },
   { id: "table", type: "table", content: { type: "tableContent", rows: [{ cells: ["Plan", "Price"] }, { cells: ["Team", "12"] }] } },
   {
     id: "columns",

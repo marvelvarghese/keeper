@@ -37,6 +37,7 @@
     "./metering": "./src/metering.ts",
     "./notifications": "./src/notifications.ts",
     "./pages": "./src/pages.ts",
+    "./pieces": "./src/pieces.ts",
     "./policy": "./src/policy.ts",
     "./public-host": "./src/public-host.ts",
     "./projects": "./src/projects.ts",

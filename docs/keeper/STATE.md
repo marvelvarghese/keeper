@@ -681,3 +681,7 @@ One task, one branch, one pull request. Everything below is done with `git`,
 - 2027-01-02, Claude Code. Opened keeper-apps (KQ): pages that work like apps,
   on the website first. KQ-1: a number property has a currency of its own, or a
   unit. Next: the blocks, when their design is done.
+- 2027-01-02, Claude Code. keeper-apps KQ-2: the `piece` block in both schemas
+  (version 10), with its validator and nothing to add one. The phone apps' own
+  number is still 9: raise it in EditorModel.swift and EditorModel.kt before
+  their next build. Next: KQ-3 draws them.

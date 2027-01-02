@@ -207,6 +207,8 @@ function blockHtml(block: MarkdownBlock, options: BlocksToHtmlOptions): string {
       return Array.isArray(block.syncedContent) && block.syncedContent.length > 0 ? `<div class="synced">${blocksToHtml(block.syncedContent, options)}</div>` : "";
     // KB-6: a button does something only in the app.
     case "button":
+    // KQ-2: a piece draws the workspace's data, which whoever reads this may not see.
+    case "piece":
       return "";
     case "paragraph":
     default:
