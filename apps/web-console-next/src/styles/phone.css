@@ -594,7 +594,8 @@ html[data-android] .only-android {
     margin: 14px -22px 0;
   }
   .home-favorites > ul {
-    flex-wrap: nowrap;
+    display: flex;
+    gap: 8px;
     overflow-x: auto;
     padding: 0 22px;
     scrollbar-width: none;
@@ -603,9 +604,16 @@ html[data-android] .only-android {
     flex: none;
   }
   .home-favorite {
+    display: flex;
+    max-width: 240px;
     height: 44px;
+    align-items: center;
+    gap: 8px;
     border-radius: 14px;
+    padding: 0 14px 0 12px;
+    background: rgb(var(--sidebar));
     font-size: 16px;
+    font-weight: 600;
   }
   .home-day {
     margin-top: 12px;

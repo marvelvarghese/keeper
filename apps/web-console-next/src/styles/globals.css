@@ -771,7 +771,7 @@
       grid-column: 1 / -1;
     }
   }
-  /* KL-7: the favorites, in one line that is pushed sideways on a phone and goes on below on a wide screen. */
+  /* KL-7: the favorites, which go on below; a phone's own line is in phone.css. */
   .home-favorites > ul {
     display: flex;
     flex-wrap: wrap;

@@ -51,7 +51,7 @@ test("the favorites are first on Home, under the box (KL-7)", async ({ page }) =
   const first = favorites.getByRole("link", { name: LONG.title });
   await expect(first).toBeVisible();
   const box = (await page.locator("main").getByRole("textbox", { name: "Your note" }).boundingBox())!;
-  const today = (await page.locator("main").getByRole("heading", { name: "Today" }).boundingBox())!;
+  const today = (await page.locator("main").getByRole("heading", { name: "Today", exact: true }).boundingBox())!;
   const own = (await first.boundingBox())!;
   expect(own.y).toBeGreaterThan(box.y + box.height);
   expect(own.y + own.height).toBeLessThan(today.y);
