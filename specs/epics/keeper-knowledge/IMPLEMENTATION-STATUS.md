@@ -100,6 +100,15 @@ column for its tasks.
   to-dos, questions and unfinished pages work in any language.
 - Not shown: to someone else. A line is not ticked from the brief; it opens its
   page.
+- A to-do deleted by the member, when it was the only one from the latest notes,
+  comes back as the line it was made from, until there are newer notes.
+- A box that names someone Keeper does not know to be coming ("Vikram: send the
+  logo", when the invite has only an address) is shown as it is written, among
+  the member's.
+- **Independent review** before the merge: no leak; an unused notepad hid the
+  last real notes, another's task in the member's own Tasks was shown as the
+  member's, "1:1" with one matched "1:1" with another, and names with vowel
+  signs were cut. All fixed, with tests.
 - Until a member connects a calendar, only meetings made by hand are known, and
   only once their page is open.
 

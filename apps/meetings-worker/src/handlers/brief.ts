@@ -14,7 +14,7 @@ import { createSqlExecutor } from "@saas/db/d1";
 import { createMeetingBriefsRepository, type BriefKey, type Meeting, type MeetingBriefsRepository, type MeetingsRepository } from "@saas/db/meetings";
 import { isAllowed, notFoundResponse, requireBindings, type ActorContext } from "../authz.js";
 import { SOURCES_MAX, inviteHash, pointsPrompt, readPoints, storedPoints, type BriefSource } from "../brief/compose.js";
-import { PAGES_MAX, aboutOf, isRelated, keyOf, openFrom, readLines, topicWords, unfinished, type MeetingAbout } from "../brief/remember.js";
+import { PAGES_MAX, aboutOf, firstNames, isRelated, keyOf, openFrom, readLines, topicWords, unfinished, type MeetingAbout } from "../brief/remember.js";
 import { parseMeetingCalendarEvent, storedCalendarEvent } from "../calendar-event.js";
 import { readNotes } from "../day/compose.js";
 import { renderSafeMarkdown } from "../enhance/markdown-guard.js";
@@ -83,7 +83,7 @@ export async function handleMeetingBrief(ctx: RouteContext): Promise<Response> {
       // Who they are is wanted for colleagues too, in case something was left open with them.
       ask: true,
       ...(wrote?.length ? { pages: [...new Set(wrote.map((p) => p.pageId))] } : {}),
-      earlier: earlier.map((e) => ({ pageId: pagePublicId(e.meeting.pageId), at: e.at })),
+      earlier: earlier.map((e) => ({ pageId: pagePublicId(e.meeting.pageId), at: e.at, recorded: e.meeting.state !== "idle" })),
       topics: topicsOf(next, event),
     });
     if (!asked.ok) return asked.status === 404 ? notFoundResponse(requestId) : unavailable(requestId);
@@ -96,12 +96,14 @@ export async function handleMeetingBrief(ctx: RouteContext): Promise<Response> {
     const { meetings, notes = [], near = [] } = about;
     const plain = await repo.listTodosFrom(orgId, actor.subjectId, notes.map((n) => rowId(n.pageId)));
     const todos = plain.ok ? [...plain.value.map((t) => ({ pageId: pagePublicId(t.sourcePageId!), text: t.text, done: t.doneAt !== null })), ...(about.todos ?? [])] : null;
+    const mine = memberFirstNames(names, actor.email);
     const recordedBy = new Map(listed.value.items.map((m) => [pagePublicId(m.pageId), m.recordedBy]));
     const open = openFrom(
       notes.map((n) => ({ pageId: n.pageId, title: n.title, at: n.at, lines: readLines(n.blocks as MarkdownBlock[]), me: recordedBy.get(n.pageId) === actor.subjectId })),
       todos,
-      memberFirstNames(names, actor.email),
-      next.names,
+      mine,
+      // By the invite, by the member's People, and by the title of one made by hand ("Vijay").
+      new Set([...next.names, ...firstNames(about.people.map((p) => p.name)), ...(event ? [] : topicWords(title))].filter((n) => !mine.includes(n))),
     );
     const unfinishedPages = near.flatMap((p) => {
       const why = unfinished(readLines(p.blocks as MarkdownBlock[]));

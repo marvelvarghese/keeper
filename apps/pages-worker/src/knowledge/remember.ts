@@ -23,13 +23,13 @@ import { tasksFrom } from "./todos.js";
 /** Meetings named in a brief, and how many of them are read. */
 const MEETINGS_MAX = 5;
 export const NOTES_READ = 3;
-const LINKED_MAX = 6;
-const NAMED_MAX = 4;
+const LINKED_MAX = 4;
+const NAMED_MAX = 3;
 const TOPICS_MAX = 3;
 const CANDIDATES = 40;
 const RECENT_MS = 30 * 24 * 60 * 60_000;
 
-const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
 /** Whether a page found by a first name is about that person: in its title, or with the whole name in its words. */
 export function namesPerson(title: string, snippet: string, name: string): boolean {
@@ -38,8 +38,19 @@ export function namesPerson(title: string, snippet: string, name: string): boole
   if (!first) return false;
   // A name is written with a capital, in scripts that have them: "Will", not "what we will do".
   const capital = first[0]!.toUpperCase() + first.slice(1);
-  if ((title.match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => w === capital || w === first.toUpperCase())) return true;
+  if ((title.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).some((w) => w === capital || w === first.toUpperCase())) return true;
   return words.length > 1 && ` ${wordsOf(snippet).join(" ")} `.includes(` ${words.join(" ")} `);
+}
+
+/** Nothing in it but the line of who was invited, which a page made from an invite begins with. */
+function isUnused(blocks: readonly MarkdownBlock[]): boolean {
+  return blocks.every((b) => {
+    if ((b.children ?? []).length > 0 || !["paragraph", "heading", "bulletListItem", "checkListItem"].includes(b.type)) return false;
+    const parts = Array.isArray(b.content) ? b.content : [];
+    if (parts.some((p) => p.type !== "text")) return false;
+    const text = parts.map((p) => (p as { text?: string }).text ?? "").join("").trim();
+    return text === "" || text.startsWith("Attendees: ");
+  });
 }
 
 export async function remember(
@@ -54,29 +65,35 @@ export async function remember(
   const may = <T>(items: readonly T[], id: (item: T) => string) => filterReadable(bindings, actor, orgId, items, id, requestId);
   const except = request.exceptPageId ? parsePagePublicId(request.exceptPageId) : null;
 
-  // The member's own meetings, with those their databases know of.
-  const have = new Set(known.meetings.map((m) => m.pageId));
-  const asked = (request.earlier ?? []).flatMap(({ pageId, at }) => {
-    const id = parsePagePublicId(pageId);
-    return id && id !== except && !have.has(pageId) ? [{ id, at }] : [];
-  });
-  const own: BriefSourcesResponse["meetings"] = [];
-  for (const { id, at } of await may(asked, (m) => m.id)) {
-    const page = await repo.getPage(orgId, id);
-    if (!page.ok && page.error.kind !== "not_found") throw new FillLater();
-    if (page.ok && !page.value.trashedAt) own.push({ pageId: pagePublicId(id), title: page.value.title, at });
-  }
-  const meetings = [...known.meetings, ...own].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MEETINGS_MAX);
-
   const read = async (id: Uuid): Promise<MarkdownBlock[] | null> => {
     const content = await readExpandedContent({ bindings, executor, repo, actor, orgId, requestId }, id);
     return content.ok ? (content.value.blocks as MarkdownBlock[]) : null;
   };
+
+  // The member's own meetings, with those their databases know of.
+  const have = new Set(known.meetings.map((m) => m.pageId));
+  const asked = (request.earlier ?? []).flatMap(({ pageId, at, recorded }) => {
+    const id = parsePagePublicId(pageId);
+    return id && id !== except && !have.has(pageId) ? [{ id, at, recorded }] : [];
+  });
+  const all = [...known.meetings.map((m) => ({ id: parsePagePublicId(m.pageId)!, at: m.at, recorded: true })), ...(await may(asked, (m) => m.id))].sort((a, b) => b.at.localeCompare(a.at));
+  const meetings: BriefSourcesResponse["meetings"] = [];
   const notes: NonNullable<BriefSourcesResponse["notes"]> = [];
-  const ids = meetings.slice(0, NOTES_READ).map((m) => parsePagePublicId(m.pageId)!);
-  for (const [i, id] of ids.entries()) {
-    const blocks = await read(id);
-    if (blocks) notes.push({ ...meetings[i]!, blocks });
+  const ids: Uuid[] = [];
+  for (const { id, at, recorded } of all) {
+    if (meetings.length === MEETINGS_MAX) break;
+    const page = await repo.getPage(orgId, id);
+    if (!page.ok && page.error.kind !== "not_found") throw new FillLater();
+    if (!page.ok || page.value.trashedAt) continue;
+    const blocks = !recorded || notes.length < NOTES_READ ? await read(id) : null;
+    // A notepad that was opened and not used: the meeting was not held, or nothing is known of it.
+    if (!recorded && (!blocks || isUnused(blocks))) continue;
+    const meeting = { pageId: pagePublicId(id), title: page.value.title, at };
+    meetings.push(meeting);
+    if (blocks && notes.length < NOTES_READ) {
+      notes.push({ ...meeting, blocks });
+      ids.push(id);
+    }
   }
 
   // ── Pages close to them ──

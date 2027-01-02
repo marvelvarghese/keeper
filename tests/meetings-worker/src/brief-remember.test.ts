@@ -2,7 +2,7 @@
 // model, and the route over them.
 
 import type { BriefSourcesRequest, BriefSourcesResponse } from "@saas/contracts/knowledge";
-import { aboutOf, isRelated, openFrom, readLines, readOpen, topicWords, unfinished } from "@meetings-worker/brief/remember";
+import { aboutOf, isRelated, keyOf, openFrom, readLines, readOpen, topicWords, unfinished } from "@meetings-worker/brief/remember";
 import { BUILDER, OWNER, createWorld, uuidOf, type Actor, type World } from "./harness.js";
 
 const line = (text: string) => {
@@ -44,9 +44,15 @@ describe("which earlier meetings it is about", () => {
     for (const title of ["Meeting", "Untitled", "New meeting", "Weekly sync"]) expect(isRelated(at(title), at("Call with Ann"))).toBe(false);
     expect(isRelated(at("Meeting"), at("Meeting"))).toBe(false);
   });
+  test("a title that says nothing is the same only where neither says who", () => {
+    expect(isRelated(at("1:1", [["Bob", "bob@home.example"]]), at("1:1"))).toBe(false);
+    expect(isRelated(at("1:1"), at("1:1"))).toBe(true);
+  });
   test("a title's words, in any script", () => {
     expect(topicWords("Weekly call with Vijay (12 Jan)")).toEqual(["vijay"]);
-    expect(topicWords("വിജയ് മീറ്റിംഗ്").length).toBeGreaterThan(0);
+    expect(topicWords("വിജയ് കുമാർ")).toEqual(["വിജയ്", "കുമാർ"]);
+    expect(at("x", [["വിജയ് കുമാർ", "v@home.example"]]).names).toEqual(new Set(["വിജയ്"]));
+    expect(keyOf("കിളി")).not.toBe(keyOf("കുളി"));
   });
 });
 
@@ -62,7 +68,7 @@ describe("what the notes left open", () => {
   test("a box: unticked is open, ticked is not, and a dash in it names nobody", () => {
     const open = readOpen(lines("- [ ] Call bank - ask the rate", "- [x] Done already", "- [ ] Vijay: send the logo", "- [ ]"), WHO);
     expect(open.promised).toEqual([{ text: "Call bank - ask the rate", box: true }]);
-    expect(open.waiting).toEqual([{ text: "Vijay: send the logo", box: true }]);
+    expect(open.waiting).toEqual([{ text: "Vijay: send the logo", task: "send the logo", box: true }]);
   });
   test("questions: those asked and not answered, and what was put off", () => {
     const answered = { ...line("- Who signs it?"), children: [line("Irine does")] };
@@ -91,6 +97,17 @@ describe("how long a line stays open", () => {
     expect(texts(openFrom([NEW], [todo("new", "Send the deck to Vijay", false)], WHO.mine, WHO.others)).promised).toEqual(["new: Send the deck to Vijay"]);
     // Not known: only what can be seen to be open.
     expect(texts(openFrom([NEW, OLD], null, WHO.mine, WHO.others)).promised).toEqual(["old: Old box"]);
+  });
+  test("what is another's stays theirs when the member has it among their tasks, and ends when it is done there", () => {
+    const todo = (text: string, done: boolean) => ({ pageId: "new", text, done });
+    const own = todo("send the deck", false);
+    expect(texts(openFrom([NEW], [own, todo("pick a day", false)], WHO.mine, WHO.others))).toMatchObject({ promised: ["new: send the deck"], waiting: ["new: Vijay: pick a day"] });
+    expect(texts(openFrom([NEW], [own, todo("pick a day", true)], WHO.mine, WHO.others))).toMatchObject({ waiting: [] });
+    const stranger = notes("s", "## Action items", "- Priya — call the bank");
+    expect(texts(openFrom([stranger], [{ pageId: "s", text: "call the bank", done: false }], WHO.mine, WHO.others))).toMatchObject({ promised: [], waiting: [] });
+  });
+  test("a page with only who was invited is not the latest notes", () => {
+    expect(texts(openFrom([notes("unused", "Attendees: Vijay Kumar, Rahul"), OLD], [], WHO.mine, WHO.others)).promised).toEqual(["old: old promise", "old: Old box"]);
   });
   test("three at most of each, and nothing twice", () => {
     const many = notes("many", ...["a", "b", "c", "d"].map((t) => `- [ ] Box ${t}`), "- [ ] box A");
@@ -204,9 +221,9 @@ test("only the member's own meetings, and only pages they can open", async () =>
 });
 
 test("a meeting made by hand is known by its title, and is not its own last time", async () => {
-  const last = await met("Call with Vijay", 5, ["- [ ] Send him the offer"], { event: null });
+  const last = await met("Call with Vijay", 5, ["- [ ] Send him the offer", "- [ ] Vijay: send the logo"], { event: null });
   const self = await met("Vijay", 0, ["- [ ] Written just now"], { event: null });
-  expect(await brief({ title: "Vijay", pageId: self })).toMatchObject({ promised: [{ text: "Send him the offer", pageId: last }], lastTime: { pageId: last } });
+  expect(await brief({ title: "Vijay", pageId: self })).toMatchObject({ promised: [{ text: "Send him the offer", pageId: last }], waiting: [{ text: "Vijay: send the logo" }], lastTime: { pageId: last } });
   expect(asked[0]).toMatchObject({ attendees: [], topics: ["vijay"] });
   expect(await brief({ title: "Something else", pageId: self })).toBeNull();
   for (const body of [{}, { title: " " }, { title: "x".repeat(501) }]) expect((await world.call("POST", "/meeting-briefs", { body })).status).toBe(422);

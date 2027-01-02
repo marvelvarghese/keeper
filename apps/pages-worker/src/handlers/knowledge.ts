@@ -617,7 +617,7 @@ function readBrief(body: Record<string, unknown>): BriefSourcesRequest | null {
     ...(typeof exceptPageId === "string" ? { exceptPageId } : {}),
     ...(ask === true ? { ask } : {}),
     ...(pages ? { pages: pages as string[] } : {}),
-    ...(earlier ? { earlier: (earlier as Array<{ pageId: string; at: string }>).map((e) => ({ pageId: e.pageId, at: new Date(e.at).toISOString() })) } : {}),
+    ...(earlier ? { earlier: (earlier as Array<{ pageId: string; at: string; recorded?: unknown }>).map((e) => ({ pageId: e.pageId, at: new Date(e.at).toISOString(), recorded: e.recorded === true })) } : {}),
     ...(Array.isArray(topics) ? { topics: topics.filter((t): t is string => typeof t === "string" && t.length <= 320) } : {}),
   };
 }

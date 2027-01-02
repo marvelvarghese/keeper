@@ -24,7 +24,7 @@ const PLAIN: ReadonlySet<string> = new Set(
   "a an and at for in of on the to with w x vs my our new untitled note notes meeting meet call catch catchup up chat sync synch standup stand weekly biweekly daily monthly quarterly review discussion discuss session intro introduction follow followup talk video phone zoom teams google quick re fwd one monday tuesday wednesday thursday friday saturday sunday jan feb mar apr may jun jul aug sep sept oct nov dec january february march april june july august september october november december today tomorrow".split(" "),
 );
 
-const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 /** The words of a title that say what or whom it is about. */
 export const topicWords = (title: string): string[] => [...new Set(wordsOf(title))].filter((w) => w.length > 1 && !PLAIN.has(w) && !/^\d+$/.test(w));
 
@@ -52,7 +52,7 @@ export function aboutOf(title: string, event: Pick<MeetingCalendarEvent, "attend
     if (mine.has(email)) continue;
     if (email) emails.add(email);
     const first = a.name && !a.name.includes("@") ? wordsOf(a.name)[0] : email ? nameInAddress(email) : null;
-    if (first && first.length > 2) names.add(first);
+    if (first && first.length > 1) names.add(first);
   }
   return { title, emails, names, seriesId: event?.seriesId ?? null };
 }
@@ -74,7 +74,9 @@ export function isRelated(next: MeetingAbout, earlier: MeetingAbout): boolean {
   // One of them was made by hand, and has only its title.
   const a = topicWords(next.title);
   const b = topicWords(earlier.title);
-  if (next.title.trim() && same(next.title, earlier.title) && !/^(untitled|new)?\s*(meeting|note|page)?$/i.test(next.title.trim())) return true;
+  // "1:1" with one is not "1:1" with another: a title that says nothing counts only where neither says who.
+  const says = a.length > 0 || (next.emails.size === 0 && earlier.emails.size === 0);
+  if (says && next.title.trim() && same(next.title, earlier.title) && !/^(untitled|new)?\s*(meeting|note|page)?$/i.test(next.title.trim())) return true;
   const few = 4;
   if (next.names.size > 0 && next.names.size <= few && b.some((w) => next.names.has(w))) return true;
   if (earlier.names.size > 0 && earlier.names.size <= few && a.some((w) => earlier.names.has(w))) return true;
@@ -155,8 +157,10 @@ export interface Said {
 
 export interface FromNotes {
   promised: Said[];
-  waiting: Said[];
+  waiting: Array<Said & { /** Without whose it is. */ task: string }>;
   questions: Said[];
+  /** What is someone else's who is not coming: told to nobody, and not the member's. */
+  elsewhere: string[];
 }
 
 export interface Whose {
@@ -171,7 +175,7 @@ export interface Whose {
 const cut = (text: string) => (text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1).trimEnd()}…` : text);
 
 export function readOpen(lines: readonly Line[], who: Whose): FromNotes {
-  const out: FromNotes = { promised: [], waiting: [], questions: [] };
+  const out: FromNotes = { promised: [], waiting: [], questions: [], elsewhere: [] };
   const isOther = (owner: string) => {
     const first = wordsOf(owner)[0] ?? "";
     return who.others.has(first) || (who.me && /^them$/i.test(owner.trim()));
@@ -185,10 +189,11 @@ export function readOpen(lines: readonly Line[], who: Whose): FromNotes {
       const owner = owned?.[1] ?? null;
       const task = owned?.[2]?.replace(/[.;]$/, "") ?? "";
       if (owner && isMine(owner, who.mine, who.me)) out.promised.push({ text: cut(task), box });
-      else if (owner && isOther(owner)) out.waiting.push({ text: cut(`${owner.trim()}: ${task}`), box });
+      else if (owner && isOther(owner)) out.waiting.push({ text: cut(`${owner.trim()}: ${task}`), task, box });
       // Of a list, only what has an owner says whose it is. A box nobody is named on is the member's: it is their page.
       else if (box && !(owner && /^unassigned$/i.test(owner.trim())) && !(owner && actions)) out.promised.push({ text: cut(line.text), box });
-      else if (owner && actions && who.others.size === 0 && !/^(unassigned|them|speaker\b.*)$/i.test(owner.trim())) out.waiting.push({ text: cut(`${owner.trim()}: ${task}`), box });
+      else if (owner && actions && who.others.size === 0 && !/^(unassigned|them|speaker\b.*)$/i.test(owner.trim())) out.waiting.push({ text: cut(`${owner.trim()}: ${task}`), task, box });
+      else if (owner) out.elsewhere.push(task);
       continue;
     }
     if (ANSWERED_RE.test(line.section) || line.answered) continue;
@@ -206,15 +211,20 @@ export interface NotesOf {
   me: boolean;
 }
 
+export type Open = Record<"promised" | "waiting" | "questions", BriefLine[]>;
+
+/** The line a page made from an invite begins with: nobody's note. */
+const SEEDED_RE = /^Attendees: /;
+
 /**
  * What is still open in these notes, newest first. `todos`: the member's
  * to-dos that came from them; null when that is not known, and then a line
  * that may long be done is left out.
  */
-export function openFrom(notes: readonly NotesOf[], todos: ReadonlyArray<{ pageId: string; text: string; done: boolean }> | null, mine: readonly string[], others: ReadonlySet<string>): Record<keyof FromNotes, BriefLine[]> {
-  const out: Record<keyof FromNotes, BriefLine[]> = { promised: [], waiting: [], questions: [] };
+export function openFrom(notes: readonly NotesOf[], todos: ReadonlyArray<{ pageId: string; text: string; done: boolean }> | null, mine: readonly string[], others: ReadonlySet<string>): Open {
+  const out: Open = { promised: [], waiting: [], questions: [] };
   const seen = new Set<string>();
-  const latest = notes.find((n) => n.lines.some((l) => l.text !== ""))?.pageId;
+  const latest = notes.find((n) => n.lines.some((l) => l.text !== "" && !SEEDED_RE.test(l.text)))?.pageId;
   for (const { pageId, title, at, lines, me } of notes) {
     const add = (list: BriefLine[], text: string) => {
       const key = keyOf(text);
@@ -230,14 +240,22 @@ export function openFrom(notes: readonly NotesOf[], todos: ReadonlyArray<{ pageI
       if (todo ? !todo.done : said.box || (todos !== null && own.length === 0 && pageId === latest)) add(out.promised, said.text);
       else seen.add(keyOf(said.text));
     }
-    for (const todo of own) if (!todo.done) add(out.promised, cut(todo.text));
-    for (const said of found.waiting) if (said.box || pageId === latest) add(out.waiting, said.text);
+    // The member may keep what is someone else's among their own tasks: it stays the other's, and ends when it is done there.
+    const theirs = new Set([...found.waiting.map((w) => w.task), ...found.elsewhere].map(keyOf));
+    for (const todo of own) if (!todo.done && !theirs.has(keyOf(todo.text))) add(out.promised, cut(todo.text));
+    for (const said of found.waiting) {
+      if (own.some((t) => t.done && keyOf(t.text) === keyOf(said.task))) seen.add(keyOf(said.text));
+      else if (said.box || pageId === latest) add(out.waiting, said.text);
+    }
     if (pageId === latest) for (const said of found.questions) add(out.questions, said.text);
   }
   return out;
 }
 
 // ── A page that is not finished ──────────────────────────────
+
+/** The first names said of someone, for whose a line is. */
+export const firstNames = (names: ReadonlyArray<string | null>): string[] => names.flatMap((n) => (n && !n.includes("@") ? wordsOf(n).slice(0, 1) : [])).filter((n) => n.length > 1);
 
 /** Why a page looks unfinished, in words for the member; null when it does not. */
 export function unfinished(lines: readonly Line[]): string | null {

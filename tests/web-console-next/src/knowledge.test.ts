@@ -1,5 +1,5 @@
 import type { KnowledgeResponse, PublicKnowledgeRole } from "@saas/contracts/knowledge";
-import { addTasksLabel, draftProblem, fillingLine, hasOthers, inviteSignature, linkedDay, mergeProblem, offersKnowledge, offersPast, pastQuestion, roleLine, startingFields, startLabel, thereLine, unchosen, hasOpen, namedByHand } from "@web-console-next/lib/knowledge";
+import { addTasksLabel, draftProblem, fillingLine, hasOthers, inviteSignature, linkedDay, mergeProblem, offersKnowledge, offersPast, pastQuestion, roleLine, startingFields, startLabel, thereLine, unchosen, hasOpen, mayStillBe, namedByHand } from "@web-console-next/lib/knowledge";
 
 const role = (more: Partial<PublicKnowledgeRole> = {}): PublicKnowledgeRole => ({ state: "none", databaseId: null, title: "", columns: {}, shared: false, waiting: false, ...more });
 const data = (more: Partial<KnowledgeResponse> = {}): KnowledgeResponse => ({ pageId: null, canSetUp: true, roles: { people: role(), companies: role(), tasks: role() }, ...more });
@@ -84,6 +84,13 @@ describe("what comes back before a meeting (KE-9)", () => {
     expect(hasOpen({ ...brief, unfinished: [{ pageId: "pg_2", title: "Plan", why: "" }] })).toBe(true);
     // An answer from a server that does not know the lists yet.
     expect(hasOpen({ people: [], lastTime: null, tasks: [], points: [], writing: false } as never)).toBe(false);
+  });
+  it("is for a meeting that may still be", () => {
+    const now = new Date("2027-01-10T10:00:00Z");
+    const invite = (endsAt: string) => mayStillBe({ calendarEvent: { endsAt }, createdAt: "2026-01-01T00:00:00Z" }, now);
+    expect([invite("2027-01-09T11:00:00Z"), invite("2027-01-09T09:00:00Z")]).toEqual([true, false]);
+    const byHand = (createdAt: string) => mayStillBe({ calendarEvent: null, createdAt }, now);
+    expect([byHand("2027-01-08T10:00:00Z"), byHand("2027-01-07T09:00:00Z")]).toEqual([true, false]);
   });
   it("needs a title that says something", () => {
     expect(["Vijay", "Weekly sync"].map(namedByHand)).toEqual([true, true]);

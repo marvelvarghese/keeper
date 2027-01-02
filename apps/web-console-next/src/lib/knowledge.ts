@@ -82,6 +82,14 @@ export function hasOpen(brief: MeetingBriefResponse["brief"] | undefined): boole
   return [brief.promised, brief.waiting, brief.questions, brief.unfinished, brief.tasks, brief.points].some((list) => (list ?? []).length > 0);
 }
 
+const DAY_MS = 86_400_000;
+
+/** KE-9: whether a meeting without a recording may still be to come: until a day after its invite, or three after it was made by hand. */
+export function mayStillBe(meeting: { calendarEvent: { endsAt: string } | null; createdAt: string }, now: Date): boolean {
+  const last = meeting.calendarEvent ? Date.parse(meeting.calendarEvent.endsAt) + DAY_MS : Date.parse(meeting.createdAt) + 3 * DAY_MS;
+  return now.getTime() < last;
+}
+
 /** KE-9: whether a meeting made by hand has a title to know it by. */
 export function namedByHand(title: string): boolean {
   return title.trim() !== "" && !/^(untitled|new)?\s*(meeting|note|page)?$/i.test(title.trim());

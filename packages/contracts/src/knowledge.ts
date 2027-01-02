@@ -349,7 +349,7 @@ export interface BriefSourcesRequest {
   /** Pages to name, those the member can still open. */
   pages?: string[];
   /** KE-9: the member's own meetings about the same, newest first. With it the answer has `notes`, `todos` and `near`. */
-  earlier?: Array<{ pageId: string; at: string }>;
+  earlier?: Array<{ pageId: string; at: string; /** One that was not, with nothing written in it, never took place. */ recorded: boolean }>;
   /** KE-9: names, of who is coming, to find the member's pages by. */
   topics?: string[];
 }

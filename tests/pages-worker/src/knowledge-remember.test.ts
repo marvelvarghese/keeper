@@ -39,6 +39,15 @@ async function remember(body: object, actor?: Actor) {
   expect([res.status, res.body.error]).toEqual([200, undefined]);
   return res.body.data as { meetings: any[]; notes: any[]; near: any[]; todos: any[] };
 }
+test("a notepad that was opened and not used is no last time; a recording without notes is", async () => {
+  const written = await page("Written", [text("Notes")]);
+  const unused = await page("Skipped", [text("Attendees: Vijay Kumar, Bea")]);
+  const linked = await page("With a page", [linkTo(written)]);
+  const earlier = (recorded: boolean) => [written, unused, linked].map((pageId, i) => ({ pageId, at: day(i + 1), recorded }));
+  expect((await remember({ earlier: earlier(false) })).meetings.map((m) => m.title)).toEqual(["With a page", "Written"]);
+  expect((await remember({ earlier: earlier(true) })).meetings.map((m) => m.title)).toEqual(["With a page", "Skipped", "Written"]);
+});
+
 const day = (n: number) => `2099-01-${String(n).padStart(2, "0")}T10:00:00.000Z`;
 
 test("the notes of the latest three, those the member can open, newest first; never its own", async () => {
@@ -85,7 +94,7 @@ test("the member's tasks that came from those notes, done or not", async () => {
   const done = database.properties.find((p: { id: string }) => p.id === tasks.columns.status).config.options.at(-1).id;
   const rows = (await ok("POST", `/databases/${tasks.databaseId}/query`, {})).rows as Array<{ id: string; title: string }>;
   await ok("PATCH", `/pages/${rows.find((r) => r.title === "Send the deck")!.id}/values`, { [tasks.columns.status]: done });
-  const got = await remember({ earlier: [{ pageId: call, at: day(1) }] });
+  const got = await remember({ earlier: [{ pageId: call, at: day(1), recorded: true }] });
   expect(got.todos.map((t) => [t.pageId, t.text, t.done]).sort()).toEqual([[call, "Send the deck", true], [call, "Write the launch plan", false]]);
 });
 
@@ -102,5 +111,6 @@ test("whether a page names someone", () => {
   expect(namesPerson("Plan", "ask \uE000Vijay\uE001 Kumar", "Vijay Kumar")).toBe(true);
   expect(namesPerson("Plan", "ask Vijay", "Vijay")).toBe(false);
   expect(namesPerson("വിജയ് പ്ലാൻ", "", "വിജയ്")).toBe(true);
+  expect(namesPerson("വിജയകുമാർ", "", "വിജയ്")).toBe(false);
   expect(namesPerson("Plan", "", "")).toBe(false);
 });
