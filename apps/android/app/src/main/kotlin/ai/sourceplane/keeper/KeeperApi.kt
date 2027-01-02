@@ -146,9 +146,9 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     private val opened = java.util.concurrent.ConcurrentHashMap<String, EditorModel>()
 
     /** Kept first, then sent. The server's no is the caller's; no connection is nobody's trouble. */
-    private suspend fun change(act: Act, page: String, title: String, method: String, path: String, body: JSONObject? = null) {
+    private suspend fun change(act: Act, page: String, title: String, method: String, path: String, body: JSONObject? = null, made: KeptPage? = null) {
         val op = Op("${UUID.randomUUID()}", act, page, title, method, path, body?.toString(), System.currentTimeMillis())
-        withContext(Dispatchers.IO) { kept.add(op) }
+        withContext(Dispatchers.IO) { if (made == null) kept.add(op) else kept.make(made, op) }
         count()
         send(op.key)
     }
@@ -255,11 +255,7 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     /** The words of a page that cannot be sent stay, in Settings, until the person puts them away. */
     @Synchronized private fun putAside(id: String) {
         val mine = kept.page(id) ?: return
-        if (mine.unsent) {
-            val words = PageDoc.open(mine.state, mine.version.toUInt()).blocks().joinToString("\n") { it.words }
-            // An open page and what sends in the background can both hear no to the same words.
-            if (kept.refused().none { it.title == mine.title && it.words == words }) kept.refuse("$id ${System.currentTimeMillis()}", mine.title, words)
-        }
+        if (mine.unsent) kept.refuse("$id ${System.currentTimeMillis()}", mine.title, PageDoc.open(mine.state, mine.version.toUInt()).blocks().joinToString("\n") { it.words })
         kept.drop(id)
     }
 
@@ -603,13 +599,13 @@ class KeeperApi(private val phone: Phone, private val edge: String = "https://ke
     override suspend fun create(title: String, words: String): PageRow {
         val id = "pg_" + "${UUID.randomUUID()}".replace("-", "")
         val now = System.currentTimeMillis()
-        withContext(Dispatchers.IO) {
+        val made = withContext(Dispatchers.IO) {
             val doc = PageDoc.open(seed(id)!!, SCHEMA_VERSION.toUInt())
             val first = doc.stateVector()
             if (words.isNotBlank()) Editor(doc).write(words)
-            kept.keep(KeptPage(id, titled(title), doc.state(), first, SCHEMA_VERSION, "", now, words.isNotBlank()))
+            KeptPage(id, titled(title), doc.state(), first, SCHEMA_VERSION, "", now, words.isNotBlank())
         }
-        change(Act.Create, id, title, "POST", "$org/pages", JSONObject().put("id", id).put("title", title))
+        change(Act.Create, id, title, "POST", "$org/pages", JSONObject().put("id", id).put("title", title), made)
         return PageRow(id, titled(title), null, Instant.ofEpochMilli(now))
     }
 

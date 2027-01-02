@@ -62,6 +62,16 @@ class Kept(private val home: File) {
         written += number to op
     }
 
+    /**
+     * A page that is made here, and that it is to be made on the server, in one
+     * step: what sends in the background would else find a page that waits, send
+     * it to a server that does not know it, and take the no for an answer.
+     */
+    @Synchronized fun make(page: KeptPage, op: Op) {
+        keep(page)
+        add(op)
+    }
+
     @Synchronized fun remove(gone: List<Op>) {
         val keys = gone.map { it.key }
         for ((number, op) in written.toList()) if (op.key in keys) {

@@ -362,8 +362,9 @@ the code departed from `design.md`.
   left open. The phones ask the phone's own calendar for nothing.
 - The meeting's page has all of it above its own words until it is recorded.
 - Connecting a calendar stays on the website.
-- Android: words the server refused could be in Settings twice, when a page was
-  opened while it was being sent. They are there once.
+- Android: a note saved while the app was sending something else could be taken
+  for refused, and land in Settings. The note and its order to be made are now
+  written in one step.
 - A page that was just made is in the list kept on the phone at once. Before, it
   was missing there if the connection went before the list came again.
 - **Not tested:** with a real calendar, or on a real phone. The tests on the
