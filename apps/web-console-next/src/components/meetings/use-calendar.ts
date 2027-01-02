@@ -10,6 +10,7 @@ import type { CalendarEvent, CalendarProviderId, ListCalendarAccountsResponse } 
 import type { GetMeetingPrefsResponse, PublicMeeting } from "@saas/contracts/meetings";
 import { useToast } from "@/components/ui/toast";
 import { createPkce, dayWindow, rememberConnect, requestRecordOnOpen } from "@/lib/calendar";
+import { comingMeeting, comingWindow } from "@/lib/day";
 import { shouldRecord } from "@/lib/meeting-prefs";
 import { qk } from "@/lib/query-keys";
 import { pagePath } from "@/lib/routes";
@@ -51,6 +52,20 @@ export function useDayEvents(orgId: string, now: Date, enabled: boolean) {
     refetchOnWindowFocus: true,
     retry: 1,
   });
+}
+
+/** KE-9: the next meeting with someone in the days after `now`'s, for when today has none left. */
+export function useComingMeeting(orgId: string, now: Date, enabled: boolean): CalendarEvent | null {
+  const { client } = useSession();
+  const q = useQuery({
+    queryKey: qk.calendarEvents(orgId, `after ${localDay(now)}`),
+    queryFn: () => client.integrations.calendar.events(orgId, comingWindow(now)),
+    enabled,
+    staleTime: 10 * 60_000,
+    refetchInterval: 15 * 60_000,
+    retry: 1,
+  });
+  return React.useMemo(() => (enabled ? comingMeeting(q.data?.events ?? []) : null), [enabled, q.data]);
 }
 
 /**

@@ -81,6 +81,37 @@ column for its tasks.
   the row, its values and its links (KE-8).
 - Turning About me on is one choice for both Enhance and the chat (KE-8).
 
+## KE-9 — as built
+
+- `POST …/meeting-briefs` takes `title` in place of `event`, and `names`; the
+  answer adds `promised`, `waiting`, `questions` (three each) and `unfinished`
+  (two). No table, no model, no new permission: the calendar is the one a
+  member connects (KG-15), read-only as before.
+- pages-worker reads the notes, tasks and pages in one call, as the member
+  (`src/knowledge/remember.ts`); what of it is worth a reminder is
+  meetings-worker's (`src/brief/remember.ts`). The request makes fewer calls
+  between Workers than KE-6's did.
+- KE-6's points are as they were: for people from outside, or when asked.
+- Home shows the next meeting today; with none left, the next one within three
+  days, and only when something was left open for it.
+- An action item that was given to someone who is not coming is left out. A box
+  with nobody's name on it is the member's.
+- Section names are known in English only, as Enhance writes them. Boxes,
+  to-dos, questions and unfinished pages work in any language.
+- Not shown: to someone else. A line is not ticked from the brief; it opens its
+  page.
+- A to-do deleted by the member, when it was the only one from the latest notes,
+  comes back as the line it was made from, until there are newer notes.
+- A box that names someone Keeper does not know to be coming ("Vikram: send the
+  logo", when the invite has only an address) is shown as it is written, among
+  the member's.
+- **Independent review** before the merge: no leak; an unused notepad hid the
+  last real notes, another's task in the member's own Tasks was shown as the
+  member's, "1:1" with one matched "1:1" with another, and names with vowel
+  signs were cut. All fixed, with tests.
+- Until a member connects a calendar, only meetings made by hand are known, and
+  only once their page is open.
+
 ## KE-8 — as built
 
 - About me is given to Enhance as data with a rule never to repeat it in the

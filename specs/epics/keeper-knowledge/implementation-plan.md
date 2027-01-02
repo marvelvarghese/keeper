@@ -53,6 +53,7 @@ KE-7 crosses access boundaries and gets an independent review.
 - KE-7: A member shares a person or company with a teamspace, and duplicates
   merge.
 - KE-8: Agents and the chat know who the member is and who they work with.
+- KE-9: What was left open with someone comes back before the next meeting.
 
 ## Sequencing note
 

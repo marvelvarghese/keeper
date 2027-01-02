@@ -2,6 +2,7 @@ import type { CalendarEvent } from "@saas/contracts/calendar";
 import type { Page, Route } from "@playwright/test";
 import type { GetChatResponse, PublicChat } from "@saas/contracts/chat";
 import type { PublicDatabase, PublicRow } from "@saas/contracts/databases";
+import type { MeetingBriefResponse } from "@saas/contracts/knowledge";
 import type { PublicMember } from "@saas/contracts/membership";
 import type { PublicMeeting, PublicTodo, TranscriptSegment } from "@saas/contracts/meetings";
 import type { GetPageAccessResponse, PublicInboxItem, PublicLibraryPage, PublicPage } from "@saas/contracts/pages";
@@ -212,13 +213,49 @@ const WEEK_EVENTS = [
   }),
 );
 
+const VIJAY = { name: "Vijay Kumar", email: "vijay@example.com" };
+/** The day after today, at ten. */
+const TOMORROW = new Date(inWeek((new Date(Date.now() + AHEAD).getUTCDay() + 6) % 7, 10).getTime() + 86_400_000);
+const COMING: CalendarEvent = {
+  provider: "google",
+  id: "ev3",
+  key: "google:ev3",
+  title: "Vijay and Ada",
+  startsAt: TOMORROW.toISOString(),
+  endsAt: new Date(TOMORROW.getTime() + 1_800_000).toISOString(),
+  allDay: false,
+  attendees: [
+    { ...VIJAY, self: false, organizer: true, response: "accepted" },
+    { name: "Ada", email: "ada@example.com", self: true, organizer: false, response: "accepted" },
+  ],
+  conferenceUrl: null,
+  location: null,
+  declined: false,
+};
+/** What was left open with Vijay (KE-9). */
+const BEFORE: NonNullable<MeetingBriefResponse["brief"]> = (() => {
+  const last = { pageId: CALL.id, title: CALL.title, at: at(24 * 6) };
+  return {
+    people: [{ ...VIJAY, pageId: null, company: null }],
+    promised: [{ ...last, text: "Send Vijay the price list" }, { text: "Draft the plan for spring", pageId: GUIDE.id, title: GUIDE.title, at: at(24 * 20) }],
+    waiting: [{ ...last, text: "Vijay: find a designer" }],
+    questions: [{ ...last, text: "Who signs the contract?" }],
+    unfinished: [{ pageId: ROADMAP.id, title: ROADMAP.title, why: "2 boxes to tick" }],
+    lastTime: { ...last, decisions: ["The pilot starts in March"] },
+    tasks: [],
+    points: [],
+    writing: false,
+  };
+})();
+
 /**
- * `calendar`: a connected one, with two events this week; the second has the
+ * `before`: a calendar with a meeting tomorrow, with something left open from
+ * the last one. `calendar`: a connected one, with two events this week; the second has the
  * call's page. `call`: the call as it is given here, with who was there and
  * what was said. `chats`: one from before. `shelf`: the database with more to
  * show, in four views. `inbox`: two items in it, one not read.
  */
-export async function withFakeApi(browserPage: Page, { calendar = false, call, chats = false, shelf = false, inbox = false }: { calendar?: boolean; call?: Partial<PublicMeeting>; chats?: boolean; shelf?: boolean; inbox?: boolean } = {}): Promise<{ seen: Seen[] }> {
+export async function withFakeApi(browserPage: Page, { before = false, calendar = before, call, chats = false, shelf = false, inbox = false }: { before?: boolean; calendar?: boolean; call?: Partial<PublicMeeting>; chats?: boolean; shelf?: boolean; inbox?: boolean } = {}): Promise<{ seen: Seen[] }> {
   const seen: Seen[] = [];
   const favorites = new Set([LONG.id]);
   const trashed = new Set<string>();
@@ -296,6 +333,7 @@ export async function withFakeApi(browserPage: Page, { calendar = false, call, c
         workspace: { transcriptDays: null, aiChat: true, aiNotes: true, chatDepth: null, canEdit: true },
         events: [],
       };
+    if (rest === "/meeting-briefs") return { brief: before ? BEFORE : null } satisfies MeetingBriefResponse;
     if (rest === "/day")
       return {
         enabled: true,
@@ -305,7 +343,7 @@ export async function withFakeApi(browserPage: Page, { calendar = false, call, c
         yesterday: [],
       };
     if (calendar && rest === "/integrations/calendar") return { accounts: [{ provider: "google", status: "active", accountEmail: "ada@example.com", connectedAt: at(99) }], available: ["google"] };
-    if (calendar && rest === "/integrations/calendar/events") return { events: WEEK_EVENTS.filter((e) => e.startsAt >= (q.get("from") ?? "") && e.startsAt < (q.get("to") ?? "9")), problems: [] };
+    if (calendar && rest === "/integrations/calendar/events") return { events: [...WEEK_EVENTS, ...(before ? [COMING] : [])].filter((e) => e.startsAt >= (q.get("from") ?? "") && e.startsAt < (q.get("to") ?? "9")), problems: [] };
     if (calendar && rest === "/meetings" && method === "GET" && !q.get("pageId")) {
       const e = WEEK_EVENTS[1]!;
       return { meetings: [{ ...MEETING, startedAt: e.startsAt, endedAt: e.endsAt, calendarEvent: { provider: e.provider, eventId: e.id, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, attendees: [] } }], nextCursor: null };

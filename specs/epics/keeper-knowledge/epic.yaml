@@ -23,4 +23,4 @@ spec:
       exitCriteria:
         - "ten minutes before a call, a brief shows who is coming, the last meeting and what is open"
         - "two members share the same person to a teamspace and end with one row, with neither's private notes in it"
-      tasks: [KE-6, KE-7, KE-8]
+      tasks: [KE-6, KE-7, KE-8, KE-9]

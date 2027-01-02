@@ -666,6 +666,22 @@ export function createMeetingsRepository(executor: SqlExecutor): MeetingsReposit
       }
     },
 
+    async listTodosFrom(orgId, userId, pageIds): Promise<MeetingsResult<Todo[]>> {
+      if (pageIds.length === 0) return { ok: true, value: [] };
+      try {
+        const result = await executor.execute<Row>(
+          `SELECT * FROM kg_todos
+           WHERE org_id = $1 AND user_id = $2 AND moved_at IS NULL AND source_page_id IN (SELECT value FROM json_each($3))
+           ORDER BY created_at ASC
+           LIMIT 200`,
+          [orgId, userId, JSON.stringify(pageIds)],
+        );
+        return { ok: true, value: result.rows.map(mapTodo) };
+      } catch {
+        return internal("Failed to list to-dos");
+      }
+    },
+
     async addTodos(orgId, userId, todos, at): Promise<MeetingsResult<Todo[]>> {
       if (todos.length === 0) return { ok: true, value: [] };
       try {

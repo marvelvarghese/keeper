@@ -50,6 +50,7 @@ import { MeetingBar, meetingRests, TranscriptPanel } from "@/components/meetings
 import { stampFromHref } from "@/lib/meetings/stamps";
 import { useMeetingByPage } from "@/components/meetings/use-meetings";
 import { meetingLine, meetingPeople } from "@/lib/meetings/meeting-line";
+import { mayStillBe } from "@/lib/knowledge";
 import { MeetingBrief } from "@/components/meetings/meeting-brief";
 import { MeetingTasks } from "@/components/meetings/meeting-tasks";
 import { NotePostsDialog } from "@/components/meetings/note-posts";
@@ -495,7 +496,9 @@ function LoadedPage({
                 onTranscript={(open) => (open ? showTranscript(false) : closeTranscript())}
               />
             ) : null}
-            {meeting?.calendarEvent && meeting.state === "idle" && !guest && !preview ? <MeetingBrief event={meeting.calendarEvent} pageId={page.id} className="mb-6 border-b border-border pb-5" /> : null}
+            {meeting?.state === "idle" && !guest && !preview && mayStillBe(meeting, new Date()) ? (
+              <MeetingBrief about={meeting.calendarEvent ?? { title: page.title }} pageId={page.id} className="mb-6 border-b border-border pb-5" />
+            ) : null}
             {!preview ? <SeriesFiling series={series} /> : null}
             {notesView.css ? <style>{notesView.css}</style> : null}
             {preview ? (

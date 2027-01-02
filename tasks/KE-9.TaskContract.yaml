@@ -1,0 +1,26 @@
+apiVersion: orun.io/v1
+kind: TaskContract
+metadata:
+  name: KE-9
+spec:
+  goal: "Notes that come back on their own before a meeting: what the member promised, what the others did, open questions and unfinished pages."
+  affects:
+    - "default/keeper/meetings-worker"
+    - "default/keeper/meetings-worker-tests"
+    - "default/keeper/pages-worker"
+    - "default/keeper/pages-worker-tests"
+    - "default/keeper/web-console-next"
+    - "default/keeper/web-console-next-tests"
+    - "default/keeper/contracts"
+    - "default/keeper/db"
+    - "browser-tests/phone/src/**"
+    - "docs/keeper/STATE.md"
+    - "specs/epics/keeper-knowledge/**"
+    - "tasks/KE-9.TaskContract.yaml"
+  doneWhen:
+    - "before a meeting, colleagues included, the lists of what is open come from the member's earlier meetings with the same people, each with its page"
+    - "a box comes back until it is ticked, a to-do until it is done, a line of a list from the latest notes only"
+    - "with nothing open nothing is shown; no model and no new service reads the notes"
+    - "only the member's own meetings, and only pages they can open"
+    - "Home shows the next meeting today or within three days; a meeting made by hand is known by its title"
+  gates: []

@@ -92,6 +92,11 @@ WHERE (${OPEN} AND ($4 = 1 OR substr(COALESCE(json_extract(dv.value, '$.end'), j
    OR (${DONE} AND r.updated_at >= $6 AND r.updated_by = $2)
 ORDER BY dv.sort_num IS NULL, dv.sort_num ASC, r.created_at ASC, r.id ASC
 LIMIT ${LIST_MAX}`;
+/** KE-9: those that came from these pages, done or not. */
+const FROM_SQL = `${COLUMNS}
+WHERE l.page_id IN (SELECT value FROM json_each($4)) AND $3 = $3
+ORDER BY r.created_at ASC, r.id ASC
+LIMIT ${LIST_MAX}`;
 const ONE_SQL = `${COLUMNS}
 WHERE r.id = $4 AND $3 = $3`;
 
@@ -130,6 +135,13 @@ async function present({ ctx, bindings }: At, rows: ReadonlyArray<Record<string,
 async function readTasks(at: At, { day, doneSince, all }: Extract<TodosRequest, { do: "list" }>): Promise<TaskTodo[]> {
   const { rows } = await at.executor.execute<Record<string, unknown>>(LIST_SQL, [at.ctx.orgId, at.ctx.actor.subjectId, COMPLETE_FROM, all ? 1 : 0, day, doneSince]);
   return present(at, rows);
+}
+
+/** KE-9: the member's tasks that came from these pages. */
+export async function tasksFrom(at: At, pageIds: readonly string[]): Promise<Array<{ pageId: string; text: string; done: boolean }>> {
+  if (pageIds.length === 0) return [];
+  const { rows } = await at.executor.execute<Record<string, unknown>>(FROM_SQL, [at.ctx.orgId, at.ctx.actor.subjectId, COMPLETE_FROM, JSON.stringify(pageIds)]);
+  return (await present(at, rows)).flatMap((t) => (t.source ? [{ pageId: t.source.pageId, text: t.text, done: t.doneAt !== null }] : []));
 }
 
 /** One of the member's tasks, or null when it is not one of theirs. */

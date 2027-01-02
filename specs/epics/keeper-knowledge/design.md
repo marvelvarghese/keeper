@@ -99,6 +99,21 @@ people (from the member's People), the last meeting and its decisions
 three points from the model over those sources only. Each point has a link. With
 no history the brief is the attendee list, and nothing is invented.
 
+**What was left open (KE-9, the owner, 2027-01-02).** Notes come back on their
+own before a meeting: what the member said they would do, what the others did,
+open questions, and a page that is not finished. Between colleagues too, and
+then only when there is any of it. No model reads or writes them: each line is
+one of the notes' own, with its page.
+
+- *Which meetings*: the member's own of the last 180 days that were of the same
+  series, or with the same people (a quarter of all who were at either were at
+  both). One made by hand has no invite and is known by its title.
+- *How long*: a line of a list cannot be ticked, so it comes from the latest
+  notes only. A box comes back until it is ticked, a to-do until it is done.
+- *Unfinished*: a page those notes link to, or the member's own of the last 30
+  days that names who is coming, with a box to tick, a heading with nothing
+  under it, a TODO, or nothing in it.
+
 ## 6. Sharing with a team
 
 A teamspace can have its own three databases (`owner = prj_…`). Sharing a
